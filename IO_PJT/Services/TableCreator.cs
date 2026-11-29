@@ -92,7 +92,9 @@ namespace IO_PJT.Services
         {
             if (!DatabaseExists()) return;
             if (!TableExists(Schema.DuplicateTable))
+            {
                 Execute(Schema.CreateTable(Schema.DuplicateTable)); // без CreateTagIndex — копии без ограничения
+            }
             else
                 EnsureColumns(Schema.DuplicateTable); // миграция: недостающие колонки (как у IO_LIST)
         }

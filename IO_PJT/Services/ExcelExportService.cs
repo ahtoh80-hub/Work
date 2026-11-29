@@ -148,11 +148,15 @@ namespace IO_PJT.Services
         {
             string copyName = $"{tableName}_BAK_{DateTime.Now:yyyyMMdd_HHmmss}";
             string sql = $"SELECT * INTO [{copyName}] FROM [{tableName}]";
-            using var cn = new System.Data.OleDb.OleDbConnection(ConnStr);
-            cn.Open();
-            using var cmd = new System.Data.OleDb.OleDbCommand(sql, cn);
-            cmd.CommandTimeout = DbProbe.TimeoutSeconds;
-            cmd.ExecuteNonQuery();
+            using (var cn = new System.Data.OleDb.OleDbConnection(ConnStr))
+            {
+                cn.Open();
+                using var cmd = new System.Data.OleDb.OleDbCommand(sql, cn);
+                cmd.CommandTimeout = DbProbe.TimeoutSeconds;
+                cmd.ExecuteNonQuery();
+            }
+            SchemaDescriptions.Invalidate(_dbPath); // F117: новая таблица-копия
+            SchemaDescriptions.Ensure(_dbPath); // F117: описания таблицы-копии
             return copyName;
         }
     }

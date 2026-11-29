@@ -21,6 +21,12 @@ namespace IO_PJT.Views
             _vm = new MainViewModel(services);
             DataContext = _vm;
 
+            // F117: описания таблиц/полей Access при открытии БД (DAO Description)
+            if (!SchemaDescriptions.Ensure(services.DbPath) &&
+                !string.IsNullOrWhiteSpace(SchemaDescriptions.LastError))
+                services.Log.Warn("F117: описания таблиц/полей не заполнены: " +
+                    SchemaDescriptions.LastError);
+
             // Хуки дочерних окон (MVVM без ссылок на Views внутри VM)
             _vm.OpenImportWindow = ShowImport; // F100: с пресетом профиля (IO_LIST / MODBUS_MAP)
             _vm.OpenModbusAddressingWindow = ShowModbusAddressing;
@@ -120,6 +126,11 @@ namespace IO_PJT.Views
             try
             {
                 _vm.Services.Creator.CreateDataTable(dialog.TableName);
+                SchemaDescriptions.Invalidate(_vm.Services.DbPath);
+                if (!SchemaDescriptions.Ensure(_vm.Services.DbPath) &&
+                    !string.IsNullOrWhiteSpace(SchemaDescriptions.LastError))
+                    _vm.Services.Log.Warn("F117: описания новой таблицы не заполнены: " +
+                        SchemaDescriptions.LastError);
                 _vm.Services.Log.Info(
                     $"Создана таблица [{dialog.TableName}]: {Data.Schema.DataColumns.Length + 1} колонок + индекс UX_{dialog.TableName}_Tag");
                 _vm.ReloadTables();

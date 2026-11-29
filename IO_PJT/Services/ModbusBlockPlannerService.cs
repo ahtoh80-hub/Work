@@ -1475,6 +1475,24 @@ namespace IO_PJT.Services
             }
         }
 
+        /// <summary>F115: удалить из dataout/datain-маппинга логического data-шаблона строки,
+        /// которые являются объектами мастер-шаблона (scope masterobj), но не входят в сам
+        /// XML логического шаблона. Возвращает число удалённых строк.</summary>
+        public int CleanupMasterObjectRows(string scope, string? templateName,
+            IReadOnlySet<string> masterObjectNames, IReadOnlySet<string> allowedObjectNames)
+        {
+            string name = (templateName ?? "").Trim();
+            if (name.Length == 0 || masterObjectNames.Count == 0) return 0;
+            var all = LoadTemplateVarsAll(scope, out _);
+            if (!all.TryGetValue(name, out var rows) || rows.Count == 0) return 0;
+            var keep = rows.Where(v =>
+                !masterObjectNames.Contains((v.Var ?? "").Trim()) ||
+                allowedObjectNames.Contains((v.Var ?? "").Trim())).ToList();
+            int removed = rows.Count - keep.Count;
+            if (removed > 0) SaveTemplateVars(scope, name, keep);
+            return removed;
+        }
+
         private void SaveTemplateVarsOnce(string scope, string key, List<MbTemplateVar> list)
         {
             using var cn = new OleDbConnection(ConnStr);

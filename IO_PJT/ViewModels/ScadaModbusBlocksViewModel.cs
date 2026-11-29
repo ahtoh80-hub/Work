@@ -555,6 +555,13 @@ namespace IO_PJT.ViewModels
         {
             try
             {
+                // F116: редактируемый ComboBox в гриде Typno может временно очистить Text
+                // при изменении ItemsSource. Запоминаем непустые Template правил и
+                // восстанавливаем их после синхронизации списка.
+                var typnoTemplates = TypnoRules
+                    .Select(r => (Rule: r, Value: (r.Template ?? "").Trim()))
+                    .Where(x => x.Value.Length > 0)
+                    .ToList();
                 var loaded = _s.ModbusBlocks.LoadDataOutTemplates();
 
                 // 1) объектный список (ComboBox «сохранённые шаблоны»): удалить отсутствующие,
@@ -573,15 +580,31 @@ namespace IO_PJT.ViewModels
                 }
 
                 // 2) список имён для грида Typno: те же поштучные Add/Remove (без Clear).
+                // F116: имена, на которые ссылаются правила Typno, нельзя удалять из
+                // ItemsSource редактируемого ComboBox — иначе Text может очиститься и
+                // «Сохранить настройки» запишет Template="" (пропадают сопоставления).
+                var referencedTypnoTemplates = new HashSet<string>(
+                    typnoTemplates.Select(x => x.Value),
+                    StringComparer.OrdinalIgnoreCase);
                 foreach (var gone in DataOutTemplateNames
-                    .Where(n => !loaded.Any(t => string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase)))
+                    .Where(n => !loaded.Any(t => string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase))
+                             && !referencedTypnoTemplates.Contains(n))
                     .ToList())
                     DataOutTemplateNames.Remove(gone);
                 foreach (var t in loaded)
                     if (!DataOutTemplateNames.Any(n => string.Equals(n, t.Name, StringComparison.OrdinalIgnoreCase)))
                         DataOutTemplateNames.Add(t.Name);
+                // F116: оставить в списке имена из правил Typno, даже если шаблон ещё не
+                // сохранён/не найден в SCADA_DATAOUT_TEMPLATES — ComboBox не должен терять Text.
+                foreach (var name in referencedTypnoTemplates)
+                    if (!DataOutTemplateNames.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
+                        DataOutTemplateNames.Add(name);
 
+                // F116: ComboBox не должен «стереть» Template из-за обновления ItemsSource.
                 RefreshDataTemplates(); // F31: объединённый перечень data-шаблонов
+                foreach (var item in typnoTemplates)
+                    if (string.IsNullOrWhiteSpace(item.Rule.Template))
+                        item.Rule.Template = item.Value;
                 LoadDataTemplateVars(); // F33 (этап 7): перечитать маппинг объектов
                 LoadMasterObjectVars(); // F101
             }
@@ -1411,12 +1434,15 @@ namespace IO_PJT.ViewModels
             }
         }
 
-        /// <summary>F85 (p.8): one button saves generation settings + SlaveId rules + Typno map.</summary>
+        /// <summary>F85 (p.8): one button saves generation settings + SlaveId rules + Typno map.
+        /// F116: Typno map сохраняется ДО SaveSettings — обновление списка шаблонов
+        /// (ComboBox ItemsSource) не должно успеть очистить Template у правил.</summary>
         private void SaveAllSettings()
         {
-            SaveSettings();
-            SaveRules();
             SaveTypnoMap();
+            SaveRules();
+            SaveSettings();
+            LoadTypnoRules(); // F116: после обновления шаблонов показать значения из БД
             StatusText = "Настройки сохранены.";
         }
 
@@ -2192,6 +2218,60 @@ namespace IO_PJT.ViewModels
             return ModbusBlockPlannerService.InlineDataOutTemplateName;
         }
 
+        /// <summary>F115: имена объектов мастер-шаблонов (scope masterobj), чтобы не смешивать
+        /// их с объектами логических data-шаблонов.</summary>
+        private HashSet<string> LoadMasterObjectNames()
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var byKey = _s.ModbusBlocks.LoadTemplateVarsAll("masterobj", out var legacy);
+                foreach (var list in byKey.Values)
+                    foreach (var v in list)
+                        if (!string.IsNullOrWhiteSpace(v.Var)) set.Add(v.Var.Trim());
+                foreach (var v in legacy)
+                    if (!string.IsNullOrWhiteSpace(v.Var)) set.Add(v.Var.Trim());
+            }
+            catch (Exception ex)
+            {
+                _s.Log.Error("F115: ошибка чтения объектов мастер-шаблонов: " +
+                    DbProbe.ClassifyMessage(ex.Message));
+            }
+            return set;
+        }
+
+        /// <summary>F115: собственные объекты XML логического шаблона (переменные + [TEXT]).</summary>
+        private HashSet<string> OwnObjectNames(string? body)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var o in _dataOut.ParseTemplateObjects(body))
+                if (!string.IsNullOrWhiteSpace(o.Name)) set.Add(o.Name.Trim());
+            foreach (var o in _dataOut.ParseTextObjects(body))
+                if (!string.IsNullOrWhiteSpace(o)) set.Add(o.Trim());
+            return set;
+        }
+
+        private bool IsLogicDataTemplate(string name) =>
+            DataTemplates.Any(r => r.IsLogic &&
+                string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>F115: убрать из БД старые master-объекты, попавшие в dataout/datain
+        /// логического шаблона (наследие F52), не входящие в его XML.</summary>
+        private int CleanupMasterObjectRowsFromLogicTemplates(HashSet<string> masterNames)
+        {
+            if (masterNames.Count == 0) return 0;
+            int removed = 0;
+            foreach (var t in DataOutTemplates)
+                if (IsLogicDataTemplate(t.Name))
+                    removed += _s.ModbusBlocks.CleanupMasterObjectRows(
+                        "dataout", t.Name, masterNames, OwnObjectNames(t.Body));
+            foreach (var t in DataInTemplates)
+                if (IsLogicDataTemplate(t.Name))
+                    removed += _s.ModbusBlocks.CleanupMasterObjectRows(
+                        "datain", t.Name, masterNames, OwnObjectNames(t.Body));
+            return removed;
+        }
+
         /// <summary>F33: перечитать строки маппинга объектов data-шаблонов (SCADA_TEMPLATE_VARS
         /// scope dataout/datain — по каждому сохранённому шаблону). F34: дополнительно строки
         /// ключа текущего шаблона редактора (шаблон мог не сохраняться в перечень).</summary>
@@ -2200,6 +2280,15 @@ namespace IO_PJT.ViewModels
             var swPerf = System.Diagnostics.Stopwatch.StartNew();
             try
             {
+                // F115: master-объекты (F101 scope masterobj) не должны показываться как
+                // объекты логических data-шаблонов; старые строки F52 удаляем из БД.
+                var masterNames = LoadMasterObjectNames();
+                int cleaned = CleanupMasterObjectRowsFromLogicTemplates(masterNames);
+                if (cleaned > 0)
+                    _s.Log.Info($"F115: удалено мастер-объектов из логических data-шаблонов: {cleaned}");
+                var logicNames = new HashSet<string>(
+                    DataTemplates.Where(r => r.IsLogic).Select(r => r.Name),
+                    StringComparer.OrdinalIgnoreCase);
                 DataTemplateVars.Clear();
                 // F38: текстовые объекты ([TEXT] примитивов основного шаблона) хранятся тем же
                 // scope (dataout), но помечены суффиксом «(Text)» в Var — Direction «текст»
@@ -2215,20 +2304,22 @@ namespace IO_PJT.ViewModels
                 foreach (var t in DataOutTemplates)
                     foreach (var v in ModbusBlockPlannerService.MergeTemplateVars(
                         outByKey.TryGetValue(t.Name, out var own) ? own : new(), outLegacy))
-                        if (seen.Add(t.Name + "|" + v.Var))
+                        if (!(logicNames.Contains(t.Name) && masterNames.Contains((v.Var ?? "").Trim())) &&
+                            seen.Add(t.Name + "|" + v.Var))
                             DataTemplateVars.Add(new MbDataTemplateVarRow
                             {
-                                TemplateName = t.Name, Direction = DirectionOf("dataout", v.Var), Var = v.Var,
+                                TemplateName = t.Name, Direction = DirectionOf("dataout", v.Var ?? ""), Var = v.Var ?? "",
                                 IoColumn = v.IoColumn, Literal = v.Literal,
                                 BitMode = v.BitMode, BitNo = v.BitNo
                             });
                 foreach (var t in DataInTemplates)
                     foreach (var v in ModbusBlockPlannerService.MergeTemplateVars(
                         inByKey.TryGetValue(t.Name, out var own) ? own : new(), inLegacy))
-                        if (seen.Add(t.Name + "|" + v.Var))
+                        if (!(logicNames.Contains(t.Name) && masterNames.Contains((v.Var ?? "").Trim())) &&
+                            seen.Add(t.Name + "|" + v.Var))
                             DataTemplateVars.Add(new MbDataTemplateVarRow
                             {
-                                TemplateName = t.Name, Direction = DirectionOf("datain", v.Var), Var = v.Var,
+                                TemplateName = t.Name, Direction = DirectionOf("datain", v.Var ?? ""), Var = v.Var ?? "",
                                 IoColumn = v.IoColumn, Literal = v.Literal,
                                 BitMode = v.BitMode, BitNo = v.BitNo
                             });
@@ -2239,10 +2330,11 @@ namespace IO_PJT.ViewModels
                     !DataInTemplates.Any(t => string.Equals(t.Name, cur, StringComparison.OrdinalIgnoreCase)))
                     foreach (var v in ModbusBlockPlannerService.MergeTemplateVars(
                         outByKey.TryGetValue(cur, out var ownCur) ? ownCur : new(), outLegacy))
-                        if (seen.Add(cur + "|" + v.Var))
+                        if (!(logicNames.Contains(cur) && masterNames.Contains((v.Var ?? "").Trim())) &&
+                            seen.Add(cur + "|" + v.Var))
                             DataTemplateVars.Add(new MbDataTemplateVarRow
                             {
-                                TemplateName = cur, Direction = DirectionOf("dataout", v.Var), Var = v.Var,
+                                TemplateName = cur, Direction = DirectionOf("dataout", v.Var ?? ""), Var = v.Var ?? "",
                                 IoColumn = v.IoColumn, Literal = v.Literal,
                                 BitMode = v.BitMode, BitNo = v.BitNo
                             });
@@ -2339,19 +2431,11 @@ namespace IO_PJT.ViewModels
                             { TemplateName = cur, Direction = "текст", Var = o });
                             added++;
                         }
-                // F52: объекты основного МАСТЕР-шаблона (блоки 31/34 юнита мастера, кроме
-                // самого мастера 37) — переименование по колонке ИЛИ начальное значение
-                // при экспорте пакетного файла (ScadaTemplateXmlService.Write); Direction
-                // «мастер», ключ — текущий data-шаблон (как у текстов F38)
-                if (mainTplText != null)
-                    foreach (var o in _dataOut.ParseTemplateObjects(mainTplText))
-                        if (have.Add(cur + "|" + o.Name))
-                        {
-                            DataTemplateVars.Add(new MbDataTemplateVarRow
-                            { TemplateName = cur, Direction = "мастер", Var = o.Name });
-                            added++;
-                        }
-                    ApplyBitModeDefaults(); // F80: дефолты режима для новых строк
+                // F52: объекты основного МАСТЕР-шаблона раньше добавлялись сюда под ключом
+                // текущего data-шаблона. Начиная с F101 они ведутся отдельно в MasterObjectVars
+                // (scope masterobj); старый блок удалён (F115) — иначе master-объекты
+                // сохранялись как dataout-маппинг и попадали в логические шаблоны.
+                ApplyBitModeDefaults(); // F80: дефолты режима для новых строк
                 StatusText = added > 0
                     ? $"Объектов data-шаблонов добавлено: {added} (всего {DataTemplateVars.Count}). " +
                       "Задайте колонку/шаблон или литерал и «Сохранить маппинг объектов»."

@@ -104,6 +104,8 @@ namespace IO_PJT.Data
             ["M_BusDataOut"] = "F13: привязка данных блока SCADA (MB_TCP_MASTER_4_1.DataOut[0]; индекс = адрес − Address пакета)",
             ["M_BusDataOutRes"] = "F71: привязка данных резервного блока SCADA (MB_TCP_MASTER_4_2.DataOut[0]; тот же индекс, что у main)",
             ["M_Marka"] = "F27: Марка SCADA (MakeMarka от поля-источника F12; кнопка «Записать Марку в IO_LIST»)",
+            ["M_GEN_STS"] = "F85: статус генерации сигнала в data-шаблонах (сгенерирован/пусто); заполняется кнопкой формирования XML",
+            ["M_Bit_Offset"] = "F85: смещение бита 0/1 — биты 0..15 или 1..16; используется при записи M_Bit",
 
             // ===== Cable (13) =====
             ["CBL_Id"] = "Идентификатор кабеля",
@@ -173,5 +175,17 @@ namespace IO_PJT.Data
             column != null && Map.TryGetValue(column, out var description)
                 ? description
                 : "Описание поля не найдено";
+
+        /// <summary>F117: получить описание колонки, если оно задано в реестре UI.</summary>
+        public static bool TryGet(string? column, out string description)
+        {
+            if (column != null && Map.TryGetValue(column, out var value))
+            {
+                description = value;
+                return true;
+            }
+            description = "";
+            return false;
+        }
     }
 }

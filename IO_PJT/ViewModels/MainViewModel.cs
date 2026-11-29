@@ -389,6 +389,12 @@ namespace IO_PJT.ViewModels
             try
             {
                 _services.UseDatabase(dlg.FileName);
+                // F117: заново заполнить описания для открытой базы
+                SchemaDescriptions.Invalidate(dlg.FileName);
+                if (!SchemaDescriptions.Ensure(dlg.FileName) &&
+                    !string.IsNullOrWhiteSpace(SchemaDescriptions.LastError))
+                    _services.Log.Warn("F117: описания таблиц/полей не заполнены: " +
+                        SchemaDescriptions.LastError);
                 LoadTables();
                 Refresh();
             }

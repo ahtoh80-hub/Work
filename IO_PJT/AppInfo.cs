@@ -22,6 +22,15 @@
         /// .Busy/.Error members now share one card (as in the SCADA template),
         /// F101 "ending" mapping syncs the member T11Text, TCP/RTU merge keeps
         /// the shared cardId; smoke Tests 8/9/10 extended (F109 invariants).
+        /// 1.11 = F115: master-modbus objects are no longer mixed into logic data templates;
+        /// stale F52 rows are filtered/removed; smoke 230 checks.
+        /// 1.12 = F116: "Сохранить настройки" no longer loses Typno Template names when
+        /// a dataout template is absent from SCADA_DATAOUT_TEMPLATES; referenced names
+        /// stay in the Typno ComboBox list, Typno map is saved before template refresh;
+        /// smoke Test 16 (234 checks).
+        /// 1.13 = F117: Access table and field descriptions are filled on create/open
+        /// (DAO Description) for IO_LIST, MODBUS_MAP and all service tables; smoke Test 17
+        /// (242 checks).
         /// 1.10 = F114: mask & is only a component boundary (no automatic '-'); default tag mask
         /// uses explicit '-' separators; smoke 225 checks.
         /// 1.9 = F113: fill M_Bit from combined M_Address (register+bit, e.g. 32.1);
@@ -34,6 +43,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.10";
+        public const string Version = "1.13";
     }
 }

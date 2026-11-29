@@ -8,11 +8,11 @@ using IO_PJT.Services;
 
 namespace IO_PJT.Smoke
 {
-    /// <summary>Смоук-тесты IO_PJT — 8 сквозных проверок основного функционала (см. ТЗ.md):
+    /// <summary>Смоук-тесты IO_PJT — сквозные проверки основного функционала (см. ТЗ.md):
     /// 1 схема БД, 2 импорт/upsert IO_LIST + аудит, 3 импорт карты MODBUS_MAP (сравнение),
     /// 4 маски связывания, 5 связывание + адресация, 6 план блоков, 7 генерация XML,
-    /// 8 объекты мастер-шаблона (F101). Внешние файлы не нужны: данные создаются в коде,
-    /// БД — временная .accdb в %TEMP%. Код выхода: 0 — всё OK, 1 — есть FAIL.</summary>
+    /// 8 объекты мастер-шаблона (F101), 15–17 F115/F116/F117. Внешние файлы не нужны: данные
+    /// создаются в коде, БД — временная .accdb в %TEMP%. Код выхода: 0 — всё OK, 1 — есть FAIL.</summary>
     public static partial class Program
     {
         private static int _passed;
@@ -59,6 +59,9 @@ namespace IO_PJT.Smoke
             RunTest("12. F106: точка в именах не заменяется на _", Test12_DotName);
             RunTest("13. F108: шаблоны только из БД (без внешних путей)", Test13_TemplatesFromDb);
             RunTest("14. F113: M_Bit из M_Address", Test14_FillBitFromAddress);
+            RunTest("15. F115: master-объекты в логических шаблонах", Test15_F115LogicMasterObjects);
+            RunTest("16. F116: шаблоны Typno при «Сохранить настройки»", Test16_F116TypnoTemplatePreserve);
+            RunTest("17. F117: описания таблиц/полей Access", Test17_F117SchemaDescriptions);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }
