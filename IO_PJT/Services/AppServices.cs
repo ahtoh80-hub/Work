@@ -49,6 +49,10 @@ namespace IO_PJT.Services
         /// <summary>Текущая целевая таблица (по умолчанию IO_LIST).</summary>
         public string CurrentTable { get; private set; }
 
+        /// <summary>F119: маршрутизация XML-шаблонов по хранилищам (логика → SCADA_ALGO_TEMPLATES,
+        /// чтение → SCADA_DATAOUT_TEMPLATES, запись → SCADA_DATAIN_TEMPLATES) + миграция.</summary>
+        public ScadaTemplateStore Templates { get; private set; }
+
         public AppServices(string dbPath)
         {
             DbPath = dbPath;
@@ -64,6 +68,7 @@ namespace IO_PJT.Services
             ScadaTechObjects = new ScadaTechObjectService(dbPath);
             ModbusBlocks = new ModbusBlockPlannerService(dbPath);
             AlgoTemplates = new ScadaAlgoService(dbPath);
+            Templates = new ScadaTemplateStore(dbPath);
             ModbusLink = new ModbusLinkService(Repo, ModbusMaps, Log, Audit, ModbusLinkRules);
             Log.Info($"База данных: {dbPath}");
             // Гарантия служебных таблиц (IO_LIST_Audit, MappingTemplates) при открытии базы
@@ -101,6 +106,7 @@ namespace IO_PJT.Services
             ScadaTechObjects = new ScadaTechObjectService(dbPath);
             ModbusBlocks = new ModbusBlockPlannerService(dbPath);
             AlgoTemplates = new ScadaAlgoService(dbPath);
+            Templates = new ScadaTemplateStore(dbPath);
             ModbusLink = new ModbusLinkService(Repo, ModbusMaps, Log, Audit, ModbusLinkRules);
             Log.Info($"Открыта база данных: {dbPath}");
             ServiceSchema.EnsureServiceTables(dbPath);

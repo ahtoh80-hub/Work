@@ -49,14 +49,12 @@
             <GroupBox Grid.Row="0" Grid.Column="0" Header="XML-шаблон логической схемы (BufScadaPOUS)" Margin="0,0,0,4">
                 <DockPanel Margin="4">
                     <ToolBar DockPanel.Dock="Top">
-                        <ComboBox Width="170" ItemsSource="{Binding Templates}" DisplayMemberPath="Name"
+                        <ComboBox Width="170" ItemsSource="{Binding Templates}" DisplayMemberPath="Display"
                                   SelectedItem="{Binding SelectedTemplate}"
-                                  ToolTip="Сохранённые шаблоны (SCADA_ALGO_TEMPLATES)" />
+                                  ToolTip="Сохранённые шаблоны (SCADA_ALGO_TEMPLATES): имя (vNext, дата)" />
                         <Separator />
                         <Button Content="Из файла…" Command="{Binding LoadTemplateFileCommand}"
-                                ToolTip="Загрузить XML-шаблон из файла в редактор" />
-                        <Button Content="Обновить из файла" Command="{Binding UpdateFromFileCommand}"
-                                ToolTip="Перечитать тело текущего шаблона по его пути и сохранить" />
+                                ToolTip="Загрузить XML-шаблон из файла в редактор (в БД сохраняется только имя файла)" />
                         <Separator />
                         <Button Content="Сохранить" Command="{Binding SaveTemplateCommand}"
                                 ToolTip="Сохранить шаблон в SCADA_ALGO_TEMPLATES (upsert по имени)" />
@@ -66,9 +64,9 @@
                                 ToolTip="Удалить текущий шаблон из БД" />
                     </ToolBar>
                     <DockPanel DockPanel.Dock="Top" Margin="0,2">
-                        <TextBlock Text="Путь:" VerticalAlignment="Center" Margin="0,0,4,0" />
-                        <TextBox Text="{Binding TemplateFilePath, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="Путь файла-источника шаблона (для «Обновить из файла»)" />
+                        <TextBlock Text="Файл-источник:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <TextBox Text="{Binding TemplateFilePath}" IsReadOnly="True"
+                                 ToolTip="Имя файла-источника шаблона БЕЗ пути (справочно): тело хранится в БД, пути не сохраняются" />
                     </DockPanel>
                     <TextBlock DockPanel.Dock="Bottom" Text="{Binding TemplateStatus}" Margin="0,4,0,0"
                                Foreground="#444444" TextWrapping="Wrap" />

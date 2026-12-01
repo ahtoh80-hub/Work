@@ -754,7 +754,8 @@ namespace IO_PJT.Services
             "DataChainGap", "PouCommentPattern", "DataOutPouCommentPattern", // F61
             "DataPacketGap", // F63: зазор между пакетами чанка на одном POU
             "DataChainStep", // F64: шаг цепочки data (0 = естественный шаг шаблона)
-            "RemoveUnboundBitObjects" // F105: удалять непривязанные битовые объекты (false)
+            "RemoveUnboundBitObjects", // F105: удалять непривязанные битовые объекты (false)
+            "LogicByControllerOnly" // F119.8: логика (Tagname) — 1 файл на контроллер
         };
 
         /// <summary>F13: устаревшие ключи SCADA_MB_SETTINGS (были в F13 v1 до шаблонной генерации);
@@ -848,6 +849,8 @@ namespace IO_PJT.Services
                 int.TryParse(dcs, out int dcsv)) s.DataChainStep = dcsv;
             if (values.TryGetValue("RemoveUnboundBitObjects", out var rub) && // F105
                 bool.TryParse(rub, out bool rubv)) s.RemoveUnboundBitObjects = rubv;
+            if (values.TryGetValue("LogicByControllerOnly", out var lbc) && // F119.8
+                bool.TryParse(lbc, out bool lbcv)) s.LogicByControllerOnly = lbcv;
             if (values.TryGetValue("PouCommentPattern", out var pcp)) s.PouCommentPattern = pcp; // F61
             if (values.TryGetValue("DataOutPouCommentPattern", out var dopc)) // F61
                 s.DataOutPouCommentPattern = dopc;
@@ -886,6 +889,7 @@ namespace IO_PJT.Services
                 ("DataPacketGap", Math.Max(0, s.DataPacketGap).ToString()), // F63: зазор пакетов чанка
                 ("DataChainStep", Math.Max(0, s.DataChainStep).ToString()), // F64: шаг цепочки data
                 ("RemoveUnboundBitObjects", s.RemoveUnboundBitObjects ? "True" : "False"), // F105
+                ("LogicByControllerOnly", s.LogicByControllerOnly ? "True" : "False"), // F119.8
                 ("PouCommentPattern", s.PouCommentPattern ?? ""), // F61
                 ("DataOutPouCommentPattern", s.DataOutPouCommentPattern ?? ""), // F61
                 ("BaseT11Id", s.BaseT11Id.ToString()),
@@ -1762,7 +1766,7 @@ namespace IO_PJT.Services
                     using var cn = new OleDbConnection(ConnStr);
                     cn.Open();
                     using var cmd = new OleDbCommand(
-                        $@"SELECT ID, [Name], [Body], [FilePath], [Version], [SavedAt]
+                        $@"SELECT ID, [Name], [Body], [FilePath], [Version], [SavedAt], [Mode]
                             FROM [{Schema.ScadaDataOutTemplatesTable}] ORDER BY [Name]", cn);
                     cmd.CommandTimeout = DbProbe.TimeoutSeconds;
                     using var rd = cmd.ExecuteReader();
@@ -1774,7 +1778,10 @@ namespace IO_PJT.Services
                             Body = rd.IsDBNull(2) ? "" : rd.GetString(2),
                             FilePath = rd.IsDBNull(3) ? "" : Path.GetFileName(rd.GetString(3)),
                             Version = rd.IsDBNull(4) ? 0 : Convert.ToInt32(rd.GetValue(4)),
-                            SavedAt = rd.IsDBNull(5) ? "" : rd.GetString(5)
+                            SavedAt = rd.IsDBNull(5) ? "" : rd.GetString(5),
+                            // F119.8: режим data-шаблона (по умолчанию «Адрес»)
+                            Mode = rd.IsDBNull(6) || rd.GetString(6).Trim().Length == 0
+                                ? "Адрес" : rd.GetString(6).Trim()
                         });
                     break;
                 }
@@ -1786,22 +1793,36 @@ namespace IO_PJT.Services
             return list;
         }
 
-        /// <summary>F16: сохранить именованный шаблон привязок (замена по имени IgnoreCase).
-        /// Имя обязательно (пустое — InvalidOperationException).</summary>
-        public void SaveDataOutTemplate(string name, string body, string? filePath = null, int? version = null)
+        /// <summary>F16/F119: сохранить именованный шаблон привязок (замена по имени IgnoreCase).
+        /// Имя обязательно (пустое — InvalidOperationException). F119: ЛОГИКА (тело без
+        /// «.DataOut[»/«.DataIn[») сохраняется в SCADA_ALGO_TEMPLATES и удаляется из
+        /// data-таблиц — возвращается фактический вид шаблона (для статуса окна).</summary>
+        public ScadaDataOutXmlService.TemplateKind SaveDataOutTemplate(string name, string body,
+            string? filePath = null, int? version = null)
         {
             string n = (name ?? "").Trim();
             if (n.Length == 0) throw new InvalidOperationException("Имя шаблона привязок не задано");
             if (string.IsNullOrEmpty(_dbPath)) throw new InvalidOperationException("База данных не задана");
             EnsureTables();
+            var kind = ScadaTemplateStore.Classify(body);
+            if (kind == ScadaDataOutXmlService.TemplateKind.Logic)
+            {
+                new ScadaTemplateStore(_dbPath).SaveLogic(n, body ?? "", filePath, version);
+                return kind;
+            }
             for (int attempt = 1; ; attempt++)
             {
-                try { SaveDataOutTemplateOnce(n, body ?? "", filePath ?? "", version); return; }
+                try { SaveDataOutTemplateOnce(n, body ?? "", filePath ?? "", version); break; }
                 catch (OleDbException ex) when (attempt < 3 && DbProbe.IsLockError(ex.Message))
                 {
                     System.Threading.Thread.Sleep(300 * attempt);
                 }
             }
+            // F119: шаблон перестал быть логикой — логическое зеркало не храним
+            new ScadaTemplateStore(_dbPath).DeleteLogic(n);
+            // F119.1: маппинг объектов — в scope «dataout»
+            new ScadaTemplateStore(_dbPath).RelocateVarsScope(n, ScadaTemplateStore.ScopeDataOut);
+            return kind;
         }
 
         private void SaveDataOutTemplateOnce(string name, string body, string filePath, int? version = null)
@@ -1813,9 +1834,9 @@ namespace IO_PJT.Services
             {
                 // F81: версия (+1) и имя файла-источника — читаем до удаления строки;
                 // путь не хранится — только имя файла (пустой аргумент сохраняет прежнее)
-                int ver = 0; string oldSrc = "";
+                int ver = 0; string oldSrc = ""; string oldMode = "";
                 using (var sel = new OleDbCommand(
-                    $"SELECT [Version], [FilePath] FROM [{Schema.ScadaDataOutTemplatesTable}] WHERE [Name] = ?", cn, tr))
+                    $"SELECT [Version], [FilePath], [Mode] FROM [{Schema.ScadaDataOutTemplatesTable}] WHERE [Name] = ?", cn, tr))
                 {
                     sel.CommandTimeout = DbProbe.TimeoutSeconds;
                     OleDbArgs.Add(sel, name);
@@ -1824,11 +1845,14 @@ namespace IO_PJT.Services
                     {
                         ver = rd.IsDBNull(0) ? 0 : Convert.ToInt32(rd.GetValue(0));
                         oldSrc = rd.IsDBNull(1) ? "" : rd.GetString(1);
+                        oldMode = rd.IsDBNull(2) ? "" : rd.GetString(2);
                     }
                 }
                 string source = Path.GetFileName(filePath.Trim().Length > 0 ? filePath : oldSrc);
                 ver = (version.HasValue && version.Value >= 0) ? version.Value : ver + 1;
                 string savedAt = DateTime.Now.ToString("yyyy.MM.dd HH:mm");
+                // F119.8: режим data-шаблона (по умолчанию «Адрес»)
+                string mode = string.IsNullOrWhiteSpace(oldMode) ? "Адрес" : oldMode.Trim();
                 // ACE SQL сравнивает текст без учёта регистра → замена дубля IgnoreCase
                 using (var del = new OleDbCommand(
                     $"DELETE FROM [{Schema.ScadaDataOutTemplatesTable}] WHERE [Name] = ?", cn, tr))
@@ -1839,7 +1863,7 @@ namespace IO_PJT.Services
                 }
                 using (var ins = new OleDbCommand(
                     $@"INSERT INTO [{Schema.ScadaDataOutTemplatesTable}]
-                       ([Name], [Body], [FilePath], [Version], [SavedAt]) VALUES (?, ?, ?, ?, ?)", cn, tr))
+                       ([Name], [Body], [FilePath], [Version], [SavedAt], [Mode]) VALUES (?, ?, ?, ?, ?, ?)", cn, tr))
                 {
                     ins.CommandTimeout = DbProbe.TimeoutSeconds;
                     OleDbArgs.Add(ins, name);
@@ -1847,6 +1871,7 @@ namespace IO_PJT.Services
                     OleDbArgs.Add(ins, source);
                     OleDbArgs.Add(ins, ver);
                     OleDbArgs.Add(ins, savedAt);
+                    OleDbArgs.Add(ins, mode);
                     ins.ExecuteNonQuery();
                 }
                 tr.Commit();
@@ -2018,7 +2043,7 @@ namespace IO_PJT.Services
                     using var cn = new OleDbConnection(ConnStr);
                     cn.Open();
                     using var cmd = new OleDbCommand(
-                        $@"SELECT ID, [Name], [Body], [FilePath], [Version], [SavedAt]
+                        $@"SELECT ID, [Name], [Body], [FilePath], [Version], [SavedAt], [Mode]
                             FROM [{Schema.ScadaDataInTemplatesTable}] ORDER BY [Name]", cn);
                     cmd.CommandTimeout = DbProbe.TimeoutSeconds;
                     using var rd = cmd.ExecuteReader();
@@ -2030,7 +2055,10 @@ namespace IO_PJT.Services
                             Body = rd.IsDBNull(2) ? "" : rd.GetString(2),
                             FilePath = rd.IsDBNull(3) ? "" : Path.GetFileName(rd.GetString(3)),
                             Version = rd.IsDBNull(4) ? 0 : Convert.ToInt32(rd.GetValue(4)),
-                            SavedAt = rd.IsDBNull(5) ? "" : rd.GetString(5)
+                            SavedAt = rd.IsDBNull(5) ? "" : rd.GetString(5),
+                            // F119.8: режим data-шаблона (по умолчанию «Адрес»)
+                            Mode = rd.IsDBNull(6) || rd.GetString(6).Trim().Length == 0
+                                ? "Адрес" : rd.GetString(6).Trim()
                         });
                     break;
                 }
@@ -2042,21 +2070,32 @@ namespace IO_PJT.Services
             return list;
         }
 
-        /// <summary>F22: сохранить шаблон DataIn (замена по имени IgnoreCase).</summary>
-        public void SaveDataInTemplate(string name, string body, string? filePath = null, int? version = null)
+        /// <summary>F22/F119: сохранить шаблон DataIn (замена по имени IgnoreCase).
+        /// F119: тело маршрутизируется по виду — логика → SCADA_ALGO_TEMPLATES,
+        /// чтение → SCADA_DATAOUT_TEMPLATES, запись → SCADA_DATAIN_TEMPLATES.</summary>
+        public ScadaDataOutXmlService.TemplateKind SaveDataInTemplate(string name, string body,
+            string? filePath = null, int? version = null)
         {
             string n = (name ?? "").Trim();
             if (n.Length == 0) throw new InvalidOperationException("Имя шаблона DataIn не задано");
             if (string.IsNullOrEmpty(_dbPath)) throw new InvalidOperationException("База данных не задана");
             EnsureTables();
+            var kind = ScadaTemplateStore.Classify(body);
+            if (kind != ScadaDataOutXmlService.TemplateKind.Write)
+                return new ScadaTemplateStore(_dbPath).Save(n, body ?? "", filePath, version,
+                    ScadaDataOutXmlService.TemplateKind.Write);
             for (int attempt = 1; ; attempt++)
             {
-                try { SaveDataInTemplateOnce(n, body ?? "", filePath ?? "", version); return; }
+                try { SaveDataInTemplateOnce(n, body ?? "", filePath ?? "", version); break; }
                 catch (OleDbException ex) when (attempt < 3 && DbProbe.IsLockError(ex.Message))
                 {
                     System.Threading.Thread.Sleep(300 * attempt);
                 }
             }
+            new ScadaTemplateStore(_dbPath).DeleteLogic(n); // F119: логики в data-таблицах нет
+            // F119.1: маппинг объектов — в scope «datain»
+            new ScadaTemplateStore(_dbPath).RelocateVarsScope(n, ScadaTemplateStore.ScopeDataIn);
+            return kind;
         }
 
         private void SaveDataInTemplateOnce(string name, string body, string filePath, int? version = null)
@@ -2067,9 +2106,9 @@ namespace IO_PJT.Services
             try
             {
                 // F81: версия (+1) и имя файла-источника (без пути) — до удаления строки
-                int ver = 0; string oldSrc = "";
+                int ver = 0; string oldSrc = ""; string oldMode = "";
                 using (var sel = new OleDbCommand(
-                    $"SELECT [Version], [FilePath] FROM [{Schema.ScadaDataInTemplatesTable}] WHERE [Name] = ?", cn, tr))
+                    $"SELECT [Version], [FilePath], [Mode] FROM [{Schema.ScadaDataInTemplatesTable}] WHERE [Name] = ?", cn, tr))
                 {
                     sel.CommandTimeout = DbProbe.TimeoutSeconds;
                     OleDbArgs.Add(sel, name);
@@ -2078,11 +2117,14 @@ namespace IO_PJT.Services
                     {
                         ver = rd.IsDBNull(0) ? 0 : Convert.ToInt32(rd.GetValue(0));
                         oldSrc = rd.IsDBNull(1) ? "" : rd.GetString(1);
+                        oldMode = rd.IsDBNull(2) ? "" : rd.GetString(2);
                     }
                 }
                 string source = Path.GetFileName(filePath.Trim().Length > 0 ? filePath : oldSrc);
                 ver = (version.HasValue && version.Value >= 0) ? version.Value : ver + 1;
                 string savedAt = DateTime.Now.ToString("yyyy.MM.dd HH:mm");
+                // F119.8: режим data-шаблона (по умолчанию «Адрес»)
+                string mode = string.IsNullOrWhiteSpace(oldMode) ? "Адрес" : oldMode.Trim();
                 using (var del = new OleDbCommand(
                     $@"DELETE FROM [{Schema.ScadaDataInTemplatesTable}] WHERE [Name] = ?", cn, tr))
                 {
@@ -2092,7 +2134,7 @@ namespace IO_PJT.Services
                 }
                 using (var ins = new OleDbCommand(
                     $@"INSERT INTO [{Schema.ScadaDataInTemplatesTable}]
-                       ([Name], [Body], [FilePath], [Version], [SavedAt]) VALUES (?, ?, ?, ?, ?)", cn, tr))
+                       ([Name], [Body], [FilePath], [Version], [SavedAt], [Mode]) VALUES (?, ?, ?, ?, ?, ?)", cn, tr))
                 {
                     ins.CommandTimeout = DbProbe.TimeoutSeconds;
                     OleDbArgs.Add(ins, name);
@@ -2100,6 +2142,7 @@ namespace IO_PJT.Services
                     OleDbArgs.Add(ins, source);
                     OleDbArgs.Add(ins, ver);
                     OleDbArgs.Add(ins, savedAt);
+                    OleDbArgs.Add(ins, mode);
                     ins.ExecuteNonQuery();
                 }
                 tr.Commit();

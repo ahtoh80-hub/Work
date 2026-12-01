@@ -359,6 +359,42 @@ namespace IO_PJT.Services
         public static bool IsSimpleTemplate(DataOutTemplateInfo info) =>
             info.Valid && info.Exemplars.Count > 0 && info.Exemplars.Values.All(e => e.IsSimple);
 
+        /// <summary>F119: вид XML-шаблона по телу — от него зависит ХРАНИЛИЩЕ:
+        /// «логика» живёт только в SCADA_ALGO_TEMPLATES, чтение (есть «.DataOut[») —
+        /// в SCADA_DATAOUT_TEMPLATES, запись (есть «.DataIn[») — в SCADA_DATAIN_TEMPLATES.
+        /// Unknown — тело не разобрано (шаблон сохраняется историческим путём, чтобы
+        /// не потерять ввод пользователя).</summary>
+        public enum TemplateKind
+        {
+            /// <summary>Тело не разобрано (нет BufScadaPOUS/эталонов/цепочек).</summary>
+            Unknown,
+            /// <summary>Логика: нет ни «.DataOut[», ни «.DataIn[» (F46/F112).</summary>
+            Logic,
+            /// <summary>Чтение: в эталонах есть блоки-источники «.DataOut[».</summary>
+            Read,
+            /// <summary>Запись: в эталонах есть блоки-приёмники «.DataIn[».</summary>
+            Write
+        }
+
+        /// <summary>F119: классифицировать XML-шаблон по телу (см. <see cref="TemplateKind"/>).</summary>
+        public static TemplateKind ClassifyTemplate(string? templateXml)
+        {
+            if (string.IsNullOrWhiteSpace(templateXml)) return TemplateKind.Unknown;
+            DataOutTemplateInfo info;
+            try { info = new ScadaDataOutXmlService().Parse(templateXml); }
+            catch (Exception) { return TemplateKind.Unknown; }
+            if (!info.Valid || info.Exemplars.Count == 0) return TemplateKind.Unknown;
+            var exemplars = info.Exemplars.Values.ToList();
+            if (exemplars.Any(e => e.IsWrite)) return TemplateKind.Write;
+            if (exemplars.Any(e => e.Blocks.Any(Exemplar.IsSourceBlock))) return TemplateKind.Read;
+            if (exemplars.Any(e => e.IsSimple)) return TemplateKind.Logic;
+            return TemplateKind.Unknown;
+        }
+
+        /// <summary>F119: true — тело является логическим шаблоном (нет .DataOut[/.DataIn[).</summary>
+        public static bool IsLogicTemplate(string? templateXml) =>
+            ClassifyTemplate(templateXml) == TemplateKind.Logic;
+
         public string WriteMulti(IReadOnlyList<MbPacketPlan> packets, string templateXml,
             IReadOnlyDictionary<string, (int CardId, string Iv)> masterMeta, ScadaMbGenSettings s,
             List<string>? warnings = null,
@@ -373,7 +409,9 @@ namespace IO_PJT.Services
             string? masterNameBase = null,
             // F70: имя второго мастера шаблона — fallback reserve-токена, когда
             // настройка BlockTokenReserve пуста
-            string? reserveTokenBase = null)
+            string? reserveTokenBase = null,
+            // F119.9: Tagname-генерация (логика по записям IO_LIST) — без битовой привязки F75/F80
+            bool noBitBinding = false)
         {
             if (packets == null) throw new ArgumentNullException(nameof(packets));
             if (s == null) throw new ArgumentNullException(nameof(s));
@@ -476,9 +514,9 @@ namespace IO_PJT.Services
                                     !seenExpr.Add(b.DataOutExpr);
                     if (exprSeen && simpleTemplates.Count == 0) continue;
 
-                    // F14/F16: приоритет — сопоставление «Typno → (шаблон, эталон)» (SCADA_TYPNO_MAP)
-                    // F51: на Typno — список правил (несколько шаблонов привязок): привязка
-                    // получает цепочку КАЖДОГО правила; typnoMap == null — историческое F13
+                    // F14/F16/F119.6: СТРОГАЯ привязка — привязка получает цепочки ТОЛЬКО тех
+                    // шаблонов, которые указаны в правилах её Typno (SCADA_TYPNO_MAP).
+                    // Нет правила — привязка пропускается с предупреждением F33.
                     var rulesF51 = new List<(string Template, string Exemplar, string Size)>();
                     if (typnoMap != null)
                     {
@@ -486,7 +524,7 @@ namespace IO_PJT.Services
                             typnoMap.TryGetValue(b.Typno.Trim(), out var ruleListF51) &&
                             ruleListF51.Count > 0)
                             rulesF51.AddRange(ruleListF51);
-                        else if (simpleTemplates.Count == 0)
+                        else
                         {
                             warnings.Add($"F33: {b.Tag}: Typno «{b.Typno}» не сопоставлен в " +
                                          "SCADA_TYPNO_MAP — привязка пропущена (добавьте правило " +
@@ -497,14 +535,16 @@ namespace IO_PJT.Services
                     else
                         rulesF51.Add(default);
 
-                    // F112: simple logic templates are supplementary and apply to ANY Typno.
-                    foreach (var st in simpleTemplates)
-                        if (!(typnoMap == null && IsSimpleTemplate(info) &&
-                              mainSimpleKey.Length > 0 &&
-                              string.Equals(st, mainSimpleKey, StringComparison.OrdinalIgnoreCase)) &&
-                            !rulesF51.Any(r => string.Equals((r.Template ?? "").Trim(), st,
-                                StringComparison.OrdinalIgnoreCase)))
-                            rulesF51.Add((st, "", "logic"));
+                    // F119.6: историческое F112-поведение (все логические шаблоны — дополнительные
+                    // к любой привязке) осталось ТОЛЬКО для вызова без карты Typno (typnoMap == null).
+                    // В обычной генерации F13 логика применяется строго по правилам Typno.
+                    if (typnoMap == null)
+                        foreach (var st in simpleTemplates)
+                            if (!(IsSimpleTemplate(info) && mainSimpleKey.Length > 0 &&
+                                  string.Equals(st, mainSimpleKey, StringComparison.OrdinalIgnoreCase)) &&
+                                !rulesF51.Any(r => string.Equals((r.Template ?? "").Trim(), st,
+                                    StringComparison.OrdinalIgnoreCase)))
+                                rulesF51.Add((st, "", "logic"));
 
                     foreach (var rule in rulesF51)
                     {
@@ -691,6 +731,12 @@ namespace IO_PJT.Services
                             "не найден — подстановки не выполняются");
                     var t11Map = new Dictionary<int, int>();
                     var removedT11 = new HashSet<int>(); // F105: T11ID удалённых битовых объектов
+                    // F118: цепочка целиком (блоки + подписи) выравнивается по ВЕРХНЕЙ
+                    // границе bbox своего эталона: Y клона = Y шаблона - MinY + yBase.
+                    // Без этого цепочки разных эталонов (разные Y, высоты блоков,
+                    // подписи) приземлялись вплотную и наезжали друг на друга
+                    var chainBox = ChainBBox(ex);
+                    int yShift = yBase - chainBox.Min;
                     foreach (var blk in ex.Blocks)
                     {
                         int oldT11 = T11Of(blk.Attribute("T11ID")?.Value);
@@ -699,11 +745,11 @@ namespace IO_PJT.Services
                         var clone = new XElement(blk);
                         clone.SetAttributeValue("T11ID", newT11);
                         clone.Element("Graphics")?.SetAttributeValue("Y",
-                            (int.TryParse((string?)blk.Element("Graphics")?.Attribute("Y"), out int by) ? by : 0) + yBase);
+                            (int.TryParse((string?)blk.Element("Graphics")?.Attribute("Y"), out int by) ? by : 0) + yShift);
                         bool keepClone = ApplyBindingSubstitutions(clone, blk, p, b, ex, masterMeta,
                             ref nextCard, outCards, seenCards, dv, warnings, noMapWarned,
                             f68Split, mainTokenF69, reserveTokenF69,
-                            s.RemoveUnboundBitObjects); // F105
+                            s.RemoveUnboundBitObjects, noBitBinding); // F105/F119.9
                         if (keepClone)
                             pouBlocks.Add(clone);
                         else
@@ -719,7 +765,7 @@ namespace IO_PJT.Services
                             (removedT11.Contains(T11Of(clone.Element("FirstPoint")?.Attribute("FP")?.Value?.Split('|')[0])) ||
                              removedT11.Contains(T11Of(clone.Element("LastPoint")?.Attribute("LP")?.Value?.Split('|')[0]))))
                             continue;
-                        ShiftPointListY(clone, yBase);
+                        ShiftPointListY(clone, yShift);
                         pouLinks.Add(clone);
                     }
 
@@ -741,7 +787,7 @@ namespace IO_PJT.Services
                             prc.SetAttributeValue("SourceT11ID", stNew);
                         }
                         prc.SetAttributeValue("Y",
-                            (int.TryParse((string?)prc.Attribute("Y"), out int py) ? py : 0) + yBase);
+                            (int.TryParse((string?)prc.Attribute("Y"), out int py) ? py : 0) + yShift);
                         ApplyPrimTextSubstitution(prc, p, b, dv, warnings, primTextWarned,
                             mainTokenF69, reserveTokenF69);
                         pouPrims.Add(prc);
@@ -749,9 +795,12 @@ namespace IO_PJT.Services
 
                     // F61: между цепочками (шаблонами data) — настраиваемый дополнительный
                     // зазор DataChainGap; 0 (default) — историческая плотная раскладка;
-                    // F64: шаг цепочки — DataChainStep > 0 (глобально), иначе естественный
-                    // ChainStep по bbox эталона
-                    yBase += (s.DataChainStep > 0 ? s.DataChainStep : ChainStep(ex))
+                    // F64/F118: шаг цепочки — не меньше высоты bbox эталона (блоки с HEIGHT
+                    // и подписи) + 60: цепочка целиком в своём шаге; DataChainStep > 0 — только увеличить
+                    int chainHeight = Math.Max(0, chainBox.Max - chainBox.Min);
+                    int step = Math.Max(120, chainHeight + 60);
+                    if (s.DataChainStep > 0) step = Math.Max(step, s.DataChainStep);
+                    yBase += step
                         + Math.Max(0, s.DataChainGap);
                     } // foreach (правило Typno — F51: цепочка каждого шаблона)
                 }
@@ -966,7 +1015,9 @@ namespace IO_PJT.Services
             // F69: токены подмены имён объектов data-шаблона (main/reserve)
             string? mainToken = null, string? reserveToken = null,
             // F105: удалять непривязанные битовые объекты (BIT0..BIT15) из цепочки
-            bool removeUnboundBits = false)
+            bool removeUnboundBits = false,
+            // F119.9: Tagname-генерация — битовая привязка (F75/F80) не применяется
+            bool noBitBinding = false)
         {
             // F33 (этап 7): переменная data-шаблона — блок-константа (34) или тег (31),
             // не источник/приёмник цепочки; подстановка значения из маппинга объектов
@@ -1021,9 +1072,11 @@ namespace IO_PJT.Services
                     int bitI75 = -1;
                     bool nameIsBit75 = bitM75.Success && int.TryParse(bitM75.Groups[1].Value, out bitI75);
                     int wantE80 = -1;
-                    bool explicitBit80 = string.Equals(bitMode80, "Адрес/бит", StringComparison.OrdinalIgnoreCase) &&
+                    bool explicitBit80 = !noBitBinding &&
+                        string.Equals(bitMode80, "Адрес/бит", StringComparison.OrdinalIgnoreCase) &&
                         int.TryParse(bitNo80, out wantE80) && wantE80 >= 0 && wantE80 <= 16;
-                    bool addressOnly80 = string.Equals(bitMode80, "Адрес", StringComparison.OrdinalIgnoreCase);
+                    bool addressOnly80 = noBitBinding ||
+                        string.Equals(bitMode80, "Адрес", StringComparison.OrdinalIgnoreCase);
                     int? want75 = null;
                     if (explicitBit80) want75 = wantE80;
                     else if (!addressOnly80 && nameIsBit75) want75 = bitI75 + (p.BitOffset ? 1 : 0);
@@ -1331,9 +1384,11 @@ namespace IO_PJT.Services
                 int bitIT75 = -1;
                 bool nameIsBitT75 = bitMT75.Success && int.TryParse(bitMT75.Groups[1].Value, out bitIT75);
                 int wantET80 = -1;
-                bool explicitBitT80 = string.Equals(bitModeT80, "Адрес/бит", StringComparison.OrdinalIgnoreCase) &&
+                bool explicitBitT80 = !noBitBinding &&
+                    string.Equals(bitModeT80, "Адрес/бит", StringComparison.OrdinalIgnoreCase) &&
                     int.TryParse(bitNoT80, out wantET80) && wantET80 >= 0 && wantET80 <= 16;
-                bool addressOnlyT80 = string.Equals(bitModeT80, "Адрес", StringComparison.OrdinalIgnoreCase);
+                bool addressOnlyT80 = noBitBinding ||
+                    string.Equals(bitModeT80, "Адрес", StringComparison.OrdinalIgnoreCase);
                 int? wantT75 = null;
                 if (explicitBitT80) wantT75 = wantET80;
                 else if (!addressOnlyT80 && nameIsBitT75) wantT75 = bitIT75 + (p.BitOffset ? 1 : 0);
@@ -1665,15 +1720,31 @@ namespace IO_PJT.Services
             return t.StartsWith(".") ? t : "";
         }
 
-        /// <summary>F13.1: вертикальный шаг клонов цепочки — по высоте bbox эталона + отступ.</summary>
-        private static int ChainStep(Exemplar ex)
+        /// <summary>F13.1/F118: bbox цепочки эталона по Y — блоки (Y + HEIGHT) и
+        /// подписи GrObj/OnePrim (Y + HEIGHT). Клоны выравниваются по верхней
+        /// границе (Y минус MinY), шаг — по высоте bbox: иначе цепочки разных
+        /// эталонов (разные Y, высоты блоков, подписи) наезжают друг на друга.</summary>
+        private static (int Min, int Max) ChainBBox(Exemplar ex)
         {
-            int YOf(XElement b) =>
-                int.TryParse((string?)b.Element("Graphics")?.Attribute("Y"), out int y) ? y : 0;
-            int maxY = ex.Blocks.Select(YOf).DefaultIfEmpty(0).Max();
-            int minY = ex.Blocks.Select(YOf).DefaultIfEmpty(0).Min();
-            return Math.Max(120, maxY - minY + 60);
+            int min = int.MaxValue, max = int.MinValue;
+            void Add(int y, int h)
+            {
+                if (y < min) min = y;
+                if (y + Math.Max(0, h) > max) max = y + Math.Max(0, h);
+            }
+            foreach (var b in ex.Blocks)
+            {
+                var g = b.Element("Graphics");
+                if (g != null) Add(IntOf(g, "Y"), IntOf(g, "HEIGHT"));
+            }
+            foreach (var p in ex.Prims)
+                Add(IntOf(p, "Y"), IntOf(p, "HEIGHT"));
+            return min == int.MaxValue ? (0, 0) : (min, max);
         }
+
+        /// <summary>F118: целое значение атрибута элемента (нет/не число — 0).</summary>
+        private static int IntOf(XElement? el, string attr) =>
+            int.TryParse((string?)el?.Attribute(attr), out int v) ? v : 0;
 
         /// <summary>F13.1/F17: OnePOU пакета: атрибуты — от первого эталона шаблона,
         /// NAME — имя POU пакета (BuildPouName по DataOutPouNamePattern, пусто — имя

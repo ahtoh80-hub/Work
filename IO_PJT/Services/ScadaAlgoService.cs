@@ -27,12 +27,17 @@ namespace IO_PJT.Services
 
         private string ConnStr => DbProbe.ConnStrWithTimeout(_dbPath);
 
-        /// <summary>Гарантия таблиц SCADA_ALGO_* / TYPNO (идемпотентно).</summary>
+        /// <summary>F119: результат последней миграции логических шаблонов (для журнала).</summary>
+        public ScadaTemplateStore.MigrationResult? LastMigration { get; private set; }
+
+        /// <summary>Гарантия таблиц SCADA_ALGO_* / TYPNO (идемпотентно) + F119-миграция
+        /// логических шаблонов из data-таблиц (логика хранится только в ALGO).</summary>
         public void EnsureTables()
         {
             if (string.IsNullOrEmpty(_dbPath) || !File.Exists(_dbPath)) return;
             if (_ensured) return;
             new TableCreator(_dbPath).EnsureServiceTables();
+            LastMigration = new ScadaTemplateStore(_dbPath).MigrateLogicTemplates();
             _ensured = true;
         }
 
@@ -313,7 +318,8 @@ namespace IO_PJT.Services
 
         // ================== Шаблоны ==================
 
-        /// <summary>F65: все именованные шаблоны логических схем (SCADA_ALGO_TEMPLATES, по Name).</summary>
+        /// <summary>F65/F119: все именованные логические шаблоны (SCADA_ALGO_TEMPLATES, по Name);
+        /// FilePath читается как имя файла (F108), Version/SavedAt — метаданные F81.</summary>
         public List<AlgoTemplate> LoadTemplates()
         {
             var list = new List<AlgoTemplate>();
@@ -325,16 +331,23 @@ namespace IO_PJT.Services
                     using var cn = new OleDbConnection(ConnStr);
                     cn.Open();
                     using var cmd = new OleDbCommand(
-                        $"SELECT [Name], [Body], [FilePath] FROM [{Schema.ScadaAlgoTemplatesTable}] ORDER BY [Name]", cn);
+                        $"SELECT [ID], [Name], [Body], [FilePath], [Version], [SavedAt], [Mode] " +
+                        $"FROM [{Schema.ScadaAlgoTemplatesTable}] ORDER BY [Name]", cn);
                     cmd.CommandTimeout = DbProbe.TimeoutSeconds;
                     using var rd = cmd.ExecuteReader();
                     while (rd.Read())
                         list.Add(new AlgoTemplate
                         {
-                            Name = rd.IsDBNull(0) ? "" : rd.GetString(0),
-                            Body = rd.IsDBNull(1) ? "" : rd.GetString(1),
-                            // F108: легаси-пути обрезаются до имени файла-источника (F81)
-                            FilePath = rd.IsDBNull(2) ? "" : Path.GetFileName(rd.GetString(2))
+                            Id = rd.IsDBNull(0) ? 0 : Convert.ToInt64(rd.GetValue(0)),
+                            Name = rd.IsDBNull(1) ? "" : rd.GetString(1),
+                            Body = rd.IsDBNull(2) ? "" : rd.GetString(2),
+                            // F108/F119: хранится и читается только имя файла-источника
+                            FilePath = rd.IsDBNull(3) ? "" : Path.GetFileName(rd.GetString(3)),
+                            Version = rd.IsDBNull(4) ? 0 : Convert.ToInt32(rd.GetValue(4)),
+                            SavedAt = rd.IsDBNull(5) ? "" : rd.GetString(5),
+                            // F119.8: режим шаблона; логика по умолчанию Tagname
+                            Mode = rd.IsDBNull(6) || rd.GetString(6).Trim().Length == 0
+                                ? "Tagname" : rd.GetString(6).Trim()
                         });
                     break;
                 }
@@ -355,80 +368,38 @@ namespace IO_PJT.Services
                 string.Equals(t.Name.Trim(), n, StringComparison.OrdinalIgnoreCase));
         }
 
-        /// <summary>F65: сохранить шаблон (upsert по имени IgnoreCase, полная замена тела).</summary>
-        public void SaveTemplate(AlgoTemplate t)
+        /// <summary>F65/F119: сохранить шаблон (upsert по имени IgnoreCase, полная замена тела).
+        /// Логика уходит в SCADA_ALGO_TEMPLATES (метаданные F81: Version+1, SavedAt, имя
+        /// файла-источника без пути). Если тело — НЕ логика (есть .DataOut[/.DataIn[),
+        /// шаблон сохраняется в соответствующую data-таблицу, из ALGO удаляется:
+        /// возвращается фактический вид шаблона.</summary>
+        public ScadaDataOutXmlService.TemplateKind SaveTemplate(AlgoTemplate t, int? version = null)
         {
             if (t == null) throw new ArgumentNullException(nameof(t));
             string n = (t.Name ?? "").Trim();
             if (n.Length == 0) throw new InvalidOperationException("F65: у шаблона пустое имя");
             EnsureTables();
-            for (int attempt = 1; ; attempt++)
+            string body = t.Body ?? "";
+            var kind = ScadaTemplateStore.Classify(body);
+            if (kind == ScadaDataOutXmlService.TemplateKind.Read ||
+                kind == ScadaDataOutXmlService.TemplateKind.Write)
             {
-                try { SaveTemplateOnce(n, t.Body ?? "", t.FilePath ?? ""); return; }
-                catch (OleDbException ex) when (attempt < 3 && DbProbe.IsLockError(ex.Message))
-                {
-                    System.Threading.Thread.Sleep(300 * attempt);
-                }
+                new ScadaTemplateStore(_dbPath).Save(n, body, t.FilePath, version, kind);
+                return kind;
             }
+            new ScadaTemplateStore(_dbPath).SaveLogic(n, body, t.FilePath, version);
+            return kind == ScadaDataOutXmlService.TemplateKind.Unknown
+                ? ScadaDataOutXmlService.TemplateKind.Unknown
+                : ScadaDataOutXmlService.TemplateKind.Logic;
         }
 
-        private void SaveTemplateOnce(string name, string body, string filePath)
-        {
-            using var cn = new OleDbConnection(ConnStr);
-            cn.Open();
-            using var tr = cn.BeginTransaction();
-            try
-            {
-                using (var del = new OleDbCommand(
-                    $"DELETE FROM [{Schema.ScadaAlgoTemplatesTable}] WHERE [Name] = ?", cn, tr))
-                {
-                    del.CommandTimeout = DbProbe.TimeoutSeconds;
-                    OleDbArgs.Add(del, name);
-                    del.ExecuteNonQuery();
-                }
-                using (var ins = new OleDbCommand(
-                    $"INSERT INTO [{Schema.ScadaAlgoTemplatesTable}] ([Name], [Body], [FilePath]) VALUES (?, ?, ?)", cn, tr))
-                {
-                    ins.CommandTimeout = DbProbe.TimeoutSeconds;
-                    OleDbArgs.Add(ins, name);
-                    OleDbArgs.Add(ins, body);
-                    // F108: в БД сохраняется только ИМЯ файла-источника без пути
-                    // (как в SCADA_MASTER_/SCADA_DATAOUT_TEMPLATES, F81)
-                    OleDbArgs.Add(ins, Path.GetFileName(filePath ?? ""));
-                    ins.ExecuteNonQuery();
-                }
-                tr.Commit();
-            }
-            catch
-            {
-                try { tr.Rollback(); } catch { /* соединение могло упасть — не мешаем исходной ошибке */ }
-                throw;
-            }
-        }
-
-        /// <summary>F65: удалить шаблон по имени (IgnoreCase).</summary>
-        public void DeleteTemplate(string? name)
+        /// <summary>F65/F119: удалить шаблон по имени (IgnoreCase) из всех хранилищ
+        /// (логика + data-зеркала); true — строка удалена.</summary>
+        public bool DeleteTemplate(string? name)
         {
             string n = (name ?? "").Trim();
-            if (n.Length == 0 || string.IsNullOrEmpty(_dbPath) || !File.Exists(_dbPath)) return;
-            for (int attempt = 1; ; attempt++)
-            {
-                try
-                {
-                    using var cn = new OleDbConnection(ConnStr);
-                    cn.Open();
-                    using var cmd = new OleDbCommand(
-                        $"DELETE FROM [{Schema.ScadaAlgoTemplatesTable}] WHERE [Name] = ?", cn);
-                    cmd.CommandTimeout = DbProbe.TimeoutSeconds;
-                    OleDbArgs.Add(cmd, n);
-                    cmd.ExecuteNonQuery();
-                    return;
-                }
-                catch (OleDbException ex) when (attempt < 3 && DbProbe.IsLockError(ex.Message))
-                {
-                    System.Threading.Thread.Sleep(300 * attempt);
-                }
-            }
+            if (n.Length == 0 || string.IsNullOrEmpty(_dbPath) || !File.Exists(_dbPath)) return false;
+            return new ScadaTemplateStore(_dbPath).Delete(n) > 0;
         }
 
         // ================== TYPNO и контуры ==================

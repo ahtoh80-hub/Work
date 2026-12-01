@@ -6,7 +6,8 @@ git add . && git commit -m "New version IO PJT" && git push
 dotnet clean
 dotnet build --no-incremental
 
-dotnet build --no-incremental
+dotnet publish -c Release
+
 
 
 git fetch origin

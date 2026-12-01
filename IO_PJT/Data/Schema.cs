@@ -101,9 +101,10 @@ CREATE TABLE [SCADA_LINK_SETTINGS] (
         /// Typno без строки маппинга — эталон по M_DataType (с предупреждением).</summary>
         public const string ScadaTypnoMapTable = "SCADA_TYPNO_MAP";
 
-        /// <summary>F16: именованные шаблоны привязок Data_Out (каждый — свой XML-текст;
-        /// Typno → имя шаблона в SCADA_TYPNO_MAP). Body — MEMO, путь файла — справочно
-        /// (кнопка «Обновить из файла» перечитывает тело по FilePath).</summary>
+        /// <summary>F16/F119: именованные шаблоны привязок Data_Out — ТОЛЬКО чтение
+        /// (есть «.DataOut[»); Typno → имя шаблона в SCADA_TYPNO_MAP. Body — MEMO,
+        /// FilePath — имя файла-источника без пути (справочно; логика хранится в
+        /// SCADA_ALGO_TEMPLATES, запись — в SCADA_DATAIN_TEMPLATES).</summary>
         public const string ScadaDataOutTemplatesTable = "SCADA_DATAOUT_TEMPLATES";
 
         /// <summary>F22: именованные мастер-шаблоны блоков Modbus (Name + Protocol TCP/RTU →
@@ -115,8 +116,9 @@ CREATE TABLE [SCADA_LINK_SETTINGS] (
         /// в Slave) — хранение/список/маппинг F23; генерации привязок DataIn нет.</summary>
         public const string ScadaDataInTemplatesTable = "SCADA_DATAIN_TEMPLATES";
 
-        /// <summary>F23: маппинг «переменная шаблона → колонка IO_LIST/литерал»
-        /// (Scope: master/dataout/datain; применяется при генерации).</summary>
+        /// <summary>F23/F119.1: маппинг «переменная шаблона → колонка IO_LIST/литерал»
+        /// (Scope: masterobj — мастер-шаблоны, dataout — чтение, datain — запись,
+        /// logic — логические шаблоны; применяется при генерации).</summary>
         public const string ScadaTemplateVarsTable = "SCADA_TEMPLATE_VARS";
 
         // ================== F65: генерация экземпляров типовых алгоритмов ==================
@@ -147,13 +149,18 @@ CREATE TABLE [SCADA_ALGO_SETTINGS] (
   [Value] TEXT(255)
 )";
 
-        /// <summary>DDL F65: именованные шаблоны логических схем (имя → XML-тело).</summary>
+        /// <summary>DDL F65/F119: именованные шаблоны логических схем (имя → XML-тело).
+        /// FilePath — только ИМЯ файла-источника без пути (как в data-шаблонах F81/F108);
+        /// Version/SavedAt — версия и дата последнего сохранения (F81).</summary>
         public static string CreateScadaAlgoTemplatesTable => @"
 CREATE TABLE [SCADA_ALGO_TEMPLATES] (
   ID COUNTER PRIMARY KEY,
   [Name] TEXT(255),
   [Body] MEMO,
-  [FilePath] TEXT(255)
+  [FilePath] TEXT(255),
+  [Version] LONG,
+  [SavedAt] TEXT(20),
+  [Mode] TEXT(30)
 )";
 
         /// <summary>DDL F65: привязки «сигнал шаблона → строка TYPNO».</summary>
@@ -251,7 +258,8 @@ CREATE TABLE [{ScadaDataOutTemplatesTable}] (
   [Body] MEMO,
   [FilePath] TEXT(255),
   [Version] LONG,
-  [SavedAt] TEXT(20)
+  [SavedAt] TEXT(20),
+  [Mode] TEXT(30)
 )";
 
         /// <summary>DDL F22: именованные мастер-шаблоны блоков (TCP/RTU).</summary>
@@ -274,7 +282,8 @@ CREATE TABLE [{ScadaDataInTemplatesTable}] (
   [Body] MEMO,
   [FilePath] TEXT(255),
   [Version] LONG,
-  [SavedAt] TEXT(20)
+  [SavedAt] TEXT(20),
+  [Mode] TEXT(30)
 )";
 
         /// <summary>DDL F23: маппинг «переменная шаблона → колонка IO_LIST/литерал».</summary>

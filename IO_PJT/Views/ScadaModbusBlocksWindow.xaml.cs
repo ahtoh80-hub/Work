@@ -97,6 +97,16 @@ namespace IO_PJT.Views
                 vm.NameWarningsText = "";
         }
 
+        /// <summary>F119.8: изменение режима шаблона («Адрес»/«Адрес/бит»/«Tagname») в перечне
+        /// «Data-шаблоны» — сохранить в БД (логика → ALGO, чтение → DATAOUT, запись → DATAIN).</summary>
+        private void DataTemplatesGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
+        {
+            if (DataContext is not ViewModels.ScadaModbusBlocksViewModel vm) return;
+            if (e.Row.Item is not Models.MbDataTemplateRow row) return;
+            Dispatcher.BeginInvoke(new Action(() => vm.SaveTemplateMode(row)),
+                System.Windows.Threading.DispatcherPriority.Background);
+        }
+
         /// <summary>F81: «Код» в перечне data-шаблонов — большое окно редактора тела
         /// выбранного шаблона; «Сохранить» → тело в БД (Version +1, SavedAt).</summary>
         private void OpenDataTemplateCode_Click(object sender, RoutedEventArgs e)

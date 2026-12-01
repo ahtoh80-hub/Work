@@ -68,11 +68,11 @@ namespace IO_PJT.Services
                 [Schema.ScadaDataInTemplatesTable] =
                     "Именованные XML-шаблоны привязок DataIn (вход записи в Slave; без генерации)",
                 [Schema.ScadaTemplateVarsTable] =
-                    "Маппинг переменных XML-шаблонов на колонки IO_LIST или литералы; Scope — master/dataout/datain",
+                    "Маппинг переменных XML-шаблонов на колонки IO_LIST или литералы; Scope — masterobj/dataout/datain/logic",
                 [Schema.ScadaAlgoSettingsTable] =
                     "Настройки генерации экземпляров типовых алгоритмов (Name/Value)",
                 [Schema.ScadaAlgoTemplatesTable] =
-                    "Именованные XML-шаблоны логических схем (Body; FilePath — справочно)",
+                    "Именованные XML-шаблоны логических схем (Body; FilePath — имя файла-источника; Version/SavedAt)",
                 [Schema.ScadaAlgoBindingsTable] =
                     "Привязки сигналов шаблона логической схемы к строкам справочника TYPNO",
                 [Schema.TypnoTable] =
@@ -92,7 +92,7 @@ namespace IO_PJT.Services
                 ["Value"] = "Значение настройки в виде строки; смысл определяется полем Name",
                 ["Profile"] = "Имя профиля настроек; пусто — профиль «По умолчанию»",
                 ["Body"] = "XML-текст шаблона (MEMO; может содержать несколько строк)",
-                ["FilePath"] = "Путь к файлу-источнику шаблона (справочно; используется Body)",
+                ["FilePath"] = "Имя файла-источника шаблона БЕЗ пути (F108/F119); данные читаются только из Body",
                 ["Version"] = "Версия шаблона; увеличивается при сохранении",
                 ["SavedAt"] = "Дата и время последнего сохранения шаблона (yyyy-MM-dd HH:mm:ss)",
                 ["Protocol"] = "Протокол связи: TCP или RTU",

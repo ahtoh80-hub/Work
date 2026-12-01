@@ -234,17 +234,35 @@ namespace IO_PJT.Models
     /// <summary>F65: именованный XML-шаблон логической схемы (SCADA_ALGO_TEMPLATES).</summary>
     public sealed class AlgoTemplate
     {
+        /// <summary>ID строки в SCADA_ALGO_TEMPLATES (COUNTER); 0 — ещё не сохранено.</summary>
+        public long Id { get; set; }
+
         /// <summary>Имя шаблона (ключ TYPNO.Шаблон).</summary>
         public string Name { get; set; } = "";
 
         /// <summary>XML-тело (BufScadaPOUS с одним OnePOU).</summary>
         public string Body { get; set; } = "";
 
-        /// <summary>Путь файла-источника (справочно; «Обновить из файла» перечитывает).</summary>
+        /// <summary>F119: имя файла-источника БЕЗ пути (пусто — сохранён «из кода»);
+        /// пути к файлам не хранятся — шаблон живёт только в БД (F81/F108).</summary>
         public string FilePath { get; set; } = "";
+
+        /// <summary>F119: версия шаблона — +1 при каждом сохранении.</summary>
+        public int Version { get; set; }
+
+        /// <summary>F119: дата последнего сохранения, «yyyy.MM.dd HH:mm».</summary>
+        public string SavedAt { get; set; } = "";
+
+        /// <summary>F119.8: режим шаблона — у логики по умолчанию «Tagname» (генерация по
+        /// записям IO_LIST, адрес Modbus не используется); возможны «Адрес»/«Адрес/бит».</summary>
+        public string Mode { get; set; } = "Tagname";
 
         /// <summary>Для списка шаблонов в окне.</summary>
         public override string ToString() => Name;
+
+        /// <summary>F119: подпись для списка/тултипа: «имя (v3, 2026.11.29 11:42)».</summary>
+        public string Display =>
+            Version > 0 ? $"{Name} (v{Version}, {SavedAt})" : Name;
     }
 
     /// <summary>F65: результат генерации экземпляров — файлы + статистика.</summary>

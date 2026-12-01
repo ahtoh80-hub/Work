@@ -262,8 +262,8 @@ namespace IO_PJT.Smoke
             string xOther = svc.WriteMulti(SimpleLogicPackets(), tpl, masterMeta,
                 new ScadaMbGenSettings(), wOther, typnoMap: typnoOther,
                 namedTemplates: simpleNamed, dataVars: simpleVars, dataVarsTemplateKey: "LOGIC");
-            Check(xOther.Contains("_SIMPLE_SRC") && !wOther.Any(w => w.StartsWith("F33")),
-                "F112: unmapped Typno still gets simple logic without F33");
+            Check(!xOther.Contains("_SIMPLE_SRC") && wOther.Any(w => w.StartsWith("F33")),
+                "F119.6: Typno без правила пропускается (логика не применяется глобально)");
             var typnoExplicit = new Dictionary<string, List<(string Template, string Exemplar, string Size)>>
             {
                 ["ANY_T"] = new List<(string, string, string)> { ("LOGIC", "", "logic") }

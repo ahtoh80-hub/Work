@@ -53,7 +53,7 @@ namespace IO_PJT.ViewModels
         }
 
         private string _templateFilePath = "";
-        /// <summary>Путь файла-источника шаблона (справочно).</summary>
+        /// <summary>F119: имя файла-источника БЕЗ пути (справочно; шаблон читается из БД).</summary>
         public string TemplateFilePath
         {
             get => _templateFilePath;
@@ -102,7 +102,6 @@ namespace IO_PJT.ViewModels
         public RelayCommand SaveTemplateAsCommand { get; }
         public RelayCommand DeleteTemplateCommand { get; }
         public RelayCommand LoadTemplateFileCommand { get; }
-        public RelayCommand UpdateFromFileCommand { get; }
         public RelayCommand BrowseOutDirCommand { get; }
         public RelayCommand AddBindingCommand { get; }
         public RelayCommand DeleteBindingCommand { get; }
@@ -131,7 +130,6 @@ namespace IO_PJT.ViewModels
             SaveTemplateAsCommand = new RelayCommand(SaveTemplateAs);
             DeleteTemplateCommand = new RelayCommand(DeleteTemplate);
             LoadTemplateFileCommand = new RelayCommand(LoadTemplateFile);
-            UpdateFromFileCommand = new RelayCommand(UpdateFromFile);
             BrowseOutDirCommand = new RelayCommand(BrowseOutDir);
             AddBindingCommand = new RelayCommand(AddBinding);
             DeleteBindingCommand = new RelayCommand(DeleteBinding);
@@ -149,6 +147,9 @@ namespace IO_PJT.ViewModels
             try
             {
                 _s.AlgoTemplates.EnsureTables();
+                var migration = _s.AlgoTemplates.LastMigration;
+                if (migration != null && migration.Changed)
+                    _s.Log.Info($"{migration} (SCADA_ALGO_TEMPLATES)");
                 _typnoCache = _s.AlgoTemplates.LoadTypno();
 
                 Templates.Clear();
@@ -356,17 +357,31 @@ namespace IO_PJT.ViewModels
             {
                 string tpl = (Settings.TemplateName ?? "").Trim();
                 if (tpl.Length == 0) { SaveTemplateAs(); return; }
-                _s.AlgoTemplates.SaveTemplate(new AlgoTemplate
+                var kind = _s.AlgoTemplates.SaveTemplate(new AlgoTemplate
                 {
                     Name = tpl,
                     Body = TemplateText,
-                    FilePath = TemplateFilePath
+                    FilePath = TemplateFilePath // F119: имя файла-источника, не путь
                 });
                 ReloadTemplates();
-                StatusText = $"шаблон «{tpl}» сохранён (SCADA_ALGO_TEMPLATES)";
+                StatusText = SaveStatus(tpl, kind);
             }
             catch (Exception ex) { StatusText = $"сбой сохранения шаблона: {ex.Message}"; }
         }
+
+        /// <summary>F119: текст статуса сохранения — куда именно лёг шаблон (хранилище по виду тела).</summary>
+        private static string SaveStatus(string name, ScadaDataOutXmlService.TemplateKind kind) =>
+            kind switch
+            {
+                ScadaDataOutXmlService.TemplateKind.Logic =>
+                    $"логический шаблон «{name}» сохранён (SCADA_ALGO_TEMPLATES, FilePath — имя файла)",
+                ScadaDataOutXmlService.TemplateKind.Write =>
+                    $"тело — НЕ логика («.DataIn[»): шаблон «{name}» сохранён в SCADA_DATAIN_TEMPLATES",
+                ScadaDataOutXmlService.TemplateKind.Read =>
+                    $"тело — НЕ логика («.DataOut[»): шаблон «{name}» сохранён в SCADA_DATAOUT_TEMPLATES",
+                _ =>
+                    $"шаблон «{name}» сохранён в SCADA_ALGO_TEMPLATES (вид тела не распознан)"
+            };
 
         private void SaveTemplateAs()
         {
@@ -376,14 +391,14 @@ namespace IO_PJT.ViewModels
                     Settings.TemplateName ?? "");
                 if (string.IsNullOrWhiteSpace(name)) return;
                 Settings.TemplateName = name!.Trim();
-                _s.AlgoTemplates.SaveTemplate(new AlgoTemplate
+                var kind = _s.AlgoTemplates.SaveTemplate(new AlgoTemplate
                 {
                     Name = Settings.TemplateName,
                     Body = TemplateText,
                     FilePath = TemplateFilePath
                 });
                 ReloadTemplates();
-                StatusText = $"шаблон «{Settings.TemplateName}» сохранён";
+                StatusText = SaveStatus(Settings.TemplateName, kind);
             }
             catch (Exception ex) { StatusText = $"сбой сохранения шаблона: {ex.Message}"; }
         }
@@ -394,13 +409,15 @@ namespace IO_PJT.ViewModels
             {
                 string tpl = (Settings.TemplateName ?? "").Trim();
                 if (tpl.Length == 0) return;
-                if (MessageBox.Show($"Удалить шаблон «{tpl}»?", "F65",
+                if (MessageBox.Show($"Удалить шаблон «{tpl}»? (SCADA_ALGO_TEMPLATES" +
+                        " и одноимённые data-строки; привязки сигналов останутся)", "F65/F119",
                         MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-                _s.AlgoTemplates.DeleteTemplate(tpl);
+                bool removed = _s.AlgoTemplates.DeleteTemplate(tpl);
                 Settings.TemplateName = "";
                 TemplateText = "";
+                TemplateFilePath = "";
                 ReloadTemplates();
-                StatusText = $"шаблон «{tpl}» удалён";
+                StatusText = removed ? $"шаблон «{tpl}» удалён" : $"шаблон «{tpl}» не найден";
             }
             catch (Exception ex) { StatusText = $"сбой удаления шаблона: {ex.Message}"; }
         }
@@ -415,7 +432,10 @@ namespace IO_PJT.ViewModels
                 string.Equals(t.Name, cur, StringComparison.OrdinalIgnoreCase));
         }
 
-        /// <summary>F65: «Загрузить из файла…» — прочитать XML-шаблон в редактор.</summary>
+        /// <summary>F65/F119: «Загрузить из файла…» — прочитать XML-шаблон в редактор.
+        /// Имя шаблона ВСЕГДА берётся из имени файла (раньше — только при пустом имени
+        /// настроек, из-за чего «Сохранить» перезаписывал ранее выбранный шаблон);
+        /// в БД пишется только имя файла-источника, путь не сохраняется.</summary>
         private void LoadTemplateFile()
         {
             try
@@ -423,36 +443,36 @@ namespace IO_PJT.ViewModels
                 var dlg = new Microsoft.Win32.OpenFileDialog
                 {
                     Filter = "XML шаблон (*.xml)|*.xml|Все файлы (*.*)|*.*",
-                    FileName = TemplateFilePath
+                    FileName = TemplateFilePath // F119: имя файла-источника (не путь)
                 };
                 if (dlg.ShowDialog() != true) return;
-                TemplateFilePath = dlg.FileName;
-                TemplateText = File.ReadAllText(dlg.FileName);
-                if (string.IsNullOrWhiteSpace(Settings.TemplateName))
-                    Settings.TemplateName = Path.GetFileNameWithoutExtension(dlg.FileName);
+                string body = File.ReadAllText(dlg.FileName);
+                string name = Path.GetFileNameWithoutExtension(dlg.FileName);
+                TemplateFilePath = Path.GetFileName(dlg.FileName);
+                TemplateText = body;
+                Settings.TemplateName = name;
+
+                var existing = Templates.FirstOrDefault(t =>
+                    string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+                string note = "";
+                if (existing != null && !string.Equals(existing.Body ?? "", body, StringComparison.Ordinal))
+                {
+                    var ans = MessageBox.Show(
+                        $"Шаблон «{name}» уже есть в SCADA_ALGO_TEMPLATES (v{existing.Version}).\n" +
+                        "Да — перезаписать его при сохранении, Нет — сохранить под новым именем.",
+                        "F119: перезапись логического шаблона",
+                        MessageBoxButton.YesNo, MessageBoxImage.Question);
+                    if (ans != MessageBoxResult.Yes)
+                    {
+                        Settings.TemplateName = ""; // «Сохранить» спросит имя (SaveTemplateAs)
+                        note = "; сохранение спросит новое имя (одноимённый шаблон не перезаписывается)";
+                    }
+                    else note = $"; сохранение перезапишет «{name}» (v{existing.Version} → v{existing.Version + 1})";
+                }
                 ParseTemplate();
-                StatusText = $"шаблон загружен из {dlg.FileName}";
+                StatusText = $"шаблон загружен из {dlg.FileName} (файл-источник: {TemplateFilePath}){note}";
             }
             catch (Exception ex) { StatusText = $"сбой загрузки файла: {ex.Message}"; }
-        }
-
-        /// <summary>F65: «Обновить из файла» — перечитать тело по FilePath текущего шаблона.</summary>
-        private void UpdateFromFile()
-        {
-            try
-            {
-                string path = (TemplateFilePath ?? "").Trim();
-                if (path.Length == 0 || !File.Exists(path))
-                {
-                    StatusText = "путь файла шаблона пуст/не найден — используйте «Загрузить из файла…»";
-                    return;
-                }
-                TemplateText = File.ReadAllText(path);
-                SaveTemplate();
-                ParseTemplate();
-                StatusText = $"тело шаблона перечитано из {path}";
-            }
-            catch (Exception ex) { StatusText = $"сбой обновления из файла: {ex.Message}"; }
         }
 
         /// <summary>F65: «Обзор…» папки вывода.</summary>

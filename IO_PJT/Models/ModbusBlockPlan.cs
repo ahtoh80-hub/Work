@@ -573,6 +573,11 @@ namespace IO_PJT.Models
         private string _bitMode = "";
         public string BitMode { get => _bitMode; set { if (Set(ref _bitMode, value ?? "") && _bitMode.IndexOf('/') < 0) BitNo = ""; } }
 
+        private bool _modeEditable = true;
+        /// <summary>F119.9: можно задавать режим объекта («Адрес»/«Адрес/бит»). false — шаблон
+        /// в режиме Tagname: режим объекта не показывается и не применяется (ячейка пустая).</summary>
+        public bool ModeEditable { get => _modeEditable; set => Set(ref _modeEditable, value); }
+
         private string _bitNo = "";
         public string BitNo { get => _bitNo; set => Set(ref _bitNo, value ?? ""); }
         private string _nameSuffix = "";
@@ -602,6 +607,10 @@ namespace IO_PJT.Models
 
         /// <summary>F81: дата последнего сохранения, «yyyy.MM.dd HH:mm» (2026.11.10 18:30).</summary>
         public string SavedAt { get; set; } = "";
+
+        /// <summary>F119.8: режим шаблона — «Адрес» / «Адрес/бит» / «Tagname» (data-шаблоны
+        /// по умолчанию «Адрес»).</summary>
+        public string Mode { get; set; } = "Адрес";
     }
 
     /// <summary>F22: именованный мастер-шаблон блоков Modbus — таблица SCADA_MASTER_TEMPLATES.
@@ -653,6 +662,10 @@ namespace IO_PJT.Models
 
         /// <summary>F81: дата последнего сохранения, «yyyy.MM.dd HH:mm».</summary>
         public string SavedAt { get; set; } = "";
+
+        /// <summary>F119.8: режим шаблона — «Адрес» / «Адрес/бит» / «Tagname» (по умолчанию
+        /// «Адрес»; Tagname — генерация по записям IO_LIST).</summary>
+        public string Mode { get; set; } = "Адрес";
     }
 
     /// <summary>F23: строка маппинга «переменная (вход) мастер-шаблона → колонка IO_LIST
@@ -732,6 +745,10 @@ namespace IO_PJT.Models
 
         /// <summary>F81: дата последнего сохранения, «yyyy.MM.dd HH:mm».</summary>
         public string SavedAt { get; set; } = "";
+
+        /// <summary>F119.8: режим шаблона («Адрес» / «Адрес/бит» / «Tagname») — для перечня
+        /// «Data-шаблоны»; у логики по умолчанию Tagname.</summary>
+        public string Mode { get; set; } = "";
     }
 
     /// <summary>F13/F71: итог записи привязок в IO_LIST (M_BusBlock / M_BusDataOut /
@@ -860,6 +877,15 @@ namespace IO_PJT.Models
             set => Set(ref _removeUnboundBitObjects, value);
         }
 
+        private bool _logicByControllerOnly = false;
+        /// <summary>F119.8: генерировать логику (режим Tagname) одним файлом на КОНТРОЛЛЕР
+        /// (массовая генерация, станции игнорируются). Default false — по (Контроллер, Станция).</summary>
+        public bool LogicByControllerOnly
+        {
+            get => _logicByControllerOnly;
+            set => Set(ref _logicByControllerOnly, value);
+        }
+
         private string _pouCommentPattern = "";
         /// <summary>F61: шаблон комментария (Disc) POU основного файла BufScadaPOUS.
         /// Пусто (default) — Disc шаблона (историческое поведение). Токены те же, что в
@@ -916,6 +942,7 @@ namespace IO_PJT.Models
             DataPacketGap = DataPacketGap, // F63
             DataChainStep = DataChainStep, // F64
             RemoveUnboundBitObjects = RemoveUnboundBitObjects, // F105
+            LogicByControllerOnly = LogicByControllerOnly, // F119.8
             PouCommentPattern = PouCommentPattern, DataOutPouCommentPattern = DataOutPouCommentPattern // F61
         };
 

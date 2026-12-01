@@ -36,6 +36,12 @@ namespace IO_PJT.ViewModels
         /// «Шаблон привязок» в гриде Typno.</summary>
         public ObservableCollection<string> DataOutTemplateNames { get; } = new();
 
+        /// <summary>F119: логические шаблоны (SCADA_ALGO_TEMPLATES) — ЕДИНСТВЕННОЕ хранилище
+        /// логики: в SCADA_DATAOUT_/SCADA_DATAIN_TEMPLATES логических строк нет. В перечне
+        /// «Data-шаблоны» они показываются с видом «логика» (нужны для маппинга объектов
+        /// F112/F115), сохраняются/удаляются через роутер ScadaTemplateStore.</summary>
+        public ObservableCollection<AlgoTemplate> AlgoTemplates { get; } = new();
+
         /// <summary>F33 (этап 6): список значений размера для колонки «Размер» грида Typno
         /// (бит/8/16/32/64bit; пустое значение — авто по M_DataType, вводится вручную).</summary>
         public string[] TypnoSizes { get; } =
@@ -384,6 +390,8 @@ namespace IO_PJT.ViewModels
             swStage.Restart();
             LoadTypnoRules();                           Perf("LoadTypnoRules");
             swStage.Restart();
+            LoadAlgoTemplateList();                     Perf("LoadAlgoTemplateList"); // F119
+            swStage.Restart();
             LoadDataOutTemplateList();                  Perf("LoadDataOutTemplateList"); // F16
             swStage.Restart();
             LoadMasterTemplateList();                   Perf("LoadMasterTemplateList");  // F22
@@ -513,6 +521,10 @@ namespace IO_PJT.ViewModels
         {
             string name = (Settings.DataOutTemplateName ?? "").Trim();
             if (name.Length == 0) return null;
+            // F119: логический шаблон живёт в SCADA_ALGO_TEMPLATES — читаем и оттуда
+            var logic = AlgoTemplates.FirstOrDefault(t =>
+                string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (logic != null && !string.IsNullOrWhiteSpace(logic.Body)) return logic.Body;
             var tpl = DataOutTemplates.FirstOrDefault(t =>
                 string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
             return tpl != null && !string.IsNullOrWhiteSpace(tpl.Body) ? tpl.Body : null;
@@ -576,7 +588,7 @@ namespace IO_PJT.ViewModels
                     var cur = DataOutTemplates.FirstOrDefault(
                         old => string.Equals(t.Name, old.Name, StringComparison.OrdinalIgnoreCase));
                     if (cur == null) DataOutTemplates.Add(t);
-                    else { cur.Id = t.Id; cur.Body = t.Body; cur.FilePath = t.FilePath; }
+                    else { cur.Id = t.Id; cur.Body = t.Body; cur.FilePath = t.FilePath; cur.Mode = t.Mode; } // F119.9
                 }
 
                 // 2) список имён для грида Typno: те же поштучные Add/Remove (без Clear).
@@ -616,6 +628,48 @@ namespace IO_PJT.ViewModels
             }
         }
 
+        // ================== F119: логические шаблоны (SCADA_ALGO_TEMPLATES) ==================
+
+        /// <summary>F119: перечитать логические шаблоны из SCADA_ALGO_TEMPLATES (единственное
+        /// хранилище логики) + однократная миграция логических строк из data-таблиц.
+        /// Перечень «Data-шаблоны»/маппинг объектов/Typno-правила получают логику отсюда.</summary>
+        private void LoadAlgoTemplateList()
+        {
+            try
+            {
+                _s.AlgoTemplates.EnsureTables(); // F119: ALTER Version/SavedAt + миграция логики
+                var migration = _s.AlgoTemplates.LastMigration;
+                if (migration != null && migration.Changed)
+                    _s.Log.Info($"{migration} (SCADA_ALGO_TEMPLATES)");
+                if (migration != null && migration.Error.Length > 0)
+                    _s.Log.Warn($"F119: миграция логических шаблонов не выполнена: {migration.Error}");
+
+                var loaded = _s.AlgoTemplates.LoadTemplates();
+                foreach (var gone in AlgoTemplates
+                    .Where(old => !loaded.Any(t => string.Equals(t.Name, old.Name, StringComparison.OrdinalIgnoreCase)))
+                    .ToList())
+                    AlgoTemplates.Remove(gone);
+                foreach (var t in loaded)
+                {
+                    var cur = AlgoTemplates.FirstOrDefault(old =>
+                        string.Equals(t.Name, old.Name, StringComparison.OrdinalIgnoreCase));
+                    if (cur == null) AlgoTemplates.Add(t);
+                    else
+                    {
+                        cur.Id = t.Id; cur.Body = t.Body; cur.FilePath = t.FilePath;
+                        cur.Version = t.Version; cur.SavedAt = t.SavedAt;
+                        cur.Mode = t.Mode; // F119.9: режим шаблона должен обновляться в списке
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                string msg = DbProbe.ClassifyMessage(ex.Message);
+                _s.Log.Error($"F119: ошибка чтения SCADA_ALGO_TEMPLATES: {msg}");
+                StatusText = $"Ошибка чтения логических шаблонов: {msg}";
+            }
+        }
+
         /// <summary>F16/F18: запросить имя шаблона (диалог ввода); null — отмена.
         /// F18: диалог показывается поверх активного окна (Owner) — не «теряется» за ним.</summary>
         private static string? PromptTemplateName(string prompt, string initial = "")
@@ -649,11 +703,16 @@ namespace IO_PJT.ViewModels
                 name = name.Trim();
                 Settings.DataOutTemplateName = name;
                 // F108: внешних путей нет — пустой источник сохранения → F81 сохранит
-                // прежнее имя файла-источника шаблона
-                _s.ModbusBlocks.SaveDataOutTemplate(name, text, "");
+                // прежнее имя файла-источника шаблона. F119: логика уходит в SCADA_ALGO_TEMPLATES.
+                var savedKind = _s.ModbusBlocks.SaveDataOutTemplate(name, text, "");
+                LoadAlgoTemplateList();
                 LoadDataOutTemplateList();
-                _s.Log.Info($"F16: шаблон привязок сохранён под именем «{name}» (SCADA_DATAOUT_TEMPLATES)");
-                StatusText = $"Шаблон привязок сохранён: «{name}» ({source}).";
+                bool isLogic = savedKind == ScadaDataOutXmlService.TemplateKind.Logic;
+                _s.Log.Info($"F16/F119: шаблон «{name}» сохранён в " +
+                            $"{(isLogic ? "SCADA_ALGO_TEMPLATES" : "SCADA_DATAOUT_TEMPLATES")}");
+                StatusText = isLogic
+                    ? $"Логический шаблон сохранён: «{name}» → SCADA_ALGO_TEMPLATES (в data-шаблоны не пишется; {source})."
+                    : $"Шаблон привязок сохранён: «{name}» (SCADA_DATAOUT_TEMPLATES; {source}).";
             }
             catch (Exception ex)
             {
@@ -690,7 +749,8 @@ namespace IO_PJT.ViewModels
             string? body = r.IsWrite
                 ? DataInTemplates.FirstOrDefault(t => string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase))?.Body
                 : r.IsLogic
-                    ? (DataOutTemplates.FirstOrDefault(t => string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase))?.Body
+                    ? (AlgoTemplates.FirstOrDefault(t => string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase))?.Body
+                       ?? DataOutTemplates.FirstOrDefault(t => string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase))?.Body
                        ?? DataInTemplates.FirstOrDefault(t => string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase))?.Body)
                     : DataOutTemplates.FirstOrDefault(t => string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase))?.Body;
             if (body == null)
@@ -709,17 +769,34 @@ namespace IO_PJT.ViewModels
             try
             {
                 string name = string.IsNullOrWhiteSpace(newName) ? r.Name : newName.Trim();
-                bool saveIn = r.IsWrite || (r.IsLogic &&
-                    DataInTemplates.Any(t => string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase)) &&
-                    !DataOutTemplates.Any(t => string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase)));
-                if (saveIn) _s.ModbusBlocks.SaveDataInTemplate(name, text, null, version);
-                else _s.ModbusBlocks.SaveDataOutTemplate(name, text, null, version);
+                // F119: хранилище выбирается по ТЕЛУ (логика → SCADA_ALGO_TEMPLATES,
+                // «.DataIn[» → DATAIN, «.DataOut[» → DATAOUT) — прежняя эвристика по виду
+                // строки перечня убрана, логика в data-таблицы больше не попадает
+                var kind = r.IsWrite
+                    ? _s.ModbusBlocks.SaveDataInTemplate(name, text, null, version)
+                    : _s.ModbusBlocks.SaveDataOutTemplate(name, text, null, version);
+                LoadAlgoTemplateList();
                 LoadDataOutTemplateList();
                 LoadDataInTemplateList();
+                string expectedKind = kind switch
+                {
+                    ScadaDataOutXmlService.TemplateKind.Logic => "логика",
+                    ScadaDataOutXmlService.TemplateKind.Write => "запись",
+                    ScadaDataOutXmlService.TemplateKind.Read => "чтение",
+                    _ => r.Kind
+                };
                 SelectedDataTemplate = DataTemplates.FirstOrDefault(x =>
-                    string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase) && x.Kind == r.Kind);
-                _s.Log.Info($"F81: код шаблона «{r.Name}» сохранён в БД");
-                StatusText = $"Шаблон «{r.Name}» сохранён в БД (версия обновлена).";
+                    string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase) && x.Kind == expectedKind);
+                string where = kind switch
+                {
+                    ScadaDataOutXmlService.TemplateKind.Logic => "SCADA_ALGO_TEMPLATES",
+                    ScadaDataOutXmlService.TemplateKind.Write => "SCADA_DATAIN_TEMPLATES",
+                    _ => "SCADA_DATAOUT_TEMPLATES"
+                };
+                _s.Log.Info($"F81/F119: код шаблона «{r.Name}» сохранён в БД ({where})");
+                StatusText = kind == ScadaDataOutXmlService.TemplateKind.Logic
+                    ? $"Логический шаблон «{r.Name}» сохранён в SCADA_ALGO_TEMPLATES (в data-шаблоны не пишется)."
+                    : $"Шаблон «{r.Name}» сохранён в {where} (версия обновлена).";
             }
             catch (Exception ex)
             {
@@ -765,6 +842,41 @@ namespace IO_PJT.ViewModels
             }
         }
 
+        /// <summary>F119.2: удалённый шаблон не должен «воскресать» из настроек/кода редактора —
+        /// очищаем имя текущего шаблона (SCADA_MB_SETTINGS) и тело редактора, если это был его
+        /// код (SCADA_MB_TEMPLATE «dataout»); настройки сохраняются сразу.</summary>
+        private void ForgetDeletedTemplate(string name, string? body)
+        {
+            bool nameMatch = string.Equals((Settings.DataOutTemplateName ?? "").Trim(), name,
+                StringComparison.OrdinalIgnoreCase);
+            bool bodyMatch = !string.IsNullOrWhiteSpace(body) &&
+                string.Equals((InlineDataOutText ?? "").Trim(), (body ?? "").Trim(), StringComparison.Ordinal);
+            if (!nameMatch && !bodyMatch) return;
+            if (nameMatch) Settings.DataOutTemplateName = "";
+            if (bodyMatch)
+            {
+                InlineDataOutText = "";
+                try
+                {
+                    _s.ModbusBlocks.SaveInlineTemplate(
+                        ModbusBlockPlannerService.InlineDataOutTemplateName, "");
+                }
+                catch (Exception ex)
+                {
+                    _s.Log.Warn($"F119.2: не удалось очистить код редактора dataout: {ex.Message}");
+                }
+            }
+            try { _s.ModbusBlocks.SaveSettings(Settings); }
+            catch (Exception ex)
+            {
+                _s.Log.Warn($"F119.2: не удалось сохранить настройки после удаления шаблона: {ex.Message}");
+            }
+            _s.Log.Info($"F119.2: удалён шаблон «{name}» — очищены " +
+                        $"{(nameMatch ? "имя текущего шаблона" : "")}" +
+                        $"{(nameMatch && bodyMatch ? " и " : "")}{(bodyMatch ? "код редактора" : "")}");
+            CheckDataOutTemplate();
+        }
+
         /// <summary>F16: «Удалить» — убрать выбранный шаблон из SCADA_DATAOUT_TEMPLATES
         /// (с подтверждением; правила Typno на него ссылаются → основной шаблон).</summary>
         private void DeleteDataOutTemplate()
@@ -784,7 +896,9 @@ namespace IO_PJT.ViewModels
             try
             {
                 bool removed = _s.ModbusBlocks.DeleteDataOutTemplate(t.Name);
+                _s.Templates.DeleteLogic(t.Name); // F119: логического зеркала быть не должно
                 LoadDataOutTemplateList();
+                ForgetDeletedTemplate(t.Name, t.Body); // F119.2: не воскрешать из настроек/редактора
                 StatusText = removed
                     ? $"Шаблон «{t.Name}» удалён."
                     : $"Шаблон «{t.Name}» не найден (возможно, уже удалён).";
@@ -855,7 +969,7 @@ namespace IO_PJT.ViewModels
                 // SCADA_DATAOUT_TEMPLATES (Version/SavedAt)
                 CheckDataOutTemplate();
                 DataTemplatesText = BuildDataTemplatesText(CollectPlanTypnos(result),
-                    TypnoRules, DataOutTemplates, DataOutTemplateStatus);
+                    TypnoRules, DataOutTemplates, DataOutTemplateStatus, AlgoTemplates, DataInTemplates);
                 StatusText = result.Packets.Count > 0
                     ? "Превью построено. Кнопки: «Записать привязки в IO_LIST», «Сформировать XML...»."
                     : "Пакеты не сформированы — проверьте адресацию Modbus (M_PlcTag) в таблице.";
@@ -1134,6 +1248,9 @@ namespace IO_PJT.ViewModels
                 // F38: dataVars нужен и WriteProtocolSplit — тексты примитивов [TEXT]
                 var (typnoMap, namedTemplates, dataInTemplates, dataVars) = BuildDataMaps();
                 var masterObjMap = BuildMasterObjMap(); // F101
+                // F119.7: логика — отдельный проход по записям IO_LIST (без адресов Modbus)
+                var modbusMap = ModbusOnlyTypnoMap(typnoMap);
+                var logicWarnings = new List<string>();
 
                 var gen = _s.ModbusBlocksXml.WriteProtocolSplit(
                     packets, templateByStation, _templateText!, rtuText, Settings,
@@ -1150,27 +1267,40 @@ namespace IO_PJT.ViewModels
                 string bindingsXml = gen.BindingsXml;
                 bool fromTemplate = false;
                 if (_dataOutTemplate == null || !_dataOutTemplate.Valid) CheckDataOutTemplate();
-                if (_dataOutTemplateText != null && _dataOutTemplate != null && _dataOutTemplate.Valid)
+                // F119.3: контекст — основной шаблон, иначе первый валидный именованный
+                var dataCtx = DataTemplateContext();
+                if (dataCtx is { } dc)
                 {
                     var warnings = new System.Collections.Generic.List<string>();
-                    bindingsXml = _dataOut.WriteMulti(packets, _dataOutTemplateText,
-                        gen.MasterMeta, Settings, warnings, typnoMap, namedTemplates, dataInTemplates,
-                        dataVars, Settings.DataOutTemplateName,
+                    bindingsXml = _dataOut.WriteMulti(packets, dc.Text,
+                        gen.MasterMeta, Settings, warnings, modbusMap, namedTemplates, dataInTemplates,
+                        dataVars, dc.Key,
                         _template?.MasterNameBase,      // F69: main-токен подмены имён
                         _template?.ReserveTokenBase);   // F70: резервный токен (2-й мастер)
                     fromTemplate = true;
+                    if (dc.Key.Length == 0)
+                        _s.Log.Info($"F119.3: основной шаблон не выбран — data-цепочки строятся по контексту «{dc.Source}»");
                     foreach (var w in warnings) _s.Log.Warn(w);
                     nameWarns.AddRange(warnings);
                 }
                 SetNameWarnings(nameWarns); // F69: красный блок «ИМЯ:»
                 File.WriteAllText(bindingsPath, bindingsXml, new System.Text.UTF8Encoding(true));
                 MarkGenerated(packets);
+                // F119.7: файлы логики по записям IO_LIST (адрес Modbus не важен)
+                var logicSettings = Settings.Clone();
+                int logicSeq = 0;
+                int logicFiles = ExportLogicFiles(dir, baseName, typnoMap, namedTemplates, dataVars,
+                    ref logicSeq, ref logicSettings, new List<string>(), logicWarnings);
+                foreach (var w in logicWarnings) _s.Log.Warn(w);
+                nameWarns.AddRange(logicWarnings);
                 _s.Log.Info($"F13: XML сформирован: {outFile} + привязки {bindingsPath} " +
                             $"(станций: {stSel}/{stationsTotal}, пакетов: {packets.Count}, привязок: {BindingsPreview.Count}, " +
-                            (fromTemplate ? "шаблон привязок Data_Out)" : "простые привязки)"));
+                            (fromTemplate ? "шаблон привязок Data_Out)" : "простые привязки)") +
+                            (logicFiles > 0 ? $"; файлов логики: {logicFiles}" : ""));
                 StatusText = $"Файлы сформированы: {outFile} и {bindingsPath} " +
                              $"(станций {stSel}/{stationsTotal}, пакетов {packets.Count}, " +
-                             (fromTemplate ? "цепочки из шаблона привязок)." : "простые привязки).");
+                             (fromTemplate ? "цепочки из шаблона привязок)." : "простые привязки).") +
+                             (logicFiles > 0 ? $" Логика по записям IO_LIST: файлов {logicFiles}." : "");
                 if (gen.Warnings.Count > 0)
                     StatusText += $" Предупреждений: {gen.Warnings.Count} — подробности в журнале.";
             }
@@ -1193,9 +1323,21 @@ namespace IO_PJT.ViewModels
         {
             var (typnoMap, namedTemplates, dataInTemplates, dataVars) = BuildDataMaps();
             var masterObjMap = BuildMasterObjMap(); // F101
-            bool dataTplValid = _dataOutTemplateText != null && _dataOutTemplate != null && _dataOutTemplate.Valid;
-            if (!dataTplValid) CheckDataOutTemplate();
-            dataTplValid = _dataOutTemplateText != null && _dataOutTemplate != null && _dataOutTemplate.Valid;
+            if (_dataOutTemplate == null || !_dataOutTemplate.Valid) CheckDataOutTemplate(); // F13.1
+            // F119.3: контекст — основной шаблон, иначе первый валидный именованный (логика/чтение);
+            // без основного шаблона data/logic-цепочки всё равно генерируются
+            var dataCtx = DataTemplateContext();
+            bool dataTplValid = dataCtx != null;
+            string dText = dataCtx?.Text ?? "";
+            string dKey = dataCtx?.Key ?? (Settings.DataOutTemplateName ?? "").Trim();
+            // F119.7: логика — отдельный проход по записям IO_LIST (без адресов Modbus)
+            var modbusMap = ModbusOnlyTypnoMap(typnoMap);
+            var logicWarnings = new List<string>();
+            int logicFiles = 0;
+            if (!dataTplValid)
+                _s.Log.Warn("F119.3: нет валидного основного/именованного data-шаблона — простые привязки");
+            else if (dKey.Length == 0)
+                _s.Log.Info($"F119.3: основной шаблон не выбран — data-цепочки строятся по контексту «{dataCtx!.Value.Source}»");
             var utf8 = new System.Text.UTF8Encoding(true);
             var settings = Settings.Clone();
             int seq = 0;
@@ -1218,7 +1360,7 @@ namespace IO_PJT.ViewModels
                 seq++;
                 var gen = _s.ModbusBlocksXml.WriteProtocolSplit(
                     groupPackets, templateByStation, _templateText!, rtuText, settings,
-                    dataVars, Settings.DataOutTemplateName, masterObjMap); // F38: тексты примитивов [TEXT]
+                    dataVars, dKey, masterObjMap); // F38: тексты примитивов [TEXT]
                 foreach (var w in gen.Warnings) _s.Log.Warn(w);
                 nameWarns69.AddRange(gen.Warnings); // F69
                 string blockPath = Path.Combine(dir, $"{ctrlPart}_{stPart}_{seq}.xml");
@@ -1243,7 +1385,7 @@ namespace IO_PJT.ViewModels
                         var byTpl = new Dictionary<string,
                             List<(string Template, string Exemplar, string Size)>>(
                             StringComparer.OrdinalIgnoreCase);
-                        if (typnoMap.TryGetValue(tg.Key, out var rulesF51))
+                        if (modbusMap.TryGetValue(tg.Key, out var rulesF51))
                             foreach (var r in rulesF51)
                             {
                                 string tn = r.Template.Length > 0 ? r.Template : "main";
@@ -1261,9 +1403,9 @@ namespace IO_PJT.ViewModels
                             var mapF51 = new Dictionary<string,
                                 List<(string Template, string Exemplar, string Size)>>(
                                 StringComparer.OrdinalIgnoreCase) { [tg.Key] = ftg.Value };
-                            string dataXml = _dataOut.WriteMulti(tg.ToList(), _dataOutTemplateText!,
+                            string dataXml = _dataOut.WriteMulti(tg.ToList(), dText,
                                 gen.MasterMeta, settings, warnings, mapF51, namedTemplates,
-                                dataInTemplates, dataVars, Settings.DataOutTemplateName,
+                                dataInTemplates, dataVars, dKey,
                                 _template?.MasterNameBase,      // F69: main-токен подмены имён
                                 _template?.ReserveTokenBase);   // F70: резервный токен
                             string dataPath = Path.Combine(dir,
@@ -1287,6 +1429,12 @@ namespace IO_PJT.ViewModels
                 }
             }
 
+            // F119.7: файлы логики — по количеству записей IO_LIST с Typno (адрес не важен)
+            logicFiles = ExportLogicFiles(dir, "", typnoMap, namedTemplates, dataVars,
+                ref seq, ref settings, written, logicWarnings);
+            foreach (var w in logicWarnings) _s.Log.Warn(w);
+            nameWarns69.AddRange(logicWarnings);
+
             int stSel53 = SlaveRules.Count(r => r.Generate); // F53
             int stationsTotal53 = SlaveRules.Count;
             _s.Log.Info($"F37: split-экспорт в «{dir}»: файлов {written.Count} " +
@@ -1294,8 +1442,249 @@ namespace IO_PJT.ViewModels
                         string.Join(", ", written.Select(Path.GetFileName)));
             StatusText = $"Файлов сформировано: {written.Count} в папке {dir} " +
                          $"(станций {stSel53}/{stationsTotal53}, пакетов {packets.Count}; " +
-                         (dataTplValid ? "блоки Modbus + data-объекты по Typno)." : "простые привязки).");
+                         (dataTplValid
+                             ? $"блоки Modbus + data-объекты по Typno; data-шаблон: {dataCtx!.Value.Source}"
+                             : "простые привязки") +
+                         (logicFiles > 0 ? $"; логика по записям IO_LIST: файлов {logicFiles}" : "") + ").";
             SetNameWarnings(nameWarns69); // F69: красный блок «ИМЯ:»
+        }
+
+        /// <summary>F119.3: выбрать контекст data-шаблона для генерации привязок: основной шаблон
+        /// (DataOutTemplateName), иначе первый валидный именованный — логика из
+        /// SCADA_ALGO_TEMPLATES, затем шаблон чтения. Нужен, чтобы data/logic-цепочки
+        /// генерировались и тогда, когда основной шаблон удалён/не выбран (раньше гейт уходил
+        /// в «простые привязки» и data-файлы не создавались вовсе).</summary>
+        public static (string Text, string Key, string Source)? PickDataTemplateContext(
+            string? mainText, string? mainName,
+            IEnumerable<AlgoTemplate>? logicTemplates,
+            IEnumerable<MbDataOutTemplate>? readTemplates)
+        {
+            var svc = new ScadaDataOutXmlService();
+            if (!string.IsNullOrWhiteSpace(mainText) && svc.Parse(mainText).Valid)
+                return (mainText!, (mainName ?? "").Trim(), "основной шаблон");
+            foreach (var t in logicTemplates ?? Enumerable.Empty<AlgoTemplate>())
+                if (!string.IsNullOrWhiteSpace(t.Body) && svc.Parse(t.Body).Valid)
+                    return (t.Body, "", $"логика «{t.Name}»");
+            foreach (var t in readTemplates ?? Enumerable.Empty<MbDataOutTemplate>())
+                if (!string.IsNullOrWhiteSpace(t.Body) && svc.Parse(t.Body).Valid)
+                    return (t.Body, "", $"чтение «{t.Name}»");
+            return null;
+        }
+
+        /// <summary>F119.3: контекст data-шаблона текущего окна (основной → логика → чтение).</summary>
+        private (string Text, string Key, string Source)? DataTemplateContext() =>
+            PickDataTemplateContext(_dataOutTemplateText, Settings.DataOutTemplateName,
+                AlgoTemplates, DataOutTemplates);
+
+        /// <summary>F119.8/F119.9: режимы шаблона — только «Адрес» (адресная генерация data) и
+        /// «Tagname» (логика по записям IO_LIST). «Адрес/бит» — только у объекта (BitMode+BitNo).</summary>
+        public string[] TemplateModes { get; } = { "Адрес", "Tagname" };
+
+        /// <summary>F119.8: сохранить режим шаблона из перечня «Data-шаблоны» в его хранилище
+        /// (логика → ALGO, чтение → DATAOUT, запись → DATAIN).</summary>
+        public void SaveTemplateMode(MbDataTemplateRow? row)
+        {
+            if (row == null || string.IsNullOrWhiteSpace(row.Name)) return;
+            row.Mode = TemplateModeOf(row.Mode, row.IsLogic); // F119.8: пусто → дефолт по виду
+            var kind = row.IsLogic ? ScadaDataOutXmlService.TemplateKind.Logic
+                : row.IsWrite ? ScadaDataOutXmlService.TemplateKind.Write
+                : ScadaDataOutXmlService.TemplateKind.Read;
+            try
+            {
+                int n = _s.Templates.SaveTemplateMode(kind, row.Name, row.Mode);
+                LoadAlgoTemplateList();
+                LoadDataOutTemplateList();
+                LoadDataInTemplateList();
+                // F119.9: сразу перечитать объекты — у Tagname-шаблона режим станет пустым/disabled,
+                // при возврате в «Адрес» вернутся дефолты «Адрес»/«Адрес/бит»
+                LoadDataTemplateVars();
+                _s.Log.Info($"F119.8: режим шаблона «{row.Name}» → «{row.Mode}»");
+                StatusText = n > 0
+                    ? $"Режим шаблона «{row.Name}»: {row.Mode}"
+                    : $"Режим шаблона «{row.Name}» не сохранён (шаблон не найден в БД).";
+            }
+            catch (Exception ex)
+            {
+                string msg = DbProbe.ClassifyMessage(ex.Message);
+                _s.Log.Error($"F119.8: ошибка сохранения режима шаблона: {msg}");
+                StatusText = $"Ошибка сохранения режима шаблона: {msg}";
+            }
+        }
+
+        /// <summary>F119.7: логические шаблоны генерируются ПО ЗАПИСЯМ IO_LIST, а не по адресному
+        /// пространству Modbus: на каждую запись с данным Typno — одна цепочка логического шаблона
+        /// (M_Address/M_PlcTag/пакеты не используются). Возвращает синтетические «пакеты»:
+        /// (Typno, шаблон, эталон, размер, пакет с привязками всех записей группы Controller+Station).
+        /// Публичный статический — покрывается смоук-проверками.</summary>
+        public static List<(string Typno, string Template, string Exemplar, string Size, MbPacketPlan Packet)>
+            BuildLogicPackets(
+                IEnumerable<IoPoint> points,
+                IReadOnlyDictionary<string, List<(string Template, string Exemplar, string Size)>> typnoMap,
+                IReadOnlyCollection<string> logicTemplateNames,
+                bool byControllerOnly = false)
+        {
+            var result = new List<(string, string, string, string, MbPacketPlan)>();
+            var logic = new HashSet<string>(logicTemplateNames ?? Array.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+            if (points == null || typnoMap == null || logic.Count == 0) return result;
+
+            var byTypno = new Dictionary<string, List<IoPoint>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in points)
+            {
+                string tn = (p.Identification?.Typno ?? "").Trim();
+                if (tn.Length == 0) continue;
+                if (!byTypno.TryGetValue(tn, out var list)) byTypno[tn] = list = new List<IoPoint>();
+                list.Add(p);
+            }
+
+            int no = 0;
+            foreach (var kv in typnoMap)
+            {
+                string typno = (kv.Key ?? "").Trim();
+                if (typno.Length == 0 || !byTypno.TryGetValue(typno, out var pts)) continue;
+                foreach (var rule in kv.Value)
+                {
+                    string tpl = (rule.Template ?? "").Trim();
+                    if (tpl.Length == 0 || !logic.Contains(tpl)) continue;
+                    foreach (var grp in pts.GroupBy(p => (
+                                 Ctrl: (p.Identification?.Controller ?? "").Trim(),
+                                 // F119.8: «только по контроллерам» — станции игнорируются
+                                 St: byControllerOnly ? "" : (p.Modbus?.SlaveStation ?? "").Trim())))
+                    {
+                        var pkt = new MbPacketPlan
+                        {
+                            No = ++no,
+                            Controller = grp.Key.Ctrl,
+                            Station = grp.Key.St,
+                            MasterName = "LOGIC_" + typno
+                        };
+                        // F119.10: контекст пакета для токенов имени POU ({ИмяКолонки}):
+                        // значения берутся из первой записи группы — иначе {M_SlaveStation}
+                        // и {Typno} в DataOutPouNamePattern остаются литералами и все
+                        // логические файлы получают одно имя «MB_M_SlaveStation_data_Typno»
+                        foreach (var cv in ModbusBlockPlannerService.ColumnValuesOf(grp.First()))
+                            pkt.ColumnValues[cv.Key] = cv.Value;
+                        // Typno группы — авторитетный источник токена {Typno} (колонка могла быть пустой)
+                        pkt.ColumnValues["Typno"] = typno;
+                        foreach (var pt in grp)
+                            pkt.Bindings.Add(new MbBinding
+                            {
+                                Tag = (pt.Identification?.Tag ?? "").Trim(),
+                                Typno = typno,
+                                DataType = (pt.Identification?.IoType ?? "").Trim(),
+                                ColumnValues = ModbusBlockPlannerService.ColumnValuesOf(pt)
+                            });
+                        result.Add((typno, tpl, (rule.Exemplar ?? "").Trim(),
+                            (rule.Size ?? "").Trim(), pkt));
+                    }
+                }
+            }
+            return result;
+        }
+
+        /// <summary>F119.9: режим шаблона — только «Адрес» или «Tagname» (пусто → Tagname у логики,
+        /// «Адрес» у data; «Адрес/бит» и прочее нормализуются в «Адрес»; data-шаблон не бывает
+        /// Tagname — приводится к «Адрес»).</summary>
+        public static string TemplateModeOf(string? mode, bool isLogic)
+        {
+            string m = (mode ?? "").Trim();
+            if (m.Length == 0) return isLogic ? "Tagname" : "Адрес";
+            if (string.Equals(m, "Tagname", StringComparison.OrdinalIgnoreCase))
+                return isLogic ? "Tagname" : "Адрес";
+            return "Адрес"; // «Адрес/бит» — только у объекта
+        }
+
+        /// <summary>F119.9: шаблон в режиме Tagname (режим объектов не применяется/не показывается).</summary>
+        private bool IsTagnameTemplate(string? name)
+        {
+            string n = (name ?? "").Trim();
+            if (n.Length == 0) return false;
+            return AlgoTemplates.Any(t => string.Equals(t.Name.Trim(), n, StringComparison.OrdinalIgnoreCase) &&
+                                          TemplateModeOf(t.Mode, true) == "Tagname") ||
+                   DataOutTemplates.Any(t => string.Equals(t.Name.Trim(), n, StringComparison.OrdinalIgnoreCase) &&
+                                             TemplateModeOf(t.Mode, false) == "Tagname") ||
+                   DataInTemplates.Any(t => string.Equals(t.Name.Trim(), n, StringComparison.OrdinalIgnoreCase) &&
+                                            TemplateModeOf(t.Mode, false) == "Tagname");
+        }
+
+        /// <summary>F119.7: карта правил Typno БЕЗ логических шаблонов (они генерируются отдельным
+        /// проходом по записям IO_LIST) — используется для файлов блоков/чтения/записи.</summary>
+        private Dictionary<string, List<(string Template, string Exemplar, string Size)>> ModbusOnlyTypnoMap(
+            IReadOnlyDictionary<string, List<(string Template, string Exemplar, string Size)>> typnoMap)
+        {
+            // F119.8: в логический проход (по записям) идут ТОЛЬКО шаблоны с режимом Tagname;
+            // логика с режимом «Адрес»/«Адрес/бит» остаётся в адресной генерации.
+            var logic = new HashSet<string>(AlgoTemplates
+                .Where(t => string.Equals(TemplateModeOf(t.Mode, true), "Tagname",
+                    StringComparison.OrdinalIgnoreCase))
+                .Select(t => t.Name.Trim()), StringComparer.OrdinalIgnoreCase);
+            var map = new Dictionary<string, List<(string Template, string Exemplar, string Size)>>(
+                StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in typnoMap)
+            {
+                var list = kv.Value
+                    .Where(r => !logic.Contains((r.Template ?? "").Trim()))
+                    .ToList();
+                if (list.Count > 0) map[kv.Key] = list;
+            }
+            return map;
+        }
+
+        /// <summary>F119.7: записать файлы логики по записям IO_LIST (адрес Modbus не важен):
+        /// на каждую комбинацию (Typno, шаблон, Контроллер, Станция) — файл, в котором по одной
+        /// цепочке на каждую запись этого Typno. Возвращает число файлов.</summary>
+        private int ExportLogicFiles(string dir, string prefix,
+            IReadOnlyDictionary<string, List<(string Template, string Exemplar, string Size)>> typnoMap,
+            IReadOnlyDictionary<string, string> namedTemplates,
+            IReadOnlyDictionary<string, IReadOnlyDictionary<string,
+                (string IoColumn, string Literal, string BitMode, string BitNo)>>? dataVars,
+            ref int seq, ref ScadaMbGenSettings settings, List<string> written, List<string> warnings)
+        {
+            var logicNames = AlgoTemplates
+                .Where(t => string.Equals(TemplateModeOf(t.Mode, true), "Tagname",
+                    StringComparison.OrdinalIgnoreCase))
+                .Select(t => t.Name.Trim()).ToList();
+            if (logicNames.Count == 0) return 0;
+            bool byCtrl = settings.LogicByControllerOnly; // F119.8: 1 файл на контроллер
+            var packets = BuildLogicPackets(_s.Repo.GetAll(), typnoMap, logicNames, byCtrl);
+            if (packets.Count == 0) return 0;
+            var utf8 = new System.Text.UTF8Encoding(true);
+            int files = 0;
+            var markPackets = new List<MbPacketPlan>();
+            foreach (var (typno, tpl, exemplar, size, pkt) in packets)
+            {
+                if (!namedTemplates.TryGetValue(tpl, out var body) || string.IsNullOrWhiteSpace(body))
+                {
+                    warnings.Add($"F119.7: логический шаблон «{tpl}» не найден — Typno «{typno}» пропущен");
+                    continue;
+                }
+                seq++;
+                string ctrlPart = SanitizeFilePart(pkt.Controller, "БезКонтроллера");
+                string stPart = SanitizeFilePart(pkt.Station, "БезСтанции");
+                string typnoPart = SanitizeFilePart(typno, "NoTypno");
+                string tplPart = SanitizeFilePart(tpl, "logic");
+                var map = new Dictionary<string, List<(string Template, string Exemplar, string Size)>>(
+                    StringComparer.OrdinalIgnoreCase)
+                {
+                    [typno] = new List<(string, string, string)> { (tpl, exemplar, size) }
+                };
+                string xml = _dataOut.WriteMulti(new[] { pkt }, body,
+                    new Dictionary<string, (int CardId, string Iv)>(), settings, warnings, map,
+                    namedTemplates, null, dataVars, tpl,
+                    _template?.MasterNameBase, _template?.ReserveTokenBase,
+                    noBitBinding: true); // F119.9: Tagname — без битовой привязки
+                string path = Path.Combine(dir,
+                    $"{(prefix.Length > 0 ? prefix + "_" : "")}{ctrlPart}_" +
+                    (byCtrl ? "" : stPart + "_") +
+                    $"{typnoPart}_{tplPart}_{seq}.xml");
+                File.WriteAllText(path, xml, utf8);
+                written.Add(path);
+                settings = ScadaTemplateXmlService.ShiftSettingsForNextFile(settings, xml);
+                files++;
+                markPackets.Add(pkt);
+            }
+            if (markPackets.Count > 0) MarkGenerated(markPackets); // F119.7: M_GEN_STS записей логики
+            return files;
         }
 
         /// <summary>F37: карты генерации data-привязок — «Typno → список (шаблон, эталон, размер)»
@@ -1322,6 +1711,10 @@ namespace IO_PJT.ViewModels
                 }
             var namedTemplates = new System.Collections.Generic.Dictionary<string, string>(
                 StringComparer.OrdinalIgnoreCase);
+            // F119: логика — из SCADA_ALGO_TEMPLATES (в data-таблицах её нет)
+            foreach (var t in AlgoTemplates)
+                if (t.Name.Trim().Length > 0 && !string.IsNullOrWhiteSpace(t.Body))
+                    namedTemplates[t.Name.Trim()] = t.Body;
             foreach (var t in DataOutTemplates)
                 if (t.Name.Trim().Length > 0 && !string.IsNullOrWhiteSpace(t.Body))
                     namedTemplates[t.Name.Trim()] = t.Body;
@@ -1331,8 +1724,8 @@ namespace IO_PJT.ViewModels
                 if (t.Name.Trim().Length > 0 && !string.IsNullOrWhiteSpace(t.Body))
                 {
                     dataInTemplates[t.Name.Trim()] = t.Body;
-                    // F112: logic template may live in DataIn; make it visible to the
-                    // supplementary non-Modbus chain builder without affecting write selection.
+                    // F119: legacy — логический шаблон мог лежать в DataIn; делаем его видимым
+                    // для поиска ПО ПРАВИЛУ Typno (строгая привязка — только по правилам)
                     if (ScadaDataOutXmlService.IsSimpleTemplate(_dataOut.Parse(t.Body)) &&
                         !namedTemplates.ContainsKey(t.Name.Trim()))
                         namedTemplates[t.Name.Trim()] = t.Body;
@@ -1392,18 +1785,40 @@ namespace IO_PJT.ViewModels
                 if (dText != null)
                 {
                     string dName = (Settings.DataOutTemplateName ?? "").Trim();
+                    bool nameWasPrompted = false;
                     // F108: шаблоны живут только в БД — при пустом имени всегда спрашиваем
                     if (dName.Length == 0)
+                    {
                         dName = PromptTemplateName(
                             "Код шаблона привязок вставлен — присвойте ему имя «Шаблон привязок» " +
                             "(Typno → этот шаблон в SCADA_TYPNO_MAP):") ?? "";
-                    if (dName.Trim().Length > 0)
+                        nameWasPrompted = dName.Trim().Length > 0;
+                    }
+                    dName = dName.Trim();
+                    // F119.2: имя в настройках может указывать на УДАЛЁННЫЙ шаблон, а его тело —
+                    // остаться в коде редактора (SCADA_MB_TEMPLATE «dataout»). Молча создавать
+                    // такой шаблон нельзя: иначе «Сохранить настройки» воскрешает удалённую
+                    // логику (MB_DI_TO_LOOP и т.п.). Существование проверяется по БД (имя могло
+                    // быть удалено и в другом окне), новый шаблон — только через ввод имени.
+                    bool known = dName.Length > 0 && _s.Templates.Exists(dName);
+                    if (dName.Length > 0 && !known && !nameWasPrompted)
                     {
-                        dName = dName.Trim();
+                        Settings.DataOutTemplateName = "";
+                        dNote = $"шаблон «{dName}» не найден в БД (удалён) — код редактора оставлен только " +
+                                "в SCADA_MB_TEMPLATE «dataout»; чтобы создать шаблон, нажмите " +
+                                "«Сохранить шаблон под именем…»";
+                    }
+                    else if (dName.Length > 0)
+                    {
                         Settings.DataOutTemplateName = dName;
-                        // F108: внешних путей нет — пустой источник → сохранится прежнее имя
-                        _s.ModbusBlocks.SaveDataOutTemplate(dName, dText, "");
+                        // F108: внешних путей нет — пустой источник → сохранится прежнее имя.
+                        // F119: логическое тело уходит в SCADA_ALGO_TEMPLATES.
+                        var savedKind = _s.ModbusBlocks.SaveDataOutTemplate(dName, dText, "");
+                        LoadAlgoTemplateList();
                         LoadDataOutTemplateList();
+                        if (savedKind == ScadaDataOutXmlService.TemplateKind.Logic)
+                            dNote = $"тело — логика: сохранено в SCADA_ALGO_TEMPLATES «{dName}» " +
+                                    "(в SCADA_DATAOUT_TEMPLATES не пишется)";
                     }
                     else
                         dNote = "имя шаблона привязок не задано — тело в SCADA_MB_TEMPLATE «dataout», " +
@@ -1518,16 +1933,19 @@ namespace IO_PJT.ViewModels
             return list;
         }
 
-        /// <summary>F98: строка превью «data-шаблоны для генерации»: статус ворот основного
-        /// шаблона (gateStatus) + по каждому Typno плана — правило SCADA_TYPNO_MAP →
-        /// именованный шаблон SCADA_DATAOUT_TEMPLATES с версией и датой сохранения;
-        /// проблемы помечаются ⚠ (шаблон не найден в БД, Typno без правила).
-        /// Публичный чистый хелпер — покрывается смоук-проверками F98.</summary>
+        /// <summary>F98/F119.4: строка превью «data-шаблоны для генерации»: статус ворот основного
+        /// шаблона (gateStatus) + по каждому Typno плана — правило SCADA_TYPNO_MAP → именованный
+        /// шаблон, найденный в ЛЮБОМ хранилище: чтение — SCADA_DATAOUT_TEMPLATES, запись —
+        /// SCADA_DATAIN_TEMPLATES, логика — SCADA_ALGO_TEMPLATES (версия и дата сохранения);
+        /// проблемы помечаются ⚠ (шаблон не найден ни в одном хранилище, Typno без правила).
+        /// Публичный чистый хелпер — покрывается смоук-проверками F98/F119.</summary>
         public static string BuildDataTemplatesText(
             IReadOnlyCollection<string> planTypnos,
             IEnumerable<MbTypnoMapRule> rules,
             IEnumerable<MbDataOutTemplate> templates,
-            string gateStatus)
+            string gateStatus,
+            IEnumerable<AlgoTemplate>? logicTemplates = null,
+            IEnumerable<MbDataInTemplate>? writeTemplates = null)
         {
             var sb = new System.Text.StringBuilder();
             sb.Append("Data-шаблоны: ")
@@ -1543,6 +1961,24 @@ namespace IO_PJT.ViewModels
             var tplByName = new Dictionary<string, MbDataOutTemplate>(StringComparer.OrdinalIgnoreCase);
             foreach (var t in templates)
                 if (!string.IsNullOrWhiteSpace(t.Name)) tplByName[t.Name] = t;
+            // F119: логика живёт в SCADA_ALGO_TEMPLATES — имена/версии берём оттуда
+            var logicByName = new Dictionary<string, AlgoTemplate>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in logicTemplates ?? Enumerable.Empty<AlgoTemplate>())
+                if (!string.IsNullOrWhiteSpace(t.Name)) logicByName[t.Name] = t;
+            // F119.4: шаблоны ЗАПИСИ (DataIn: выходной сигнал пишет в мастер-блок Modbus)
+            var writeByName = new Dictionary<string, MbDataInTemplate>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in writeTemplates ?? Enumerable.Empty<MbDataInTemplate>())
+                if (!string.IsNullOrWhiteSpace(t.Name)) writeByName[t.Name] = t;
+            // F119.6: строгая привязка — логические шаблоны без правила Typno не применяются
+            var mappedTemplateNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in rules)
+            {
+                string rt = (r.Template ?? "").Trim();
+                if (rt.Length > 0) mappedTemplateNames.Add(rt);
+            }
+            var unmappedLogic = logicByName.Keys
+                .Where(k => !mappedTemplateNames.Contains(k))
+                .OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
             var noRule = new List<string>();
             foreach (var tn in planTypnos)
             {
@@ -1566,13 +2002,33 @@ namespace IO_PJT.ViewModels
                         sb.Append("; ").Append(tn).Append(" → ").Append(t.Name)
                           .Append(' ').Append(ver).Append(when);
                     }
+                    else if (writeByName.TryGetValue(tplName, out var wt))
+                    {
+                        string ver = wt.Version > 0 ? "v" + wt.Version : "без версии";
+                        string when = string.IsNullOrWhiteSpace(wt.SavedAt) ? "" : " (" + wt.SavedAt + ")";
+                        sb.Append("; ").Append(tn).Append(" → ").Append(wt.Name)
+                          .Append(' ').Append(ver).Append(when)
+                          .Append(" [запись, SCADA_DATAIN_TEMPLATES]");
+                    }
+                    else if (logicByName.TryGetValue(tplName, out var lt))
+                    {
+                        string ver = lt.Version > 0 ? "v" + lt.Version : "без версии";
+                        string when = string.IsNullOrWhiteSpace(lt.SavedAt) ? "" : " (" + lt.SavedAt + ")";
+                        sb.Append("; ").Append(tn).Append(" → ").Append(lt.Name)
+                          .Append(' ').Append(ver).Append(when)
+                          .Append(" [логика, SCADA_ALGO_TEMPLATES]");
+                    }
                     else
                         sb.Append("; ⚠ ").Append(tn).Append(" → «").Append(tplName)
-                          .Append("» не найден в SCADA_DATAOUT_TEMPLATES");
+                          .Append("» не найден в SCADA_DATAIN_TEMPLATES/SCADA_DATAOUT_TEMPLATES/" +
+                                  "SCADA_ALGO_TEMPLATES");
                 }
             }
             if (noRule.Count > 0)
                 sb.Append("; ⚠ без правила Typno: ").Append(string.Join(", ", noRule));
+            if (unmappedLogic.Count > 0)
+                sb.Append("; ⚠ логика без правила Typno (не применяется): ")
+                  .Append(string.Join(", ", unmappedLogic));
             if (planTypnos.Count == 0)
                 sb.Append("; привязок нет — нажмите «Построить превью»");
             return sb.ToString();
@@ -1586,7 +2042,8 @@ namespace IO_PJT.ViewModels
             if (string.IsNullOrWhiteSpace(name)) return "";
             string key = name.Trim();
             string? body =
-                DataOutTemplates.FirstOrDefault(t => string.Equals(t.Name, key, StringComparison.OrdinalIgnoreCase))?.Body
+                AlgoTemplates.FirstOrDefault(t => string.Equals(t.Name, key, StringComparison.OrdinalIgnoreCase))?.Body
+                ?? DataOutTemplates.FirstOrDefault(t => string.Equals(t.Name, key, StringComparison.OrdinalIgnoreCase))?.Body
                 ?? DataInTemplates.FirstOrDefault(t => string.Equals(t.Name, key, StringComparison.OrdinalIgnoreCase))?.Body;
             if (string.IsNullOrWhiteSpace(body)) return "";
             return _dataOut.DetectTemplateSize(body).Size;
@@ -1901,8 +2358,16 @@ namespace IO_PJT.ViewModels
                 var parsed = _dataOut.Parse(body ?? "");
                 return ScadaDataOutXmlService.IsSimpleTemplate(parsed) ? "логика" : fallback;
             }
-            var wanted = DataOutTemplates.Select(t => (KindOf(t.Body, "чтение"), t.Name, t.FilePath, t.Version, t.SavedAt))
-                .Concat(DataInTemplates.Select(t => (KindOf(t.Body, "запись"), t.Name, t.FilePath, t.Version, t.SavedAt))).ToList();
+            var wanted = DataOutTemplates.Select(t =>
+                    (KindOf(t.Body, "чтение"), t.Name, t.FilePath, t.Version, t.SavedAt,
+                        TemplateModeOf(t.Mode, false)))
+                .Concat(DataInTemplates.Select(t =>
+                    (KindOf(t.Body, "запись"), t.Name, t.FilePath, t.Version, t.SavedAt,
+                        TemplateModeOf(t.Mode, false))))
+                // F119: логика — из SCADA_ALGO_TEMPLATES (единственное хранилище логики)
+                .Concat(AlgoTemplates.Select(t =>
+                    ("логика", t.Name, t.FilePath, t.Version, t.SavedAt,
+                        TemplateModeOf(t.Mode, true)))).ToList();
             var seenKinds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             wanted = wanted.Where(w => seenKinds.Add(w.Item1 + "|" + w.Name)).ToList();
             foreach (var gone in DataTemplates
@@ -1917,23 +2382,28 @@ namespace IO_PJT.ViewModels
                     DataTemplates.Add(new MbDataTemplateRow
                     {
                         Kind = w.Item1, Name = w.Name, FilePath = w.FilePath,
-                        Version = w.Version, SavedAt = w.SavedAt
+                        Version = w.Version, SavedAt = w.SavedAt, Mode = w.Item6
                     });
                 else
                 {
                     cur.FilePath = w.FilePath;
                     cur.Version = w.Version;
                     cur.SavedAt = w.SavedAt;
+                    cur.Mode = w.Item6; // F119.8: режим шаблона
                 }
             }
             foreach (var t in DataInTemplates)
                 if (!DataOutTemplateNames.Any(n => string.Equals(n, t.Name, StringComparison.OrdinalIgnoreCase)))
                     DataOutTemplateNames.Add(t.Name);
+            // F119: имена логических шаблонов тоже доступны правилу Typno «Шаблон привязок»
+            foreach (var t in AlgoTemplates)
+                if (!DataOutTemplateNames.Any(n => string.Equals(n, t.Name, StringComparison.OrdinalIgnoreCase)))
+                    DataOutTemplateNames.Add(t.Name);
         }
 
-        /// <summary>F31: «Открыть шаблон из файла…» — тип определяется по содержимому
-        /// (есть «.DataIn[» → шаблон записи), файл сохраняется в БД и появляется
-        /// в объединённом перечне (выбирается).</summary>
+        /// <summary>F31/F119: «Открыть шаблон из файла…» — вид шаблона определяется по телу
+        /// (логика → SCADA_ALGO_TEMPLATES, DataIn → запись, DataOut → чтение); файл
+        /// сохраняется в БД и появляется в объединённом перечне (выбирается).</summary>
         private void OpenDataTemplate()
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
@@ -1945,17 +2415,23 @@ namespace IO_PJT.ViewModels
             {
                 string body = File.ReadAllText(dlg.FileName);
                 string name = Path.GetFileNameWithoutExtension(dlg.FileName);
-                bool isWrite = body.Contains(".DataIn[", StringComparison.OrdinalIgnoreCase);
-                if (isWrite) _s.ModbusBlocks.SaveDataInTemplate(name, body, dlg.FileName);
-                else _s.ModbusBlocks.SaveDataOutTemplate(name, body, dlg.FileName);
+                var kind = ScadaDataOutXmlService.ClassifyTemplate(body);
+                if (kind == ScadaDataOutXmlService.TemplateKind.Write)
+                    _s.ModbusBlocks.SaveDataInTemplate(name, body, dlg.FileName);
+                else
+                    _s.ModbusBlocks.SaveDataOutTemplate(name, body, dlg.FileName); // логика уйдёт в ALGO
+                LoadAlgoTemplateList();
                 LoadDataOutTemplateList();
                 LoadDataInTemplateList();
+                string kindText = kind == ScadaDataOutXmlService.TemplateKind.Logic ? "логика (SCADA_ALGO_TEMPLATES)"
+                    : kind == ScadaDataOutXmlService.TemplateKind.Write ? "запись DataIn"
+                    : "чтение DataOut";
                 SelectedDataTemplate = DataTemplates.FirstOrDefault(r =>
                     string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase) &&
-                    r.IsWrite == isWrite);
-                StatusText = $"Шаблон ({(isWrite ? "запись DataIn" : "чтение DataOut")}) залит: «{name}» " +
-                             $"({body.Length} симв.) — сохранён в БД и добавлен в перечень.";
-                _s.Log.Info($"F31: data-шаблон из файла сохранён «{name}» ({(isWrite ? "datain" : "dataout")}; {dlg.FileName})");
+                    ((r.IsLogic && kind == ScadaDataOutXmlService.TemplateKind.Logic) ||
+                     r.IsWrite == (kind == ScadaDataOutXmlService.TemplateKind.Write) && !r.IsLogic));
+                StatusText = $"Шаблон ({kindText}) залит: «{name}» ({body.Length} симв.) — сохранён в БД и добавлен в перечень.";
+                _s.Log.Info($"F31: data-шаблон из файла сохранён «{name}» ({kindText}; {dlg.FileName})");
             }
             catch (Exception ex)
             {
@@ -1978,8 +2454,19 @@ namespace IO_PJT.ViewModels
                 SelectedDataInTemplate = di;
                 StatusText = di == null
                     ? $"Шаблон записи «{r.Name}» не найден в SCADA_DATAIN_TEMPLATES."
-                    : $"Шаблон записи «{r.Name}»: {di.Body?.Length ?? 0} симв., путь: {di.FilePath} " +
+                    : $"Шаблон записи «{r.Name}»: {di.Body?.Length ?? 0} симв., имя файла-источника: {di.FilePath} " +
                       "(цепочки записи генерируются по нему автоматически — типы/Typno).";
+                return;
+            }
+            if (r.IsLogic)
+            {
+                // F119: логика хранится в SCADA_ALGO_TEMPLATES — в редактор привязок не грузится
+                var lt = AlgoTemplates.FirstOrDefault(t =>
+                    string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase));
+                StatusText = lt == null
+                    ? $"Логический шаблон «{r.Name}» не найден в SCADA_ALGO_TEMPLATES — обновите перечень."
+                    : $"Логический шаблон «{r.Name}» (v{lt.Version}, {lt.SavedAt}): {lt.Body?.Length ?? 0} симв. " +
+                      "Код — кнопкой «Код»; экземпляры — «SCADA → Генерация экземпляров типовых алгоритмов…».";
                 return;
             }
             SelectedDataOutTemplate = DataOutTemplates.FirstOrDefault(t =>
@@ -1992,33 +2479,39 @@ namespace IO_PJT.ViewModels
             LoadDataOutTemplateIntoEditor();
         }
 
-        /// <summary>F31: «Удалить» — по направлению строки (подтверждения — в методах F16/F22).</summary>
+        /// <summary>F31/F119: «Удалить» — по виду строки: логика → SCADA_ALGO_TEMPLATES,
+        /// запись → DATAIN, чтение → DATAOUT (подтверждения — в методах F16/F22).</summary>
         private void DeleteDataTemplate()
         {
             var r = SelectedDataTemplate;
             if (r == null) return;
+            if (r.IsLogic)
+            {
+                // F119: логика — только в SCADA_ALGO_TEMPLATES (привязки F65 не трогаем)
+                var ans = System.Windows.MessageBox.Show(
+                    $"Удалить логический шаблон «{r.Name}» из SCADA_ALGO_TEMPLATES?\n" +
+                    "Привязки сигналов (SCADA_ALGO_BINDINGS) останутся; правила SCADA_TYPNO_MAP, " +
+                    "ссылающиеся на шаблон, будут использовать основной шаблон.",
+                    "Удаление логического шаблона",
+                    System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question);
+                if (ans != System.Windows.MessageBoxResult.Yes) return;
+                var deletedBody = AlgoTemplates.FirstOrDefault(t =>
+                    string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase))?.Body;
+                int removed = _s.Templates.Delete(r.Name);
+                LoadAlgoTemplateList();
+                LoadDataOutTemplateList();
+                LoadDataInTemplateList();
+                ForgetDeletedTemplate(r.Name, deletedBody); // F119.2: чистим имя/код редактора
+                StatusText = removed > 0
+                    ? $"Логический шаблон «{r.Name}» удалён из SCADA_ALGO_TEMPLATES."
+                    : $"Шаблон «{r.Name}» не найден (возможно, уже удалён).";
+                return;
+            }
             if (r.IsWrite)
             {
                 SelectedDataInTemplate = DataInTemplates.FirstOrDefault(t =>
                     string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase));
                 DeleteDataInTemplate();
-            }
-            else if (r.IsLogic)
-            {
-                var di = DataInTemplates.FirstOrDefault(t =>
-                    string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase));
-                if (di != null && !DataOutTemplates.Any(t =>
-                        string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase)))
-                {
-                    SelectedDataInTemplate = di;
-                    DeleteDataInTemplate();
-                }
-                else
-                {
-                    SelectedDataOutTemplate = DataOutTemplates.FirstOrDefault(t =>
-                        string.Equals(t.Name, r.Name, StringComparison.OrdinalIgnoreCase));
-                    DeleteDataOutTemplate();
-                }
             }
             else
             {
@@ -2187,7 +2680,9 @@ namespace IO_PJT.ViewModels
             try
             {
                 bool removed = _s.ModbusBlocks.DeleteDataInTemplate(t.Name);
+                _s.Templates.DeleteLogic(t.Name); // F119: логического зеркала быть не должно
                 LoadDataInTemplateList();
+                ForgetDeletedTemplate(t.Name, null); // F119.2: не воскрешать из настроек
                 StatusText = removed
                     ? $"Шаблон DataIn «{t.Name}» удалён."
                     : $"Шаблон DataIn «{t.Name}» не найден.";
@@ -2261,6 +2756,15 @@ namespace IO_PJT.ViewModels
         {
             if (masterNames.Count == 0) return 0;
             int removed = 0;
+            // F119.1: у логики свой scope «logic»; строки прежних версий (dataout) тоже чистим
+            foreach (var t in AlgoTemplates)
+            {
+                var own = OwnObjectNames(t.Body);
+                removed += _s.ModbusBlocks.CleanupMasterObjectRows(
+                    ScadaTemplateStore.ScopeLogic, t.Name, masterNames, own);
+                removed += _s.ModbusBlocks.CleanupMasterObjectRows(
+                    ScadaTemplateStore.ScopeDataOut, t.Name, masterNames, own); // легаси pre-1.15
+            }
             foreach (var t in DataOutTemplates)
                 if (IsLogicDataTemplate(t.Name))
                     removed += _s.ModbusBlocks.CleanupMasterObjectRows(
@@ -2287,7 +2791,8 @@ namespace IO_PJT.ViewModels
                 if (cleaned > 0)
                     _s.Log.Info($"F115: удалено мастер-объектов из логических data-шаблонов: {cleaned}");
                 var logicNames = new HashSet<string>(
-                    DataTemplates.Where(r => r.IsLogic).Select(r => r.Name),
+                    DataTemplates.Where(r => r.IsLogic).Select(r => r.Name)
+                        .Concat(AlgoTemplates.Select(t => t.Name)),
                     StringComparer.OrdinalIgnoreCase);
                 DataTemplateVars.Clear();
                 // F38: текстовые объекты ([TEXT] примитивов основного шаблона) хранятся тем же
@@ -2296,11 +2801,32 @@ namespace IO_PJT.ViewModels
                     varName.EndsWith("(Text)", StringComparison.OrdinalIgnoreCase)
                         ? "текст"
                         : scope == "datain" ? "запись" : "чтение";
+                // F119: у логического шаблона направление — «логика» (не чтение/запись)
+                string DirFor(string templateName, string scope, string varName) =>
+                    logicNames.Contains(templateName) ? "логика" : DirectionOf(scope, varName);
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                // F45: два скоупа — два запроса (раньше: запрос на каждый шаблон + EnsureTables
+                // F45: скоупы — отдельные запросы (раньше: запрос на каждый шаблон + EnsureTables
                 // на каждый — N×~20 открытий соединений при открытии окна F13)
-                var outByKey = _s.ModbusBlocks.LoadTemplateVarsAll("dataout", out var outLegacy);
-                var inByKey = _s.ModbusBlocks.LoadTemplateVarsAll("datain", out var inLegacy);
+                var outByKey = _s.ModbusBlocks.LoadTemplateVarsAll(
+                    ScadaTemplateStore.ScopeDataOut, out var outLegacy);
+                var inByKey = _s.ModbusBlocks.LoadTemplateVarsAll(
+                    ScadaTemplateStore.ScopeDataIn, out var inLegacy);
+                // F119.1: маппинг объектов логики — собственный scope «logic»
+                var logicByKey = _s.ModbusBlocks.LoadTemplateVarsAll(
+                    ScadaTemplateStore.ScopeLogic, out var logicLegacy);
+                // легаси pre-1.15: строки логики лежали в dataout — читаем как fallback
+                var logicLegacyAll = logicLegacy.Concat(outLegacy).ToList();
+                List<MbTemplateVar> LogicOwn(string name)
+                {
+                    var dict = new Dictionary<string, MbTemplateVar>(StringComparer.OrdinalIgnoreCase);
+                    if (outByKey.TryGetValue(name, out var oldRows))
+                        foreach (var v in oldRows)
+                            if (!string.IsNullOrWhiteSpace(v.Var)) dict[v.Var] = v;
+                    if (logicByKey.TryGetValue(name, out var newRows))
+                        foreach (var v in newRows)
+                            if (!string.IsNullOrWhiteSpace(v.Var)) dict[v.Var] = v;
+                    return dict.Values.ToList();
+                }
                 foreach (var t in DataOutTemplates)
                     foreach (var v in ModbusBlockPlannerService.MergeTemplateVars(
                         outByKey.TryGetValue(t.Name, out var own) ? own : new(), outLegacy))
@@ -2308,9 +2834,27 @@ namespace IO_PJT.ViewModels
                             seen.Add(t.Name + "|" + v.Var))
                             DataTemplateVars.Add(new MbDataTemplateVarRow
                             {
-                                TemplateName = t.Name, Direction = DirectionOf("dataout", v.Var ?? ""), Var = v.Var ?? "",
+                                TemplateName = t.Name, Direction = DirFor(t.Name, "dataout", v.Var ?? ""), Var = v.Var ?? "",
                                 IoColumn = v.IoColumn, Literal = v.Literal,
-                                BitMode = v.BitMode, BitNo = v.BitNo
+                                BitMode = IsTagnameTemplate(t.Name) ? "" : v.BitMode,
+                                BitNo = IsTagnameTemplate(t.Name) ? "" : v.BitNo,
+                                ModeEditable = !IsTagnameTemplate(t.Name) // F119.9
+                            });
+                // F119/F119.1: маппинг объектов ЛОГИЧЕСКИХ шаблонов (SCADA_ALGO_TEMPLATES) —
+                // scope «logic» под именем шаблона (легаси dataout читается как fallback)
+                foreach (var t in AlgoTemplates)
+                    foreach (var v in ModbusBlockPlannerService.MergeTemplateVars(
+                        LogicOwn(t.Name), logicLegacyAll))
+                        if (!masterNames.Contains((v.Var ?? "").Trim()) &&
+                            seen.Add(t.Name + "|" + v.Var))
+                            DataTemplateVars.Add(new MbDataTemplateVarRow
+                            {
+                                TemplateName = t.Name, Direction = "логика", Var = v.Var ?? "",
+                                IoColumn = v.IoColumn, Literal = v.Literal,
+                                // F119.9: у Tagname-шаблона режим объекта не показывается
+                                BitMode = IsTagnameTemplate(t.Name) ? "" : v.BitMode,
+                                BitNo = IsTagnameTemplate(t.Name) ? "" : v.BitNo,
+                                ModeEditable = !IsTagnameTemplate(t.Name)
                             });
                 foreach (var t in DataInTemplates)
                     foreach (var v in ModbusBlockPlannerService.MergeTemplateVars(
@@ -2319,24 +2863,29 @@ namespace IO_PJT.ViewModels
                             seen.Add(t.Name + "|" + v.Var))
                             DataTemplateVars.Add(new MbDataTemplateVarRow
                             {
-                                TemplateName = t.Name, Direction = DirectionOf("datain", v.Var ?? ""), Var = v.Var ?? "",
+                                TemplateName = t.Name, Direction = DirFor(t.Name, "datain", v.Var ?? ""), Var = v.Var ?? "",
                                 IoColumn = v.IoColumn, Literal = v.Literal,
-                                BitMode = v.BitMode, BitNo = v.BitNo
+                                BitMode = IsTagnameTemplate(t.Name) ? "" : v.BitMode,
+                                BitNo = IsTagnameTemplate(t.Name) ? "" : v.BitNo,
+                                ModeEditable = !IsTagnameTemplate(t.Name)
                             });
                 // F34: текущий шаблон редактора (ключ = DataOutTemplateName) — если его
                 // нет в перечне сохранённых, строки маппинга всё равно должны быть видны
                 string cur = CurrentDataTemplateKey();
                 if (!DataOutTemplates.Any(t => string.Equals(t.Name, cur, StringComparison.OrdinalIgnoreCase)) &&
-                    !DataInTemplates.Any(t => string.Equals(t.Name, cur, StringComparison.OrdinalIgnoreCase)))
+                    !DataInTemplates.Any(t => string.Equals(t.Name, cur, StringComparison.OrdinalIgnoreCase)) &&
+                    !AlgoTemplates.Any(t => string.Equals(t.Name, cur, StringComparison.OrdinalIgnoreCase)))
                     foreach (var v in ModbusBlockPlannerService.MergeTemplateVars(
-                        outByKey.TryGetValue(cur, out var ownCur) ? ownCur : new(), outLegacy))
+                        LogicOwn(cur), logicLegacyAll))
                         if (!(logicNames.Contains(cur) && masterNames.Contains((v.Var ?? "").Trim())) &&
                             seen.Add(cur + "|" + v.Var))
                             DataTemplateVars.Add(new MbDataTemplateVarRow
                             {
-                                TemplateName = cur, Direction = DirectionOf("dataout", v.Var ?? ""), Var = v.Var ?? "",
+                                TemplateName = cur, Direction = DirFor(cur, "dataout", v.Var ?? ""), Var = v.Var ?? "",
                                 IoColumn = v.IoColumn, Literal = v.Literal,
-                                BitMode = v.BitMode, BitNo = v.BitNo
+                                BitMode = IsTagnameTemplate(cur) ? "" : v.BitMode,
+                                BitNo = IsTagnameTemplate(cur) ? "" : v.BitNo,
+                                ModeEditable = !IsTagnameTemplate(cur)
                             });
             }
             catch (Exception ex)
@@ -2377,10 +2926,20 @@ namespace IO_PJT.ViewModels
                             { TemplateName = t.Name, Direction = "запись", Var = o.Name });
                             added++;
                         }
+                // F119: объекты логических шаблонов (SCADA_ALGO_TEMPLATES)
+                foreach (var t in AlgoTemplates)
+                    foreach (var o in _dataOut.ParseTemplateObjects(t.Body))
+                        if (have.Add(t.Name + "|" + o.Name))
+                        {
+                            DataTemplateVars.Add(new MbDataTemplateVarRow
+                            { TemplateName = t.Name, Direction = "логика", Var = o.Name });
+                            added++;
+                        }
                 // F34: текущий шаблон редактора — объекты видны без сохранения в перечень
                 string cur = CurrentDataTemplateKey();
                 if (!DataOutTemplates.Any(t => string.Equals(t.Name, cur, StringComparison.OrdinalIgnoreCase)) &&
                     !DataInTemplates.Any(t => string.Equals(t.Name, cur, StringComparison.OrdinalIgnoreCase)) &&
+                    !AlgoTemplates.Any(t => string.Equals(t.Name, cur, StringComparison.OrdinalIgnoreCase)) &&
                     _dataOutTemplateText != null)
                 {
                     foreach (var o in _dataOut.ParseTemplateObjects(_dataOutTemplateText))
@@ -2419,6 +2978,15 @@ namespace IO_PJT.ViewModels
                             { TemplateName = t.Name, Direction = "текст", Var = o });
                             added++;
                         }
+                // F119: текстовые объекты [TEXT] логических шаблонов (SCADA_ALGO_TEMPLATES)
+                foreach (var t in AlgoTemplates)
+                    foreach (var o in _dataOut.ParseTextObjects(t.Body))
+                        if (have.Add(t.Name + "|" + o))
+                        {
+                            DataTemplateVars.Add(new MbDataTemplateVarRow
+                            { TemplateName = t.Name, Direction = "текст", Var = o });
+                            added++;
+                        }
                 // F38: текстовые объекты примитивов ОСНОВНОГО шаблона — [TEXT]=LOOPComment…
                 // (идентификатор — первое слово; маркер объекта «(Text)» в Var), Direction
                 // «текст»; хранение — scope dataout под ключом текущего data-шаблона
@@ -2435,6 +3003,13 @@ namespace IO_PJT.ViewModels
                 // текущего data-шаблона. Начиная с F101 они ведутся отдельно в MasterObjectVars
                 // (scope masterobj); старый блок удалён (F115) — иначе master-объекты
                 // сохранялись как dataout-маппинг и попадали в логические шаблоны.
+                // F119.9: у шаблонов с режимом Tagname режим объекта не показывается/не применяется
+                foreach (var r in DataTemplateVars)
+                {
+                    bool tag = IsTagnameTemplate(r.TemplateName);
+                    r.ModeEditable = !tag;
+                    if (tag) { r.BitMode = ""; r.BitNo = ""; }
+                }
                 ApplyBitModeDefaults(); // F80: дефолты режима для новых строк
                 StatusText = added > 0
                     ? $"Объектов data-шаблонов добавлено: {added} (всего {DataTemplateVars.Count}). " +
@@ -2456,6 +3031,8 @@ namespace IO_PJT.ViewModels
         {
             foreach (var r in DataTemplateVars)
             {
+                // F119.9: у шаблона в режиме Tagname режим объекта не применяется (пусто/disabled)
+                if (!r.ModeEditable) { r.BitMode = ""; r.BitNo = ""; continue; }
                 if (!string.IsNullOrWhiteSpace(r.BitMode)) continue;
                 string vn = (r.Var ?? "").Trim();
                 if (vn.Length > 3 && vn.StartsWith("Bit", StringComparison.OrdinalIgnoreCase) &&
@@ -2469,25 +3046,38 @@ namespace IO_PJT.ViewModels
             }
         }
 
-        /// <summary>F33: сохранить маппинг объектов (SCADA_TEMPLATE_VARS scope dataout/datain,
-        /// полная замена строк [scope][имя шаблона]).</summary>
+        /// <summary>F33/F119.1: сохранить маппинг объектов (SCADA_TEMPLATE_VARS; полная замена
+        /// строк [scope][имя шаблона]). Скоуп определяется ВИДОМ шаблона: логика → «logic»,
+        /// запись → «datain», чтение → «dataout» (строки [TEXT] наследуют скоуп шаблона).</summary>
         private void SaveDataTemplateVars()
         {
             try
             {
+                var logicNames = new HashSet<string>(
+                    DataTemplates.Where(r => r.IsLogic).Select(r => r.Name)
+                        .Concat(AlgoTemplates.Select(t => t.Name)),
+                    StringComparer.OrdinalIgnoreCase);
+                string ScopeOf(MbDataTemplateVarRow r)
+                {
+                    string name = r.TemplateName.Trim();
+                    if (logicNames.Contains(name)) return ScadaTemplateStore.ScopeLogic;
+                    bool write = r.Direction == "запись" || DataTemplateVars.Any(x =>
+                        x.Direction == "запись" &&
+                        string.Equals(x.TemplateName.Trim(), name, StringComparison.OrdinalIgnoreCase));
+                    return write ? ScadaTemplateStore.ScopeDataIn : ScadaTemplateStore.ScopeDataOut;
+                }
                 int total = 0;
                 foreach (var g in DataTemplateVars
                              .Where(r => r.TemplateName.Trim().Length > 0 && r.Var.Trim().Length > 0)
-                             .GroupBy(r => new
-                             {
-                                 Scope = (r.Direction == "запись" || DataTemplateVars.Any(x => x.Direction == "запись" && string.Equals(x.TemplateName.Trim(), r.TemplateName.Trim(), StringComparison.OrdinalIgnoreCase))) ? "datain" : "dataout", // F85 p6: [TEXT] rows inherit template scope
-                                 Name = r.TemplateName.Trim()
-                             }))
+                             .GroupBy(r => (Scope: ScopeOf(r), Name: r.TemplateName.Trim())))
                 {
                     var rows = g.Select(r => new MbTemplateVar
                     {
                         Var = r.Var.Trim(), IoColumn = r.IoColumn.Trim(), Literal = r.Literal.Trim(),
-                        BitMode = r.BitMode.Trim(), BitNo = r.BitMode.Trim().IndexOf('/') >= 0 ? r.BitNo.Trim() : ""
+                        // F119.9: для Tagname-шаблонов режим объекта не хранится (пусто)
+                        BitMode = IsTagnameTemplate(r.TemplateName) ? "" : r.BitMode.Trim(),
+                        BitNo = IsTagnameTemplate(r.TemplateName) ? ""
+                            : (r.BitMode.Trim().IndexOf('/') >= 0 ? r.BitNo.Trim() : "")
                     }).ToList();
                     total += _s.ModbusBlocks.SaveTemplateVars(g.Key.Scope, g.Key.Name, rows);
                 }

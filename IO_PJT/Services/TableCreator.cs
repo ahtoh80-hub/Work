@@ -235,7 +235,7 @@ namespace IO_PJT.Services
             if (!tables.Contains(Schema.ScadaDataOutTemplatesTable))
                 Execute(Schema.CreateScadaDataOutTemplatesTable);
             else
-                EnsureTemplateMetaColumns(Schema.ScadaDataOutTemplatesTable); // F81: Version/SavedAt
+                EnsureTemplateMetaColumns(Schema.ScadaDataOutTemplatesTable, withMode: true); // F81/F119.8
             // F22: мастер-шаблоны блоков (TCP/RTU) и шаблоны привязок DataIn
             if (!tables.Contains(Schema.ScadaMasterTemplatesTable))
                 Execute(Schema.CreateScadaMasterTemplatesTable);
@@ -244,7 +244,7 @@ namespace IO_PJT.Services
             if (!tables.Contains(Schema.ScadaDataInTemplatesTable))
                 Execute(Schema.CreateScadaDataInTemplatesTable);
             else
-                EnsureTemplateMetaColumns(Schema.ScadaDataInTemplatesTable); // F81: Version/SavedAt
+                EnsureTemplateMetaColumns(Schema.ScadaDataInTemplatesTable, withMode: true); // F81/F119.8
             // F23: маппинг «переменная шаблона → колонка IO_LIST/литерал»
             if (!tables.Contains(Schema.ScadaTemplateVarsTable))
                 Execute(Schema.CreateScadaTemplateVarsTable);
@@ -268,6 +268,8 @@ namespace IO_PJT.Services
                 Execute(Schema.CreateScadaAlgoSettingsTable);
             if (!tables.Contains(Schema.ScadaAlgoTemplatesTable))
                 Execute(Schema.CreateScadaAlgoTemplatesTable);
+            else
+                EnsureTemplateMetaColumns(Schema.ScadaAlgoTemplatesTable, withMode: true); // F119.8: Version/SavedAt/Mode
             if (!tables.Contains(Schema.ScadaAlgoBindingsTable))
                 Execute(Schema.CreateScadaAlgoBindingsTable);
             if (!tables.Contains(Schema.TypnoTable))
@@ -276,13 +278,15 @@ namespace IO_PJT.Services
 
         /// <summary>F81: миграция таблиц шаблонов — колонки Version (LONG) и SavedAt (TEXT(20))
         /// для старых баз (версия и дата последнего сохранения шаблона).</summary>
-        private void EnsureTemplateMetaColumns(string tableName)
+        private void EnsureTemplateMetaColumns(string tableName, bool withMode = false)
         {
             var cols = new HashSet<string>(GetColumns(tableName), StringComparer.OrdinalIgnoreCase);
             if (!cols.Contains("Version"))
                 Execute($"ALTER TABLE [{tableName}] ADD COLUMN [Version] LONG");
             if (!cols.Contains("SavedAt"))
                 Execute($"ALTER TABLE [{tableName}] ADD COLUMN [SavedAt] TEXT(20)");
+            if (withMode && !cols.Contains("Mode"))
+                Execute($"ALTER TABLE [{tableName}] ADD COLUMN [Mode] TEXT(30)"); // F119.8
         }
 
         /// <summary>F12: сидирование маппинга типов IO List → SCADA по умолчанию

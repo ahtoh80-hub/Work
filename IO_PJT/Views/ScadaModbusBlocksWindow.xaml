@@ -329,6 +329,10 @@
                                           IsChecked="{Binding Settings.RemoveUnboundBitObjects}"
                                           Content="Удалять непривязанные битовые объекты (BIT0..BIT15)"
                                           ToolTip="F105/F110: при генерации файла привязок объект битового шаблона (BIT0..BIT15 / BIT1..BIT16), для которого марка не привязалась (бит не найден в IO_LIST по M_Bit или у точки пустая M_Marka), удаляется из цепочки вместе со связями и карточкой — в файл не попадает. Это относится и к битовому корню write/simple-эталона. Строка маппинга {M_Marka} или начальное значение сами по себе не считаются привязкой марки; объект сохраняется только в режиме «Адрес». Выкл (default) — историческое поведение: объект остаётся с шаблонным именем" />
+                                <CheckBox Grid.Row="20" Grid.Column="1" Margin="4"
+                                          IsChecked="{Binding Settings.LogicByControllerOnly}"
+                                          Content="Генерировать логику только по контроллерам (1 файл на контроллер)"
+                                          ToolTip="F119.8: логические шаблоны с режимом Tagname группируются по контроллеру — станции игнорируются (массовая генерация, один файл на контроллер). Выкл — отдельные файлы по (Контроллер, Станция), чтобы импортировать XML по каждой станции Modbus" />
                             </Grid>
                         </GroupBox>
 
@@ -397,16 +401,28 @@
                         <GroupBox Grid.Row="0" Grid.Column="0" MinHeight="60"
                                   Header="Data-шаблоны (перечень: чтение + запись)">
                         <StackPanel>
-                            <DataGrid ItemsSource="{Binding DataTemplates}" SelectedItem="{Binding SelectedDataTemplate}"
-                                      AutoGenerateColumns="False" IsReadOnly="True" MinHeight="60"
+                            <DataGrid x:Name="DataTemplatesGrid" ItemsSource="{Binding DataTemplates}" SelectedItem="{Binding SelectedDataTemplate}"
+                                      AutoGenerateColumns="False" IsReadOnly="False" CanUserAddRows="False" MinHeight="60"
                                       HeadersVisibility="Column" Margin="0,2,0,4"
-                                      ToolTip="F31: все залитые data-шаблоны: чтение — цепочки «DataOut[] → тег», запись — «тег → DataIn[]» (генерация берёт эталон по типу/Typno)">
+                                      CellEditEnding="DataTemplatesGrid_CellEditEnding"
+                                      ToolTip="F31: все залитые data-шаблоны: чтение — цепочки «DataOut[] → тег», запись — «тег → DataIn[]» (генерация берёт эталон по типу/Typno); F119.9 — колонка «Режим» (Адрес/Tagname)">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Направление" Binding="{Binding Kind}" Width="70" />
-                                    <DataGridTextColumn Header="Имя" Binding="{Binding Name}" Width="*" />
-                                    <DataGridTextColumn Header="Файл-источник" Binding="{Binding FilePath}" Width="120" />
-                                    <DataGridTextColumn Header="Версия" Binding="{Binding Version}" Width="55" />
-                                    <DataGridTextColumn Header="Сохранён" Binding="{Binding SavedAt}" Width="115" />
+                                    <DataGridTextColumn Header="Направление" Binding="{Binding Kind}" Width="70" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Имя" Binding="{Binding Name}" Width="*" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Файл-источник" Binding="{Binding FilePath}" Width="120" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Версия" Binding="{Binding Version}" Width="55" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Сохранён" Binding="{Binding SavedAt}" Width="115" IsReadOnly="True" />
+                                    <!-- F119.8/F119.9: режим шаблона — только Адрес / Tagname -->
+                                    <DataGridComboBoxColumn Header="Режим" Width="95"
+                                        SelectedItemBinding="{Binding Mode, UpdateSourceTrigger=PropertyChanged}"
+                                        ToolTipService.ToolTip="F119.9: режим шаблона. «Tagname» (у логики по умолчанию) — генерация по записям IO_LIST без адресов Modbus, режим объектов не применяется; «Адрес» (у DataOut/DataIn) — адресная генерация, у объектов доступны «Адрес»/«Адрес/бит»">
+                                        <DataGridComboBoxColumn.ItemsSource>
+                                            <x:Array Type="{x:Type sys:String}">
+                                                <sys:String>Адрес</sys:String>
+                                                <sys:String>Tagname</sys:String>
+                                            </x:Array>
+                                        </DataGridComboBoxColumn.ItemsSource>
+                                    </DataGridComboBoxColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
                             <StackPanel Orientation="Horizontal">
@@ -452,18 +468,25 @@
                                     <DataGridTextColumn Header="Шаблон" Binding="{Binding TemplateName}" Width="130" IsReadOnly="True" />
                                     <DataGridTextColumn Header="Направление" Binding="{Binding Direction}" Width="70" IsReadOnly="True" />
                                     <DataGridTextColumn Header="Объект" Binding="{Binding Var}" Width="*" IsReadOnly="True" />
-                                    <DataGridComboBoxColumn Header="Режим" Width="95"
-                                        SelectedItemBinding="{Binding BitMode, UpdateSourceTrigger=PropertyChanged}"
-                                        ToolTipService.ToolTip="F80: «Адрес» — тег привязывается только по адресу точки; «Адрес/бит» — адрес + искомый бит (колонка «Бит», значение M_Bit); пусто — прежнее поведение F75 (авто по имени Bit_i со «Смещением бит»)">
-                                        <DataGridComboBoxColumn.ItemsSource>
-                                            <x:Array Type="{x:Type sys:String}">
-                                                <sys:String>Адрес</sys:String>
-                                                <sys:String>Адрес/бит</sys:String>
-                                            </x:Array>
-                                        </DataGridComboBoxColumn.ItemsSource>
-                                    </DataGridComboBoxColumn>
+                                    <!-- F119.9: у Tagname-шаблона режим объекта пустой и disabled -->
+                                    <DataGridTemplateColumn Header="Режим" Width="95"
+                                        ToolTipService.ToolTip="F80/F119.9: «Адрес» — тег привязывается только по адресу точки; «Адрес/бит» — адрес + искомый бит (колонка «Бит»). Для шаблонов в режиме Tagname режим объекта не применяется (ячейка пустая и недоступна)">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <ComboBox SelectedItem="{Binding BitMode, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}"
+                                                          IsEnabled="{Binding ModeEditable}">
+                                                    <ComboBox.ItemsSource>
+                                                        <x:Array Type="{x:Type sys:String}">
+                                                            <sys:String>Адрес</sys:String>
+                                                            <sys:String>Адрес/бит</sys:String>
+                                                        </x:Array>
+                                                    </ComboBox.ItemsSource>
+                                                </ComboBox>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
                                         <DataGridTemplateColumn Header="&#x0411;ит" Width="60"
-                                            ToolTipService.ToolTip="bit number 0-16 (= M_Bit); disabled for address-only mode">
+                                            ToolTipService.ToolTip="bit number 0-16 (= M_Bit); disabled for address-only mode and for Tagname templates">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <ComboBox SelectedItem="{Binding BitNo, UpdateSourceTrigger=PropertyChanged}">
@@ -471,6 +494,10 @@
                                                             <Style TargetType="ComboBox">
                                                                 <Style.Triggers>
                                                                     <DataTrigger Binding="{Binding BitMode}" Value="&#x0410;дрес">
+                                                                        <Setter Property="IsEnabled" Value="False"/>
+                                                                    </DataTrigger>
+                                                                    <!-- F119.9: у Tagname-шаблона бит не применяется -->
+                                                                    <DataTrigger Binding="{Binding ModeEditable}" Value="False">
                                                                         <Setter Property="IsEnabled" Value="False"/>
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
