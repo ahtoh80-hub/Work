@@ -63,6 +63,8 @@ namespace IO_PJT.Smoke
             RunTest("16. F116: шаблоны Typno при «Сохранить настройки»", Test16_F116TypnoTemplatePreserve);
             RunTest("17. F117: описания таблиц/полей Access", Test17_F117SchemaDescriptions);
             RunTest("19. F119: логика только в SCADA_ALGO_TEMPLATES", Test19_F119LogicTemplates);
+            RunTest("20. F120: пустой «Эталон» Typno (тип по M_DataType)", Test20_F120TypnoEmptyExemplar);
+            RunTest("21. F121: тип по умолчанию в SCADA_TYPE_MAP", Test21_F121TypeMapDefault);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

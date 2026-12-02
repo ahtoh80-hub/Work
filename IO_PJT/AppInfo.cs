@@ -94,6 +94,31 @@
         /// so tokens {M_SlaveStation}/{Typno}/other {Column} in DataOutPouNamePattern
         /// resolve again (as they did in address-based generation); the group Typno is
         /// always authoritative for {Typno}. smoke Test 19 (298 checks).
+        /// 1.25 = F120: "Эталон" (Disc key) in SCADA_TYPNO_MAP may be left EMPTY — the
+        /// exemplar is then chosen by the signal type of each binding (M_DataType:
+        /// BOOL/Bit → BOOL, Floating → REAL, 32-/64-Bit → DINT, otherwise INT), so
+        /// rules created by "Заполнить из данных" (or added manually without a type)
+        /// are no longer dropped on save and no longer give F33 "Typno не сопоставлен";
+        /// F98 status marks such rules "(эталон по типу)". smoke Test 20 (304 checks).
+        /// 1.26 = F120.1: in the "Тех.объекты" window the SCADA_TYPE_MAP save button moved
+        /// from the top toolbar into the "Типы данных IO List → SCADA" group, next to
+        /// "Добавить"/"Удалить", and is now labelled just "Сохранить" (same command
+        /// SaveMappingsCommand, full replacement of SCADA_TYPE_MAP).
+        /// 1.27 = F121: in SCADA_TYPE_MAP a row with EMPTY "Тип в IO List" (Source = null)
+        /// defines the DEFAULT SCADA type: points whose M_DataType is not filled get that
+        /// Target in the "Тех.объекты" list (MapDataType fallback; BuildRows). Such a row
+        /// is kept by SaveTypeMappings (exactly one; rows without Target are dropped) and
+        /// unmapped non-empty types still return the source type + UnmappedTypes. smoke
+        /// Test 21 (312 checks).
+        /// 1.28 = F121.1: fixed the "Типы данных IO List → SCADA" group layout — the added
+        /// hint TextBlock made the non-docked DataGrid default to Dock=Left, so the table
+        /// collapsed to ~0 width (only the buttons were visible). DockPanel now uses
+        /// LastChildFill=False and the grid/TextBlock are docked Top, so SCADA_TYPE_MAP
+        /// rows are shown again.
+        /// 1.29 = F122: the "Станции slave (SCADA_MB_SLAVE_RULES)" toolbar got the missing
+        /// "Удалить" button bound to the existing DeleteRuleCommand (it was available in the
+        /// view model but not exposed in the window); removal is applied by "Сохранить
+        /// правила SlaveId" like adding a station.
         /// 1.10 = F114: mask & is only a component boundary (no automatic '-'); default tag mask
         /// uses explicit '-' separators; smoke 225 checks.
         /// 1.9 = F113: fill M_Bit from combined M_Address (register+bit, e.g. 32.1);
@@ -106,6 +131,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.24";
+        public const string Version = "1.29";
     }
 }

@@ -31,8 +31,6 @@
                             ToolTip="F57: сохранить текущие настройки под новым именем и переключиться на него" />
                     <Button Content="Удалить профиль" Command="{Binding DeleteProfileCommand}" Width="110" Margin="0,0,6,0"
                             ToolTip="F57: удалить выбранный именованный профиль (по умолчанию — нельзя)" />
-                    <Button Content="Сохранить маппинг типов" Command="{Binding SaveMappingsCommand}" Width="165" Margin="0,0,6,0"
-                            ToolTip="Записать таблицу соответствия «тип IO List → тип SCADA» в SCADA_TYPE_MAP (полная замена)" />
                 </StackPanel>
             </StackPanel>
         </Border>
@@ -198,24 +196,33 @@
 
                     <!-- Маппинг типов данных IO List → SCADA -->
                     <GroupBox Header="Типы данных IO List → SCADA (SCADA_TYPE_MAP)">
-                        <DockPanel>
+                        <!-- F121.1: LastChildFill=False + Dock=Top у грида — иначе DataGrid
+                             (не последний ребёнок без Dock) уходил в Dock=Left и схлопывался -->
+                        <DockPanel LastChildFill="False">
                             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
                                 <Button Content="Добавить" Command="{Binding AddMappingCommand}" Width="80" Margin="0,0,6,0"
                                         ToolTip="Новая строка соответствия «тип IO List → тип SCADA»" />
-                                <Button Content="Удалить" Command="{Binding DeleteMappingCommand}" Width="80"
+                                <Button Content="Удалить" Command="{Binding DeleteMappingCommand}" Width="80" Margin="0,0,6,0"
                                         ToolTip="Удалить выбранное соответствие" />
+                                <!-- F120.1: сохранение таблицы типов — рядом с «Добавить»/«Удалить» -->
+                                <Button Content="Сохранить" Command="{Binding SaveMappingsCommand}" Width="100"
+                                        ToolTip="Записать таблицу соответствия «тип IO List → тип SCADA» в SCADA_TYPE_MAP (полная замена)" />
                             </StackPanel>
-                            <DataGrid ItemsSource="{Binding TypeMappings}" SelectedItem="{Binding SelectedMapping}"
+                            <DataGrid DockPanel.Dock="Top"
+                                      ItemsSource="{Binding TypeMappings}" SelectedItem="{Binding SelectedMapping}"
                                       AutoGenerateColumns="False" CanUserAddRows="True" HeadersVisibility="Column"
                                       Height="220">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Тип в IO List (M_DataType)"
-                                                        Binding="{Binding Source, UpdateSourceTrigger=PropertyChanged}" Width="*" />
+                                                        Binding="{Binding Source, UpdateSourceTrigger=PropertyChanged}" Width="*"
+                                                        ToolTipService.ToolTip="F121: тип данных из IO_LIST (M_DataType). Пусто (Source = null) — строка задаёт тип по умолчанию для точек с НЕЗАПОЛНЕННЫМ M_DataType: им будет присвоен «Тип в SCADA» из этой строки" />
                                     <DataGridTextColumn Header="Тип в SCADA"
                                                         Binding="{Binding Target, UpdateSourceTrigger=PropertyChanged}" Width="*"
-                                                        ToolTipService.ToolTip="Допустимые SCADA-типы: BOOL, WORD, INT, UINT, UDINT, REAL (раздел 2.5.1)" />
+                                                        ToolTipService.ToolTip="Допустимые SCADA-типы: BOOL, WORD, INT, UINT, UDINT, REAL (раздел 2.5.1); для строки с пустым «Тип в IO List» — тип по умолчанию для точек без M_DataType" />
                                 </DataGrid.Columns>
                             </DataGrid>
+                            <TextBlock DockPanel.Dock="Top" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="#444444"
+                                       Text="F121: строка с пустым «Тип в IO List» — тип по умолчанию: точки без M_DataType получат указанный «Тип в SCADA» (без такой строки тип остаётся пустым, как раньше)." />
                         </DockPanel>
                     </GroupBox>
 

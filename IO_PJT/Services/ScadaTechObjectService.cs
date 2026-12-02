@@ -72,15 +72,26 @@ namespace IO_PJT.Services
         }
 
         /// <summary>Соответствие типа данных: M_DataType → SCADA-тип (SCADA_TYPE_MAP, IgnoreCase);
-        /// без соответствия — исходный тип (result.UnmappedTypes++).</summary>
+        /// без соответствия — исходный тип (result.UnmappedTypes++). F121: строка с ПУСТЫМ
+        /// Source задаёт тип по умолчанию для точек без M_DataType (пустой тип → её Target).</summary>
         public static string MapDataType(string? source, IReadOnlyList<ScadaTypeMapping> map, ScadaBuildResult? result)
         {
             string s = (source ?? "").Trim();
-            if (s.Length == 0) return "";
+            string fallback = ""; // F121: Target строки с пустым Source
             foreach (var m in map)
-                if (string.Equals(m.Source?.Trim(), s, StringComparison.OrdinalIgnoreCase) &&
-                    !string.IsNullOrWhiteSpace(m.Target))
+            {
+                if (string.IsNullOrWhiteSpace(m.Target)) continue;
+                string src = (m.Source ?? "").Trim();
+                if (src.Length == 0)
+                {
+                    if (fallback.Length == 0) fallback = m.Target.Trim();
+                    continue;
+                }
+                if (string.Equals(src, s, StringComparison.OrdinalIgnoreCase))
                     return m.Target.Trim();
+            }
+            // F121: незаполненный M_DataType — тип по умолчанию (нет строки — пусто, как раньше)
+            if (s.Length == 0) return fallback;
             if (result != null) result.UnmappedTypes++;
             return s;
         }
@@ -602,14 +613,25 @@ namespace IO_PJT.Services
         }
 
         /// <summary>Сохранить маппинг типов целиком (DELETE + INSERT одной транзакцией; повтор
-        /// при блокировке). Пустые Source-строки отбрасываются.</summary>
+        /// при блокировке). F121: строка с ПУСТЫМ Source допустима — это тип по умолчанию для
+        /// точек без M_DataType (такая строка одна; строки без Target отбрасываются).</summary>
         public int SaveTypeMappings(IEnumerable<ScadaTypeMapping> mappings)
         {
             if (string.IsNullOrEmpty(_dbPath)) throw new InvalidOperationException("База данных не задана");
-            var list = mappings
-                .Where(m => !string.IsNullOrWhiteSpace(m.Source))
-                .Select(m => new ScadaTypeMapping { Source = m.Source.Trim(), Target = (m.Target ?? "").Trim() })
-                .ToList();
+            var list = new List<ScadaTypeMapping>();
+            bool hasDefault = false;
+            foreach (var m in mappings)
+            {
+                string src = (m.Source ?? "").Trim();
+                string tgt = (m.Target ?? "").Trim();
+                if (tgt.Length == 0) continue; // без SCADA-типа строка бессмысленна
+                if (src.Length == 0)
+                {
+                    if (hasDefault) continue; // тип по умолчанию — только один
+                    hasDefault = true;
+                }
+                list.Add(new ScadaTypeMapping { Source = src, Target = tgt });
+            }
             EnsureTables();
             for (int attempt = 1; ; attempt++)
             {

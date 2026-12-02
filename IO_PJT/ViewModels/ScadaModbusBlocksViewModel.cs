@@ -1701,7 +1701,9 @@ namespace IO_PJT.ViewModels
             var typnoMap = new System.Collections.Generic.Dictionary<string,
                 List<(string Template, string Exemplar, string Size)>>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in TypnoRules)
-                if (r.Typno.Trim().Length > 0 && r.Exemplar.Trim().Length > 0)
+                // F120: «Эталон» может быть пустым — тогда тип берётся из M_DataType
+                // привязки (BOOL/INT/DINT/REAL); правило без Typno не имеет смысла
+                if (r.Typno.Trim().Length > 0)
                 {
                     string key = r.Typno.Trim();
                     if (!typnoMap.TryGetValue(key, out var listRules))
@@ -1900,12 +1902,13 @@ namespace IO_PJT.ViewModels
 
         // ================== F14: сопоставление Typno ==================
 
-        /// <summary>F14: число привязок, чей Typno отсутствует в текущих правилах
-        /// (эталон будет выбран по M_DataType с предупреждением).</summary>
+        /// <summary>F14/F120: число привязок, чей Typno отсутствует в текущих правилах
+        /// (эталон будет выбран по M_DataType с предупреждением). Правило с ПУСТЫМ
+        /// «Эталоном» считается сопоставленным (тип берётся из M_DataType).</summary>
         private int CountUnmappedTypno(MbPlanResult result)
         {
             var mapped = new HashSet<string>(
-                TypnoRules.Where(r => !string.IsNullOrWhiteSpace(r.Exemplar))
+                TypnoRules.Where(r => !string.IsNullOrWhiteSpace(r.Typno))
                     .Select(r => r.Typno.Trim()), StringComparer.OrdinalIgnoreCase);
             int n = 0;
             foreach (var p in result.Packets)
@@ -1954,7 +1957,8 @@ namespace IO_PJT.ViewModels
             foreach (var r in rules)
             {
                 string tn = (r.Typno ?? "").Trim();
-                if (tn.Length == 0 || string.IsNullOrWhiteSpace(r.Exemplar)) continue;
+                // F120: правило с пустым «Эталоном» действительно — тип берётся из M_DataType
+                if (tn.Length == 0) continue;
                 if (!byTypno.TryGetValue(tn, out var list)) byTypno[tn] = list = new List<MbTypnoMapRule>();
                 list.Add(r);
             }
@@ -1990,9 +1994,11 @@ namespace IO_PJT.ViewModels
                 foreach (var r in rs)
                 {
                     string tplName = (r.Template ?? "").Trim();
+                    // F120: пустой эталон — тип будет выбран по M_DataType привязки
+                    string exNote = string.IsNullOrWhiteSpace(r.Exemplar) ? " (эталон по типу)" : "";
                     if (tplName.Length == 0)
                     {
-                        sb.Append("; ").Append(tn).Append(" → основной шаблон");
+                        sb.Append("; ").Append(tn).Append(" → основной шаблон").Append(exNote);
                         continue;
                     }
                     if (tplByName.TryGetValue(tplName, out var t))
@@ -2000,7 +2006,7 @@ namespace IO_PJT.ViewModels
                         string ver = t.Version > 0 ? "v" + t.Version : "без версии";
                         string when = string.IsNullOrWhiteSpace(t.SavedAt) ? "" : " (" + t.SavedAt + ")";
                         sb.Append("; ").Append(tn).Append(" → ").Append(t.Name)
-                          .Append(' ').Append(ver).Append(when);
+                          .Append(' ').Append(ver).Append(when).Append(exNote);
                     }
                     else if (writeByName.TryGetValue(tplName, out var wt))
                     {
@@ -2008,7 +2014,7 @@ namespace IO_PJT.ViewModels
                         string when = string.IsNullOrWhiteSpace(wt.SavedAt) ? "" : " (" + wt.SavedAt + ")";
                         sb.Append("; ").Append(tn).Append(" → ").Append(wt.Name)
                           .Append(' ').Append(ver).Append(when)
-                          .Append(" [запись, SCADA_DATAIN_TEMPLATES]");
+                          .Append(" [запись, SCADA_DATAIN_TEMPLATES]").Append(exNote);
                     }
                     else if (logicByName.TryGetValue(tplName, out var lt))
                     {
@@ -2016,7 +2022,7 @@ namespace IO_PJT.ViewModels
                         string when = string.IsNullOrWhiteSpace(lt.SavedAt) ? "" : " (" + lt.SavedAt + ")";
                         sb.Append("; ").Append(tn).Append(" → ").Append(lt.Name)
                           .Append(' ').Append(ver).Append(when)
-                          .Append(" [логика, SCADA_ALGO_TEMPLATES]");
+                          .Append(" [логика, SCADA_ALGO_TEMPLATES]").Append(exNote);
                     }
                     else
                         sb.Append("; ⚠ ").Append(tn).Append(" → «").Append(tplName)
@@ -2103,8 +2109,9 @@ namespace IO_PJT.ViewModels
             StatusText = $"Правило Typno удалено (не сохранено): {TypnoRules.Count}.";
         }
 
-        /// <summary>F14: сохранить сопоставление «Typno → эталон» в SCADA_TYPNO_MAP
-        /// (полная замена; строки без Typno/эталона отбрасываются).</summary>
+        /// <summary>F14/F120: сохранить сопоставление «Typno → эталон» в SCADA_TYPNO_MAP
+        /// (полная замена; строки без Typno отбрасываются; пустой «Эталон» допустим —
+        /// тип эталона выбирается по M_DataType привязки).</summary>
         private void SaveTypnoMap()
         {
             try
@@ -2175,8 +2182,9 @@ namespace IO_PJT.ViewModels
             return warnings;
         }
 
-        /// <summary>F14: заполнить грид уникальными Typno точек текущей таблицы с адресацией
-        /// (M_PlcTag), ещё не добавленными; эталон задаётся вручную.</summary>
+        /// <summary>F14/F120: заполнить грид уникальными Typno точек текущей таблицы
+        /// с адресацией (M_PlcTag), ещё не добавленными; «Эталон» можно не задавать
+        /// (пусто — тип эталона выбирается по M_DataType).</summary>
         private void FillTypnoRules()
         {
             try
@@ -2194,8 +2202,10 @@ namespace IO_PJT.ViewModels
                     TypnoRules.Add(ruleNew);
                     added++;
                 }
-                StatusText = added > 0
-                    ? $"Добавлено Typno из данных: {added} (всего {TypnoRules.Count}). Задайте эталон и «Сохранить сопоставление Typno»."
+                    StatusText = added > 0
+                    ? $"Добавлено Typno из данных: {added} (всего {TypnoRules.Count}). " +
+                      "Задайте шаблон привязок; «Эталон» можно оставить пустым — тип будет " +
+                      "выбран по M_DataType. Затем «Сохранить сопоставление Typno»."
                     : $"Новых Typno не найдено (всего {TypnoRules.Count}).";
             }
             catch (Exception ex)

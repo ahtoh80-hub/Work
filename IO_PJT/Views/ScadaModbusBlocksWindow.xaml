@@ -598,6 +598,9 @@
                             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
                                 <Button Content="Добавить" Command="{Binding AddRuleCommand}" Width="80" Margin="0,0,6,0"
                                         ToolTip="Новая станция (сохраняется кнопкой «Сохранить правила SlaveId»)" />
+                                <!-- F122: удаление выбранной станции (команда DeleteRuleCommand уже была) -->
+                                <Button Content="Удалить" Command="{Binding DeleteRuleCommand}" Width="80" Margin="0,0,6,0"
+                                        ToolTip="Удалить выбранную станцию из таблицы; изменения применяются кнопкой «Сохранить правила SlaveId»" />
                                 <Button Content="Прочитать из IO_LIST" Command="{Binding FillSlaveRulesCommand}" Width="150" Margin="0,0,6,0"
                                         ToolTip="F111: read station IP/mask/port fields from IO_LIST (manual fields are preserved)" />
                                 <Button Content="Записать в IO_LIST" Command="{Binding WriteSlaveRulesToIoListCommand}" Width="150" Margin="0,0,6,0"
@@ -717,11 +720,11 @@
                                             ToolTip="Новое правило «Typno → эталон» (сохраняется кнопкой «Сохранить сопоставление Typno»)" />
                                     <Button Content="Удалить" Command="{Binding DeleteTypnoRuleCommand}" Width="90" Margin="0,0,6,0" />
                                     <Button Content="Заполнить из данных" Command="{Binding FillTypnoRulesCommand}" Width="140" Margin="0,0,6,0"
-                                            ToolTip="Добавить уникальные Typno точек с адресацией M_PlcTag, ещё не присутствующие в списке; эталон задаётся вручную" />
+                                            ToolTip="F120: добавить уникальные Typno точек с адресацией M_PlcTag, ещё не присутствующие в списке; «Эталон» можно оставить пустым — тип будет выбран по M_DataType" />
                                     <Button Content="Сохранить сопоставление Typno" Command="{Binding SaveTypnoMapCommand}" Width="210"
-                                            ToolTip="Полная замена строк таблицы SCADA_TYPNO_MAP; строки без Typno/эталона отбрасываются" />
+                                            ToolTip="F120: полная замена строк таблицы SCADA_TYPNO_MAP; строки без Typno отбрасываются; пустой «Эталон» допустим — тип эталона выбирается по M_DataType привязки (BOOL/INT/DINT/REAL)" />
                                 </StackPanel>
-                                <TextBlock Text="Сигнал без Typno не участвует в генерации; все Tag одного Typno получают цепочки каждого правила (по одной цепочке на тег). F51: один Typno может иметь НЕСКОЛЬКО правил — по одному на шаблон привязок; цепочки каждого шаблона при раздельном экспорте уходят в свой XML-файл. Эталон — ключ Disc OnePOU шаблона привязок."
+                                <TextBlock Text="Сигнал без Typno не участвует в генерации; все Tag одного Typno получают цепочки каждого правила (по одной цепочке на тег). F51: один Typno может иметь НЕСКОЛЬКО правил — по одному на шаблон привязок; цепочки каждого шаблона при раздельном экспорте уходят в свой XML-файл. Эталон — ключ Disc OnePOU шаблона привязок; F120: пустой «Эталон» — тип берётся из M_DataType сигнала (BOOL/bit → BOOL, Floating → REAL, 32-Bit/64-Bit → DINT, иначе INT)."
                                            TextWrapping="Wrap" Foreground="#444444" />
                             </StackPanel>
                             <DataGrid ItemsSource="{Binding TypnoRules}" SelectedItem="{Binding SelectedTypnoRule}"
@@ -743,7 +746,7 @@
                                     </DataGridTemplateColumn>
                                     <DataGridTextColumn Header="Эталон (Disc)"
                                                         Binding="{Binding Exemplar, UpdateSourceTrigger=PropertyChanged}" Width="110"
-                                                        ToolTipService.ToolTip="Ключ эталона в выбранном шаблоне: BOOL / INT / DINT / REAL" />
+                                                        ToolTipService.ToolTip="F120: ключ эталона в выбранном шаблоне: BOOL / INT / DINT / REAL. Пусто — эталон выбирается автоматически по типу сигнала (M_DataType: BOOL/bit → BOOL, Floating → REAL, 32-Bit/64-Bit → DINT, иначе INT)" />
                                     <!-- F33 (этап 6): размер переменной шаблона — автозаполняется
                                          при выборе шаблона привязок; влияет на ширину пакета (Size
                                          приоритетен над M_DataType) и валидируется по эталону -->

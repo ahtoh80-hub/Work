@@ -1600,7 +1600,9 @@ namespace IO_PJT.Services
                 string typno = (r.Typno ?? "").Trim();
                 string exemplar = (r.Exemplar ?? "").Trim();
                 string template = (r.Template ?? "").Trim();
-                if (typno.Length == 0 || exemplar.Length == 0) continue;
+                // F120: пустой «Эталон» допустим — при генерации выбирается по типу
+                // сигнала (M_DataType: BOOL/INT/DINT/REAL); без Typno правило не нужно
+                if (typno.Length == 0) continue;
                 canonByTypno.TryGetValue(typno, out string? canon);
                 if (canon == null) canonByTypno[typno] = canon = typno;
                 string key = typno + "\u0001" + template;
