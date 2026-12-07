@@ -246,7 +246,8 @@ CREATE TABLE [{ScadaTypnoMapTable}] (
   [Typno] TEXT(255),
   [Template] TEXT(255),
   [Exemplar] TEXT(255),
-  [Size] TEXT(10)
+  [Size] TEXT(10),
+  [MasterTemplate] TEXT(255)
 )";
 
         /// <summary>DDL F16: именованные шаблоны привязок Data_Out (имя → XML-тело;

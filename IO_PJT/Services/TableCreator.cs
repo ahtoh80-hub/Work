@@ -230,6 +230,9 @@ namespace IO_PJT.Services
                 // F33: миграция — колонка Size (размер переменной: 32bit/16bit/8bit/bit/64bit)
                 if (!tnCols.Contains("Size"))
                     Execute($"ALTER TABLE [{Schema.ScadaTypnoMapTable}] ADD COLUMN [Size] TEXT(10)");
+                // F123: миграция — мастер-шаблон Modbus-блока для Typno
+                if (!tnCols.Contains("MasterTemplate"))
+                    Execute($"ALTER TABLE [{Schema.ScadaTypnoMapTable}] ADD COLUMN [MasterTemplate] TEXT(255)");
             }
             // F16: именованные шаблоны привязок Data_Out (имя → XML-текст, Typno → имя)
             if (!tables.Contains(Schema.ScadaDataOutTemplatesTable))

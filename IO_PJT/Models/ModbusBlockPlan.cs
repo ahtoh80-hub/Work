@@ -520,6 +520,15 @@ namespace IO_PJT.Models
         /// пусто — авто по M_DataType. Автозаполняется при выборе шаблона привязок.</summary>
         public string Size { get => _size; set => Set(ref _size, value ?? ""); }
 
+        private string _masterTemplate = "";
+        /// <summary>F123: имя мастер-шаблона Modbus-блока (SCADA_MASTER_TEMPLATES) для этого
+        /// Typno; пусто — шаблон станции (F29) или шаблон по протоколу (TCP/RTU).</summary>
+        public string MasterTemplate
+        {
+            get => _masterTemplate;
+            set => Set(ref _masterTemplate, value ?? "");
+        }
+
         /// <summary>F33: допустимые значения размера (первая — пустая = авто по M_DataType).</summary>
         public static readonly string[] ValidSizes = { "", "bit", "8bit", "16bit", "32bit", "64bit" };
 

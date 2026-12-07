@@ -760,6 +760,17 @@
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
+                                    <!-- F123: мастер-шаблон Modbus-блока для Typno (приоритетнее станции) -->
+                                    <DataGridTemplateColumn Header="Мастер-шаблон Modbus" Width="170">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <ComboBox IsEditable="True"
+                                                          ItemsSource="{Binding DataContext.MasterTemplateNames, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          Text="{Binding MasterTemplate, UpdateSourceTrigger=PropertyChanged}"
+                                                          ToolTipService.ToolTip="F123: имя мастер-шаблона из SCADA_MASTER_TEMPLATES для блоков Modbus этого Typno; пусто — шаблон станции (SCADA_MB_SLAVE_RULES) или шаблон по протоколу (TCP/RTU)" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
                         </DockPanel>

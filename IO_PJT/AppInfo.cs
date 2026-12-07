@@ -119,6 +119,12 @@
         /// "Удалить" button bound to the existing DeleteRuleCommand (it was available in the
         /// view model but not exposed in the window); removal is applied by "Сохранить
         /// правила SlaveId" like adding a station.
+        /// 1.30 = F123: per-Typno master Modbus block template — SCADA_TYPNO_MAP got a
+        /// MasterTemplate column (DDL + ALTER migration, grid column in the Typno rules).
+        /// Packets of that Typno are generated with its template (WriteProtocolSplit takes
+        /// templateByPacket); the Typno template wins over the station (F29) and protocol
+        /// (TCP/RTU) fallbacks; a packet mixing Typno with different templates falls back
+        /// with a warning, unknown template names warn too. smoke Test 22 (318 checks).
         /// 1.10 = F114: mask & is only a component boundary (no automatic '-'); default tag mask
         /// uses explicit '-' separators; smoke 225 checks.
         /// 1.9 = F113: fill M_Bit from combined M_Address (register+bit, e.g. 32.1);
@@ -131,6 +137,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.29";
+        public const string Version = "1.30";
     }
 }

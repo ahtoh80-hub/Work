@@ -65,6 +65,7 @@ namespace IO_PJT.Smoke
             RunTest("19. F119: логика только в SCADA_ALGO_TEMPLATES", Test19_F119LogicTemplates);
             RunTest("20. F120: пустой «Эталон» Typno (тип по M_DataType)", Test20_F120TypnoEmptyExemplar);
             RunTest("21. F121: тип по умолчанию в SCADA_TYPE_MAP", Test21_F121TypeMapDefault);
+            RunTest("22. F123: мастер-шаблон Modbus по Typno", Test22_F123TypnoMasterTemplate);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

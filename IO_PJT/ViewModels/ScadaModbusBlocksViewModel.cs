@@ -60,6 +60,10 @@ namespace IO_PJT.ViewModels
         /// <summary>F22: все залитые мастер-шаблоны блоков (SCADA_MASTER_TEMPLATES).</summary>
         public ObservableCollection<MbMasterTemplate> MasterTemplates { get; } = new();
 
+        /// <summary>F123: имена мастер-шаблонов (SCADA_MASTER_TEMPLATES) для колонки
+        /// «Мастер-шаблон Modbus» в правилах Typno.</summary>
+        public ObservableCollection<string> MasterTemplateNames { get; } = new();
+
         public ObservableCollection<MbDataTemplateVarRow> MasterObjectVars { get; } = new(); // F101
 
         /// <summary>F101: MasterObjectVars с фильтром по выбранному мастер-шаблону.</summary>
@@ -1235,10 +1239,21 @@ namespace IO_PJT.ViewModels
                         _s.Log.Warn($"F29: станция «{grp.Key.St}» ссылается на шаблон «{mt}» — не найден в SCADA_MASTER_TEMPLATES (fallback по протоколу)");
                 }
 
+                // F123: мастер-шаблон Modbus-блока по Typno (SCADA_TYPNO_MAP.MasterTemplate):
+                // у пакета — по Typno его привязок; приоритетнее шаблона станции (F29)
+                var masterTplWarns123 = new List<string>();
+                var masterBodies123 = MasterTemplates
+                    .Where(t => !string.IsNullOrWhiteSpace(t.Name) && !string.IsNullOrWhiteSpace(t.Body))
+                    .GroupBy(t => t.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().Body, StringComparer.OrdinalIgnoreCase);
+                var bodyByTypno123 = MasterTemplateByTypno(TypnoRules, masterBodies123, masterTplWarns123);
+                var templateByPacket123 = MasterTemplateByPacket(packets, bodyByTypno123, masterTplWarns123);
+                foreach (var w in masterTplWarns123.Distinct()) _s.Log.Warn(w);
+
                 // F37: раздельный экспорт — файлы по (Controller, Station) в выбранную папку
                 if (splitDir != null)
                 {
-                    ExportSplit(packets, splitDir, templateByStation, rtuText);
+                    ExportSplit(packets, splitDir, templateByStation, rtuText, templateByPacket123);
                 MarkGenerated(packets);
                     return;
                 }
@@ -1254,7 +1269,7 @@ namespace IO_PJT.ViewModels
 
                 var gen = _s.ModbusBlocksXml.WriteProtocolSplit(
                     packets, templateByStation, _templateText!, rtuText, Settings,
-                    dataVars, Settings.DataOutTemplateName, masterObjMap);
+                    dataVars, Settings.DataOutTemplateName, masterObjMap, templateByPacket123);
                 foreach (var w in gen.Warnings) _s.Log.Warn(w);
                 var nameWarns = new List<string>(gen.Warnings); // F69: красный блок «ИМЯ:»
                 File.WriteAllText(outFile!, gen.PousXml, new System.Text.UTF8Encoding(true));
@@ -1319,7 +1334,8 @@ namespace IO_PJT.ViewModels
         /// продолжаются от файла к файлу (ShiftSettingsForNextFile) — уникальность ID при
         /// импорте нескольких файлов в один проект SCADA. Сводный режим — см. Export.</summary>
         private void ExportSplit(List<MbPacketPlan> packets, string dir,
-            Dictionary<string, string> templateByStation, string? rtuText)
+            Dictionary<string, string> templateByStation, string? rtuText,
+            IReadOnlyDictionary<MbPacketPlan, string>? templateByPacket = null)
         {
             var (typnoMap, namedTemplates, dataInTemplates, dataVars) = BuildDataMaps();
             var masterObjMap = BuildMasterObjMap(); // F101
@@ -1360,7 +1376,7 @@ namespace IO_PJT.ViewModels
                 seq++;
                 var gen = _s.ModbusBlocksXml.WriteProtocolSplit(
                     groupPackets, templateByStation, _templateText!, rtuText, settings,
-                    dataVars, dKey, masterObjMap); // F38: тексты примитивов [TEXT]
+                    dataVars, dKey, masterObjMap, templateByPacket); // F38/F123
                 foreach (var w in gen.Warnings) _s.Log.Warn(w);
                 nameWarns69.AddRange(gen.Warnings); // F69
                 string blockPath = Path.Combine(dir, $"{ctrlPart}_{stPart}_{seq}.xml");
@@ -1626,6 +1642,64 @@ namespace IO_PJT.ViewModels
                     .Where(r => !logic.Contains((r.Template ?? "").Trim()))
                     .ToList();
                 if (list.Count > 0) map[kv.Key] = list;
+            }
+            return map;
+        }
+
+        /// <summary>F123: «Typno → тело мастер-шаблона Modbus-блока» по правилам
+        /// SCADA_TYPNO_MAP.MasterTemplate (имя → SCADA_MASTER_TEMPLATES). Пустое имя — нет
+        /// переопределения; имя не найдено — предупреждение (fallback станция/протокол);
+        /// несколько разных шаблонов у одного Typno — предупреждение, берётся первый.</summary>
+        public static Dictionary<string, string> MasterTemplateByTypno(
+            IEnumerable<MbTypnoMapRule> rules,
+            IReadOnlyDictionary<string, string> templateBodies,
+            ICollection<string>? warnings = null)
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in rules)
+            {
+                string tn = (r.Typno ?? "").Trim();
+                string mt = (r.MasterTemplate ?? "").Trim();
+                if (tn.Length == 0 || mt.Length == 0) continue;
+                if (!templateBodies.TryGetValue(mt, out var body) || string.IsNullOrWhiteSpace(body))
+                {
+                    warnings?.Add($"F123: Typno «{tn}»: мастер-шаблон «{mt}» не найден в " +
+                        "SCADA_MASTER_TEMPLATES — взят шаблон станции/протокола");
+                    continue;
+                }
+                if (map.TryGetValue(tn, out var old) && !string.Equals(old, body, StringComparison.Ordinal))
+                {
+                    warnings?.Add($"F123: Typno «{tn}»: несколько разных мастер-шаблонов — взят первый");
+                    continue;
+                }
+                map[tn] = body;
+            }
+            return map;
+        }
+
+        /// <summary>F123: тело мастер-шаблона для КАЖДОГО пакета по Typno его привязок
+        /// (один шаблон у пакета); если в пакете разные шаблоны — предупреждение и fallback
+        /// на шаблон станции/протокола (пакет в карту не попадает).</summary>
+        public static Dictionary<MbPacketPlan, string> MasterTemplateByPacket(
+            IEnumerable<MbPacketPlan> packets,
+            IReadOnlyDictionary<string, string> bodyByTypno,
+            ICollection<string>? warnings = null)
+        {
+            var map = new Dictionary<MbPacketPlan, string>();
+            if (packets == null || bodyByTypno == null) return map;
+            foreach (var p in packets)
+            {
+                var bodies = new List<string>();
+                foreach (var b in p.Bindings)
+                {
+                    string tn = (b.Typno ?? "").Trim();
+                    if (tn.Length == 0) continue;
+                    if (!bodyByTypno.TryGetValue(tn, out var body) || string.IsNullOrWhiteSpace(body)) continue;
+                    if (!bodies.Any(x => string.Equals(x, body, StringComparison.Ordinal))) bodies.Add(body);
+                }
+                if (bodies.Count == 1) map[p] = bodies[0];
+                else if (bodies.Count > 1)
+                    warnings?.Add($"F123: пакет «{p.MasterName}» ({p.Station}): разные мастер-шаблоны по Typno — взят шаблон станции/протокола");
             }
             return map;
         }
@@ -2330,6 +2404,11 @@ namespace IO_PJT.ViewModels
             {
                 MasterTemplates.Clear();
                 foreach (var t in _s.ModbusBlocks.LoadMasterTemplates()) MasterTemplates.Add(t);
+                // F123: имена для колонки «Мастер-шаблон Modbus» правил Typno
+                MasterTemplateNames.Clear();
+                foreach (var t in MasterTemplates)
+                    if (!string.IsNullOrWhiteSpace(t.Name) && !MasterTemplateNames.Contains(t.Name.Trim()))
+                        MasterTemplateNames.Add(t.Name.Trim());
             }
             catch (Exception ex)
             {

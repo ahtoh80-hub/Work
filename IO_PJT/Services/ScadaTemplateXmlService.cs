@@ -698,7 +698,8 @@ namespace IO_PJT.Services
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, (string IoColumn, string Literal, string BitMode, string BitNo)>>? dataVars = null,
             string dataVarsTemplateKey = "", int posBase = 0,
             List<(int X0, int Y0, int X1, int Y1)>? placedRects = null,
-            IReadOnlyDictionary<string, (string NameSuffix, string IoColumn, string Literal)>? masterObjVars = null)
+            IReadOnlyDictionary<string, (string NameSuffix, string IoColumn, string Literal)>? masterObjVars = null,
+            IReadOnlyDictionary<MbPacketPlan, string>? templateByPacket = null)
         {
             if (packets == null) throw new ArgumentNullException(nameof(packets));
             if (s == null) throw new ArgumentNullException(nameof(s));
@@ -1464,8 +1465,9 @@ namespace IO_PJT.Services
             string tcpTemplateXml, string? rtuTemplateXml, ScadaMbGenSettings s,
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, (string IoColumn, string Literal, string BitMode, string BitNo)>>? dataVars = null,
             string dataVarsTemplateKey = "",
-            IReadOnlyDictionary<string, (string NameSuffix, string IoColumn, string Literal)>? masterObjVars = null) =>
-            WriteProtocolSplit(packets, null, tcpTemplateXml, rtuTemplateXml, s, dataVars, dataVarsTemplateKey, masterObjVars);
+            IReadOnlyDictionary<string, (string NameSuffix, string IoColumn, string Literal)>? masterObjVars = null,
+            IReadOnlyDictionary<MbPacketPlan, string>? templateByPacket = null) =>
+            WriteProtocolSplit(packets, null, tcpTemplateXml, rtuTemplateXml, s, dataVars, dataVarsTemplateKey, masterObjVars, templateByPacket);
 
         /// <summary>F29: генерация с выбором шаблона пакетов по станции: templateByStation —
         /// «станция → тело шаблона» (SCADA_MB_SLAVE_RULES.MasterTemplate → SCADA_MASTER_TEMPLATES).
@@ -1479,7 +1481,8 @@ namespace IO_PJT.Services
             string tcpTemplateXml, string? rtuTemplateXml, ScadaMbGenSettings s,
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, (string IoColumn, string Literal, string BitMode, string BitNo)>>? dataVars = null,
             string dataVarsTemplateKey = "",
-            IReadOnlyDictionary<string, (string NameSuffix, string IoColumn, string Literal)>? masterObjVars = null)
+            IReadOnlyDictionary<string, (string NameSuffix, string IoColumn, string Literal)>? masterObjVars = null,
+            IReadOnlyDictionary<MbPacketPlan, string>? templateByPacket = null)
         {
             if (packets == null) throw new ArgumentNullException(nameof(packets));
             if (s == null) throw new ArgumentNullException(nameof(s));
@@ -1491,7 +1494,10 @@ namespace IO_PJT.Services
             {
                 string st = (p.Station ?? "").Trim();
                 string? body = null;
-                if (templateByStation != null && st.Length > 0)
+                // F123: мастер-шаблон по Typno пакета приоритетнее шаблона станции (F29)
+                if (templateByPacket != null)
+                    templateByPacket.TryGetValue(p, out body);
+                if (string.IsNullOrWhiteSpace(body) && templateByStation != null && st.Length > 0)
                     templateByStation.TryGetValue(st, out body);
                 if (string.IsNullOrWhiteSpace(body))
                     body = p.IsRtu ? rtuTemplateXml : tcpTemplateXml;

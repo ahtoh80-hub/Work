@@ -1561,7 +1561,7 @@ namespace IO_PJT.Services
                     using var cn = new OleDbConnection(ConnStr);
                     cn.Open();
                     using var cmd = new OleDbCommand(
-                        $"SELECT ID, [Typno], [Template], [Exemplar], [Size] FROM [{Schema.ScadaTypnoMapTable}] ORDER BY ID", cn);
+                        $"SELECT ID, [Typno], [Template], [Exemplar], [Size], [MasterTemplate] FROM [{Schema.ScadaTypnoMapTable}] ORDER BY ID", cn);
                     cmd.CommandTimeout = DbProbe.TimeoutSeconds;
                     using var rd = cmd.ExecuteReader();
                     while (rd.Read())
@@ -1572,7 +1572,9 @@ namespace IO_PJT.Services
                             Template = rd.IsDBNull(2) ? "" : rd.GetString(2),
                             Exemplar = rd.IsDBNull(3) ? "" : rd.GetString(3),
                             // F33: размер нормализуется при чтении (недопустимое → пусто = авто)
-                            Size = rd.IsDBNull(4) ? "" : MbTypnoMapRule.NormalizeSize(rd.GetString(4))
+                            Size = rd.IsDBNull(4) ? "" : MbTypnoMapRule.NormalizeSize(rd.GetString(4)),
+                            // F123: мастер-шаблон Modbus-блока для этого Typno (пусто — станция/протокол)
+                            MasterTemplate = rd.IsDBNull(5) ? "" : rd.GetString(5)
                         });
                     break;
                 }
@@ -1609,7 +1611,8 @@ namespace IO_PJT.Services
                 byKey[key] = new MbTypnoMapRule
                 {
                     Typno = canon!, Exemplar = exemplar, Template = template,
-                    Size = MbTypnoMapRule.NormalizeSize(r.Size)
+                    Size = MbTypnoMapRule.NormalizeSize(r.Size),
+                    MasterTemplate = (r.MasterTemplate ?? "").Trim() // F123
                 };
             }
             var list = byKey.Values.ToList();
@@ -1638,7 +1641,8 @@ namespace IO_PJT.Services
                     del.ExecuteNonQuery();
                 }
                 using var ins = new OleDbCommand(
-                    $"INSERT INTO [{Schema.ScadaTypnoMapTable}] ([Typno], [Template], [Exemplar], [Size]) VALUES (?, ?, ?, ?)", cn, tr);
+                    $"INSERT INTO [{Schema.ScadaTypnoMapTable}] ([Typno], [Template], [Exemplar], [Size], [MasterTemplate]) " +
+                    "VALUES (?, ?, ?, ?, ?)", cn, tr);
                 ins.CommandTimeout = DbProbe.TimeoutSeconds;
                 foreach (var r in list)
                 {
@@ -1647,6 +1651,7 @@ namespace IO_PJT.Services
                     OleDbArgs.Add(ins, r.Template);
                     OleDbArgs.Add(ins, r.Exemplar);
                     OleDbArgs.Add(ins, r.Size); // F33
+                    OleDbArgs.Add(ins, r.MasterTemplate); // F123
                     ins.ExecuteNonQuery();
                 }
                 tr.Commit();
