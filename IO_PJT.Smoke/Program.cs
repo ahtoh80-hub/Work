@@ -66,6 +66,10 @@ namespace IO_PJT.Smoke
             RunTest("20. F120: пустой «Эталон» Typno (тип по M_DataType)", Test20_F120TypnoEmptyExemplar);
             RunTest("21. F121: тип по умолчанию в SCADA_TYPE_MAP", Test21_F121TypeMapDefault);
             RunTest("22. F123: мастер-шаблон Modbus по Typno", Test22_F123TypnoMasterTemplate);
+            RunTest("23. F124: M_Typno для Modbus", Test23_F124MTypnoModbus);
+            RunTest("24. F125: TCP/RTU-шаблоны по протоколу", Test24_F125MasterTemplateDefaults);
+            RunTest("25. F126: минимальная достаточность данных", Test25_F126MissingFields);
+            RunTest("26. F127: копирование настроек объектов", Test26_F127CopyProps);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

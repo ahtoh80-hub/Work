@@ -114,6 +114,7 @@ namespace IO_PJT.Services
 
             // ===== Modbus (33) — F9: данные карты адресации Modbus; F13: привязки блоков; F27: M_Marka; F75: M_Bit =====
             FS("M_MapFile", p => p.Modbus?.MapFile, (p, v) => (p.Modbus ??= new()).MapFile = v),
+            FS("M_Typno", p => p.Modbus?.MTypno, (p, v) => (p.Modbus ??= new()).MTypno = v), // F124
             FS("M_SlaveStation", p => p.Modbus?.SlaveStation, (p, v) => (p.Modbus ??= new()).SlaveStation = v),
             FS("M_SlaveIdMain", p => p.Modbus?.SlaveIdMain, (p, v) => (p.Modbus ??= new()).SlaveIdMain = v),
             FS("M_SlaveIdBackup", p => p.Modbus?.SlaveIdBackup, (p, v) => (p.Modbus ??= new()).SlaveIdBackup = v),

@@ -125,6 +125,26 @@
         /// templateByPacket); the Typno template wins over the station (F29) and protocol
         /// (TCP/RTU) fallbacks; a packet mixing Typno with different templates falls back
         /// with a warning, unknown template names warn too. smoke Test 22 (318 checks).
+        /// 1.31 = F124: IO_LIST got M_Typno (DDL + DataColumns auto-ALTER; existing rows
+        /// are filled from Typno on migration). Modbus generation (BuildPlan -> binding Typno,
+        /// SCADA_TYPNO_MAP rules, "Заполнить из данных") now uses M_Typno; the Typno column is
+        /// kept for future LOGIC generation (logic still reads Typno). Points without
+        /// M_Typno are skipped in Modbus (SkippedNoTypno). smoke Test 23 (323 checks).
+        /// 1.32 = F125: "Из файла…" for SCADA_MASTER_TEMPLATES adds the XML directly
+        /// (no code editor, name = file name); TCP/RTU ComboBoxes removed — generation takes
+        /// the first template of the needed protocol (ApplyDefaultMasterTemplateNames;
+        /// Typno F123 / station F29 overrides still win). smoke Test 24 (326 checks).
+        /// 1.33 = F126: "Построить превью" reports minimum data sufficiency when no packet
+        /// is formed — MissingModbusFields lists empty required fields (M_PlcTag, M_Typno,
+        /// M_FuncCode, M_Address, M_SlaveIdMain/IP) with counts; status shows them. smoke
+        /// Test 25 (329 checks).
+        /// 1.34 = F127: copy/paste of data-template object settings — right-click an object
+        /// ("Копировать/Вставить свойство объекта") or a template in the list ("Копировать/
+        /// Вставить свойства шаблона", matching object names only). Bit is copied only for
+        /// mode "Адрес/бит"; Tagname targets skip mode/bit. smoke Test 26 (335 checks).
+        /// 1.35 = F127.1: pasted object settings are visible immediately — IoColumn/Literal
+        /// of MbDataTemplateVarRow are now INPC and the objects view is refreshed after paste.
+        /// smoke Test 26 (336 checks).
         /// 1.10 = F114: mask & is only a component boundary (no automatic '-'); default tag mask
         /// uses explicit '-' separators; smoke 225 checks.
         /// 1.9 = F113: fill M_Bit from combined M_Address (register+bit, e.g. 32.1);
@@ -137,6 +157,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.30";
+        public const string Version = "1.35";
     }
 }

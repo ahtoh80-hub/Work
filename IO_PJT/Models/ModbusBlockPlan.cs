@@ -576,8 +576,12 @@ namespace IO_PJT.Models
         public string TemplateName { get; set; } = "";
         public string Direction { get; set; } = "";
         public string Var { get; set; } = "";
-        public string IoColumn { get; set; } = "";
-        public string Literal { get; set; } = "";
+        private string _ioColumn = "";
+        /// <summary>F127.1: INPC — вставка свойств обновляет грид сразу (без перезагрузки).</summary>
+        public string IoColumn { get => _ioColumn; set => Set(ref _ioColumn, value ?? ""); }
+        private string _literal = "";
+        /// <summary>F127.1: INPC — вставка свойств обновляет грид сразу.</summary>
+        public string Literal { get => _literal; set => Set(ref _literal, value ?? ""); }
 
         private string _bitMode = "";
         public string BitMode { get => _bitMode; set { if (Set(ref _bitMode, value ?? "") && _bitMode.IndexOf('/') < 0) BitNo = ""; } }

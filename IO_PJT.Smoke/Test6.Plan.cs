@@ -15,7 +15,7 @@ namespace IO_PJT.Smoke
             Identification = new Identification { Tag = tag, Typno = typno, IoType = "AI-COM" },
             Modbus = new Modbus
             {
-                PlcTag = plcTag, FuncCode = func, Address = address, DataType = "16-Bit Unsigned",
+                PlcTag = plcTag, FuncCode = func, Address = address, DataType = "16-Bit Unsigned", MTypno = typno, // F124
                 SlaveStation = "ST100", SlaveIdMain = Ip10, SlaveIdBackup = backup, Timeout = "150ms"
             }
         };

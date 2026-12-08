@@ -341,7 +341,7 @@ CREATE TABLE [{tableName}] (
   M_IP_Main TEXT(255), M_IP_Reserve TEXT(255), M_IP_Mask_Main TEXT(255), M_IP_Mask_Reserve TEXT(255),
   M_IP_Port_Main TEXT(20), M_IP_Port_Reserve TEXT(20),
   M_Speed TEXT(255), M_Timeout TEXT(255),
-  M_PrfDesignation TEXT(255), M_PlcTag TEXT(255), M_ObjectTag TEXT(255), M_Description TEXT(255),
+  M_PrfDesignation TEXT(255), M_PlcTag TEXT(255), M_Typno TEXT(255), M_ObjectTag TEXT(255), M_Description TEXT(255),
   M_Units TEXT(255), M_Scale TEXT(255), M_LL TEXT(255), M_LA TEXT(255), M_HA TEXT(255), M_HH TEXT(255),
   M_Scaling TEXT(255), M_SigType TEXT(255), M_RegType TEXT(255), M_Address TEXT(255), M_Bit TEXT(255),
   M_AccessType TEXT(255), M_DataType TEXT(255), M_FuncCode TEXT(255),
@@ -413,7 +413,7 @@ CREATE TABLE MODBUS_MAP (
 )";
 
         /// <summary>
-        /// Имена 132 колонок таблицы данных (в порядке DDL; вместе с ID — 133).
+        /// Имена 133 колонок таблицы данных (в порядке DDL; вместе с ID — 134).
         /// Используются для маппинга Excel↔Access, создания таблицы и подсветки.
         /// REV_Sheet (F2.16) — вкладка-источник, входит в идентификацию документа (файл+вкладка).
         /// M_* (F9) — данные карты Modbus перед CBL_* (M_BusBlockRes/M_BusDataOutRes — F71; M_Bit — F75).
@@ -432,7 +432,7 @@ CREATE TABLE MODBUS_MAP (
             "M_MapFile", "M_SlaveStation", "M_SlaveIdMain", "M_SlaveIdBackup",
             "M_IP_Main", "M_IP_Reserve", "M_IP_Mask_Main", "M_IP_Mask_Reserve", "M_IP_Port_Main", "M_IP_Port_Reserve",
             "M_Speed", "M_Timeout",
-            "M_PrfDesignation", "M_PlcTag", "M_ObjectTag", "M_Description",
+            "M_PrfDesignation", "M_PlcTag", "M_Typno", "M_ObjectTag", "M_Description",
             "M_Units", "M_Scale", "M_LL", "M_LA", "M_HA", "M_HH",
             "M_Scaling", "M_SigType", "M_RegType", "M_Address", "M_Bit", "M_AccessType", "M_DataType", "M_FuncCode",
             "M_DcsChannel", "M_DcsTag", "M_DcsFunctions", "M_Note",

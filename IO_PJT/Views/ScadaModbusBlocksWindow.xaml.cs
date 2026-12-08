@@ -107,6 +107,22 @@ namespace IO_PJT.Views
                 System.Windows.Threading.DispatcherPriority.Background);
         }
 
+        /// <summary>F127: правая кнопка выделяет строку грида — команды контекстного меню
+        /// «Копировать/Вставить свойства» работают с объектом/шаблоном под курсором.</summary>
+        private void SelectRowOnRightClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (sender is not System.Windows.Controls.DataGrid grid) return;
+            System.Windows.DependencyObject? dep = e.OriginalSource as System.Windows.DependencyObject;
+            while (dep != null && dep is not System.Windows.Controls.DataGridRow)
+                dep = System.Windows.Media.VisualTreeHelper.GetParent(dep);
+            if (dep is System.Windows.Controls.DataGridRow row)
+            {
+                row.IsSelected = true;
+                grid.SelectedItem = row.Item;
+                grid.CurrentItem = row.Item;
+            }
+        }
+
         /// <summary>F81: «Код» в перечне data-шаблонов — большое окно редактора тела
         /// выбранного шаблона; «Сохранить» → тело в БД (Version +1, SavedAt).</summary>
         private void OpenDataTemplateCode_Click(object sender, RoutedEventArgs e)

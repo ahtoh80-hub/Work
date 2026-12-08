@@ -316,11 +316,19 @@ namespace IO_PJT.Services
         {
             if (!TableExists(tableName)) return;
             var existing = new HashSet<string>(GetColumns(tableName), StringComparer.OrdinalIgnoreCase);
+            bool addedMTypno = false;
             foreach (var col in Schema.DataColumns)
             {
                 if (!existing.Contains(col))
+                {
                     Execute($"ALTER TABLE [{tableName}] ADD COLUMN [{col}] {Schema.SqlTypeFor(col)}");
+                    if (col == "M_Typno") addedMTypno = true; // F124
+                }
             }
+            // F124: M_Typno (Modbus) заполняется текущим Typno; Typno остаётся для логики
+            if (addedMTypno)
+                Execute($"UPDATE [{tableName}] SET [M_Typno] = [Typno] " +
+                        "WHERE ([M_Typno] IS NULL OR [M_Typno] = '') AND [Typno] IS NOT NULL AND [Typno] <> ''");
         }
 
         private OleDbConnection Open()

@@ -96,6 +96,25 @@ namespace IO_PJT.ViewModels
         /// объект | колонка/шаблон | литерал» (SCADA_TEMPLATE_VARS scope dataout/datain).
         /// F34: маппинг входов мастер-шаблона (F23/F25, scope=master) из UI убран — входы
         /// заполняются автоматически из плана.</summary>
+
+        // F127: буфер копирования настроек объектов/шаблонов (в памяти, на сеанс)
+        public sealed record DataVarProps(string IoColumn, string Literal, string BitMode, string BitNo);
+        private DataVarProps? _copiedObjProps;
+        private string _copiedObjName = "";
+        private Dictionary<string, DataVarProps>? _copiedTplProps;
+        private string _copiedTplName = "";
+
+        private MbDataTemplateVarRow? _selectedDataTemplateVar;
+        /// <summary>F127: выбранный объект в гриде «Объекты data-шаблонов».</summary>
+        public MbDataTemplateVarRow? SelectedDataTemplateVar
+        {
+            get => _selectedDataTemplateVar;
+            set => Set(ref _selectedDataTemplateVar, value, nameof(SelectedDataTemplateVar));
+        }
+        public RelayCommand<MbDataTemplateVarRow> CopyObjectPropsCommand { get; }
+        public RelayCommand<MbDataTemplateVarRow> PasteObjectPropsCommand { get; }
+        public RelayCommand<MbDataTemplateRow> CopyTemplatePropsCommand { get; }
+        public RelayCommand<MbDataTemplateRow> PasteTemplatePropsCommand { get; }
         public ObservableCollection<MbDataTemplateVarRow> DataTemplateVars { get; } = new();
 
         /// <summary>F46: представление грида «Объекты data-шаблонов» — та же коллекция
@@ -163,7 +182,7 @@ namespace IO_PJT.ViewModels
         public string FieldsHint =>
             "Источник — точки текущей таблицы с адресацией Modbus (M_PlcTag). Шаблон задаёт структуру одного запроса " +
             "(мастер MB_TCP_MASTER + обвязка); генератор размножает его по пакетам, заменяя SlaveId/Mode/Address/Count/таймаут/IP. " +
-            "Привязки (M_BusBlock/M_BusDataOut, M_BusBlockRes/M_BusDataOutRes) пишутся кнопкой «Записать привязки в IO_LIST».";
+            "Привязки (M_BusBlock/M_BusDataOut, M_BusBlockRes/M_BusDataOutRes) пишутся кнопкой «ЗЗЗаписать привязки в IO_LIST».";
 
         private string _statusText = "Загрузите шаблон, настройте пакетирование и нажмите «Построить превью»";
         public string StatusText { get => _statusText; set => Set(ref _statusText, value, nameof(StatusText)); }
@@ -377,6 +396,15 @@ namespace IO_PJT.ViewModels
             // F23/F25: команды маппинга мастер-шаблона убраны (F34) — входы заполняются из плана
             FillDataTemplateVarsCommand = new RelayCommand(FillDataTemplateVars);  // F33
             SaveDataTemplateVarsCommand = new RelayCommand(SaveDataTemplateVars);  // F33
+            // F127: копирование настроек объектов/шаблонов (правая кнопка мыши)
+            CopyObjectPropsCommand = new RelayCommand<MbDataTemplateVarRow>(CopyObjectProps,
+                r => r != null && !string.IsNullOrWhiteSpace(r.Var));
+            PasteObjectPropsCommand = new RelayCommand<MbDataTemplateVarRow>(PasteObjectProps,
+                r => r != null && _copiedObjProps != null);
+            CopyTemplatePropsCommand = new RelayCommand<MbDataTemplateRow>(CopyTemplateProps,
+                r => r != null && !string.IsNullOrWhiteSpace(r.Name));
+            PasteTemplatePropsCommand = new RelayCommand<MbDataTemplateRow>(PasteTemplateProps,
+                r => r != null && _copiedTplProps != null && _copiedTplProps.Count > 0);
             FillMasterObjectVarsCommand = new RelayCommand(FillMasterObjectVars);  // F101
             SaveMasterObjectVarsCommand = new RelayCommand(SaveMasterObjectVars);  // F101
             SelectAllStationsCommand = new RelayCommand(() => SetAllStations(true));   // F28
@@ -920,6 +948,36 @@ namespace IO_PJT.ViewModels
         // ================== Планирование/экспорт/привязки ==================
 
         /// <summary>F13: построить превью пакетов по текущему шаблону, настройкам и правилам.</summary>
+        /// <summary>F126: минимальная достаточность данных для Modbus — какие обязательные поля
+        /// пусты/некорректны (M_PlcTag, M_Typno, M_FuncCode, M_Address, M_SlaveIdMain/IP).</summary>
+        public static List<(string Field, int Count)> MissingModbusFields(IEnumerable<IoPoint> points)
+        {
+            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            void Add(string f) => counts[f] = counts.TryGetValue(f, out var n) ? n + 1 : 1;
+            foreach (var p in points)
+            {
+                var mb = p.Modbus;
+                if (mb == null || string.IsNullOrWhiteSpace(mb.PlcTag)) { Add("M_PlcTag"); continue; }
+                if (string.IsNullOrWhiteSpace(mb.MTypno)) Add("M_Typno");
+                if (ModbusBlockPlannerService.NormalizeFuncCode(mb.FuncCode) == null) Add("M_FuncCode");
+                if (ModbusBlockPlannerService.ParseAddress(mb.Address) == null) Add("M_Address");
+                var ep = ModbusBlockPlannerService.ResolveEndpointParts(mb.IpMain, mb.IpMaskMain, mb.IpPortMain, mb.SlaveIdMain);
+                if (ModbusBlockPlannerService.ParseEndpoint(ep.Ip, ep.Port, 502) == null) Add("M_SlaveIdMain (IP)");
+            }
+            return counts.OrderByDescending(kv => kv.Value).Select(kv => (kv.Key, kv.Value)).ToList();
+        }
+
+        /// <summary>F126: текст статуса, когда ни один пакет не сформирован.</summary>
+        public static string BuildMissingFieldsMessage(
+            IReadOnlyList<(string Field, int Count)> missing, int totalPoints)
+        {
+            if (missing.Count == 0)
+                return $"Пакеты не сформированы ({totalPoints} точек): обязательные поля заполнены — проверьте правила станций и фильтры превью.";
+            return "Пакеты не сформированы — не заполнены обязательные поля: " +
+                string.Join("; ", missing.Select(m => $"{m.Field} — {m.Count}")) +
+                ". Заполните перечисленные поля и повторите превью.";
+        }
+
         private void Build()
         {
             var swPerf = System.Diagnostics.Stopwatch.StartNew();
@@ -974,9 +1032,14 @@ namespace IO_PJT.ViewModels
                 CheckDataOutTemplate();
                 DataTemplatesText = BuildDataTemplatesText(CollectPlanTypnos(result),
                     TypnoRules, DataOutTemplates, DataOutTemplateStatus, AlgoTemplates, DataInTemplates);
-                StatusText = result.Packets.Count > 0
-                    ? "Превью построено. Кнопки: «Записать привязки в IO_LIST», «Сформировать XML...»."
-                    : "Пакеты не сформированы — проверьте адресацию Modbus (M_PlcTag) в таблице.";
+                if (result.Packets.Count > 0)
+                    StatusText = "Превью построено. Кнопки: «Записать привязки в IO_LIST», «Сформировать XML...».";
+                else
+                {
+                    var missing126 = MissingModbusFields(points);
+                    StatusText = BuildMissingFieldsMessage(missing126, points.Count);
+                    _s.Log.Warn("F126: " + StatusText);
+                }
                 _s.Log.Info($"F45 PERF: Build (итого) — {swPerf.ElapsedMilliseconds} мс");
             }
             catch (Exception ex)
@@ -1108,7 +1171,7 @@ namespace IO_PJT.ViewModels
             return plan;
         }
 
-        /// <summary>F13/F71: «Записать привязки в IO_LIST» — M_BusBlock/M_BusDataOut и
+        /// <summary>F13/F71: «ЗЗаписать привязки в IO_LIST» — M_BusBlock/M_BusDataOut и
         /// M_BusBlockRes/M_BusDataOutRes (резервная пара, F68) по плану
         /// (MessageBox со счётчиками, аудит Update).</summary>
         private void WriteBindingsToDb()
@@ -1644,6 +1707,25 @@ namespace IO_PJT.ViewModels
                 if (list.Count > 0) map[kv.Key] = list;
             }
             return map;
+        }
+
+        /// <summary>F125: без ComboBox «TCP-шаблон»/«RTU-шаблон» генерация берёт первый шаблон
+        /// нужного протокола из перечня; пустое или удалённое имя заменяется автоматически
+        /// (правила Typno F123 и станции F29 по-прежнему приоритетнее).</summary>
+        public static void ApplyDefaultMasterTemplateNames(
+            IEnumerable<MbMasterTemplate> templates, ScadaMbGenSettings settings)
+        {
+            var list = (templates ?? Enumerable.Empty<MbMasterTemplate>())
+                .Where(t => !string.IsNullOrWhiteSpace(t.Name)).ToList();
+            bool Has(string? name, string protocol) =>
+                !string.IsNullOrWhiteSpace(name) && list.Any(t =>
+                    string.Equals(t.Name.Trim(), name!.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(t.Protocol, protocol, StringComparison.OrdinalIgnoreCase));
+            string First(string protocol) =>
+                list.FirstOrDefault(t => string.Equals(t.Protocol, protocol, StringComparison.OrdinalIgnoreCase))
+                    ?.Name.Trim() ?? "";
+            if (!Has(settings.MasterTcpTemplateName, "TCP")) settings.MasterTcpTemplateName = First("TCP");
+            if (!Has(settings.MasterRtuTemplateName, "RTU")) settings.MasterRtuTemplateName = First("RTU");
         }
 
         /// <summary>F123: «Typno → тело мастер-шаблона Modbus-блока» по правилам
@@ -2269,7 +2351,7 @@ namespace IO_PJT.ViewModels
                 foreach (var p in _s.Repo.GetAll())
                 {
                     if (string.IsNullOrWhiteSpace(p.Modbus?.PlcTag)) continue;
-                    string t = (p.Identification.Typno ?? "").Trim();
+                    string t = (p.Modbus?.MTypno ?? "").Trim(); // F124: Modbus — M_Typno
                     if (t.Length == 0 || !existing.Add(t)) continue;
                     var ruleNew = new MbTypnoMapRule { Typno = t };
                     HookTypnoRule(ruleNew); // F33: автозаполнение Size при выборе шаблона
@@ -2277,7 +2359,7 @@ namespace IO_PJT.ViewModels
                     added++;
                 }
                     StatusText = added > 0
-                    ? $"Добавлено Typno из данных: {added} (всего {TypnoRules.Count}). " +
+                    ? $"Добавлено M_Typno из данных: {added} (всего {TypnoRules.Count}). " +
                       "Задайте шаблон привязок; «Эталон» можно оставить пустым — тип будет " +
                       "выбран по M_DataType. Затем «Сохранить сопоставление Typno»."
                     : $"Новых Typno не найдено (всего {TypnoRules.Count}).";
@@ -2409,6 +2491,7 @@ namespace IO_PJT.ViewModels
                 foreach (var t in MasterTemplates)
                     if (!string.IsNullOrWhiteSpace(t.Name) && !MasterTemplateNames.Contains(t.Name.Trim()))
                         MasterTemplateNames.Add(t.Name.Trim());
+                ApplyDefaultMasterTemplateNames(MasterTemplates, Settings); // F125: TCP/RTU по протоколу
             }
             catch (Exception ex)
             {
@@ -3138,6 +3221,94 @@ namespace IO_PJT.ViewModels
         /// <summary>F33/F119.1: сохранить маппинг объектов (SCADA_TEMPLATE_VARS; полная замена
         /// строк [scope][имя шаблона]). Скоуп определяется ВИДОМ шаблона: логика → «logic»,
         /// запись → «datain», чтение → «dataout» (строки [TEXT] наследуют скоуп шаблона).</summary>
+        /// <summary>F127: настройки объекта (Колонка/шаблон, Начальное значение, Режим, Бит).
+        /// Бит берётся только при режиме «Адрес/бит»; при «Адрес» он недоступен и не копируется.</summary>
+        public static DataVarProps ObjectProps(MbDataTemplateVarRow r)
+        {
+            string mode = (r.BitMode ?? "").Trim();
+            string bit = string.Equals(mode, "Адрес/бит", StringComparison.OrdinalIgnoreCase)
+                ? (r.BitNo ?? "").Trim() : "";
+            return new DataVarProps((r.IoColumn ?? "").Trim(), (r.Literal ?? "").Trim(), mode, bit);
+        }
+
+        /// <summary>F127: вставить настройки в строку. Колонка/литерал — всегда; режим и бит —
+        /// только если приёмник не Tagname и режим в источнике был; бит — только для «Адрес/бит».
+        /// true — режим/бит пропущены (недоступны для этого шаблона).</summary>
+        public static bool ApplyObjectProps(MbDataTemplateVarRow target, DataVarProps p)
+        {
+            target.IoColumn = p.IoColumn;
+            target.Literal = p.Literal;
+            bool modeSkipped = false;
+            if (p.BitMode.Length > 0 && target.ModeEditable)
+            {
+                target.BitMode = p.BitMode;
+                target.BitNo = string.Equals(p.BitMode, "Адрес/бит", StringComparison.OrdinalIgnoreCase)
+                    ? p.BitNo : "";
+            }
+            else modeSkipped = true;
+            return modeSkipped;
+        }
+
+        /// <summary>F127: вставка свойств шаблона по совпадению имён объектов (IgnoreCase).</summary>
+        public static (int Applied, int Skipped, int ModeSkipped) ApplyTemplateProps(
+            IEnumerable<MbDataTemplateVarRow> rows, IReadOnlyDictionary<string, DataVarProps> byVar)
+        {
+            int applied = 0, skipped = 0, modeSkipped = 0;
+            foreach (var r in rows)
+            {
+                if (!byVar.TryGetValue((r.Var ?? "").Trim(), out var p)) { skipped++; continue; }
+                if (ApplyObjectProps(r, p)) modeSkipped++;
+                applied++;
+            }
+            return (applied, skipped, modeSkipped);
+        }
+
+        /// <summary>F127: «Копировать свойство объекта» (правая кнопка на строке).</summary>
+        private void CopyObjectProps(MbDataTemplateVarRow? row)
+        {
+            if (row == null) return;
+            _copiedObjProps = ObjectProps(row);
+            _copiedObjName = (row.Var ?? "").Trim();
+            StatusText = $"Скопированы настройки объекта «{_copiedObjName}» (шаблон «{row.TemplateName}»).";
+        }
+
+        /// <summary>F127: «Вставить свойство объекта» (правая кнопка на строке приёмника).</summary>
+        private void PasteObjectProps(MbDataTemplateVarRow? row)
+        {
+            if (row == null || _copiedObjProps == null) return;
+            bool skipped = ApplyObjectProps(row, _copiedObjProps);
+            DataTemplateVarsView?.Refresh(); // F127.1: сразу видно вставленные значения
+            StatusText = $"Вставлены настройки «{_copiedObjName}» в объект «{row.Var}»" +
+                (skipped ? " (режим/бит пропущены: недоступны для этого шаблона)." : ".") +
+                " Не забудьте «Сохранить маппинг объектов».";
+        }
+
+        /// <summary>F127: «Копировать свойства шаблона» — снимок объектов выбранного шаблона.</summary>
+        private void CopyTemplateProps(MbDataTemplateRow? tpl)
+        {
+            if (tpl == null) return;
+            var map = new Dictionary<string, DataVarProps>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in DataTemplateVars)
+                if (string.Equals((r.TemplateName ?? "").Trim(), tpl.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+                    map[(r.Var ?? "").Trim()] = ObjectProps(r);
+            _copiedTplProps = map;
+            _copiedTplName = tpl.Name;
+            StatusText = $"Скопированы свойства шаблона «{tpl.Name}»: объектов {map.Count}.";
+        }
+
+        /// <summary>F127: «Вставить свойства шаблона» — только совпадающие имена объектов.</summary>
+        private void PasteTemplateProps(MbDataTemplateRow? tpl)
+        {
+            if (tpl == null || _copiedTplProps == null) return;
+            var rows = DataTemplateVars.Where(r => string.Equals((r.TemplateName ?? "").Trim(), tpl.Name.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            var res = ApplyTemplateProps(rows, _copiedTplProps);
+            StatusText = $"Свойства «{_copiedTplName}» → «{tpl.Name}»: вставлено {res.Applied}, " +
+                $"пропущено по именам {res.Skipped}" +
+                (res.ModeSkipped > 0 ? $", режим/бит пропущены у {res.ModeSkipped}" : "") +
+                ". Не забудьте «Сохранить маппинг объектов».";
+            DataTemplateVarsView?.Refresh();
+        }
+
         private void SaveDataTemplateVars()
         {
             try

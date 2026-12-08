@@ -148,8 +148,8 @@
                                 </DataGrid.Columns>
                             </DataGrid>
                             <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
-                                <Button Content="Из файла…" Click="OpenMasterTemplateFromFile_Click" Width="90" Margin="0,0,6,0"
-                                        ToolTip="п.7: открыть XML-файл шаблона пакетов в окне редактора кода — правка/вставка и сохранение в БД под именем (по умолчанию — имя файла)" />
+                                <Button Content="Из файла…" Command="{Binding OpenMasterTemplateCommand}" Width="90" Margin="0,0,6,0"
+                                        ToolTip="F125: залить XML-файл мастер-шаблона в SCADA_MASTER_TEMPLATES (имя — имя файла, протокол по имени)" />
                                 <Button Content="В редактор" Command="{Binding LoadMasterTemplateCommand}" Width="85" Margin="0,0,6,0"
                                         ToolTip="Тело выбранного мастер-шаблона → редактор «Код» (проверка/генерация)" />
                                 <Button Content="Сохранить текущий…" Command="{Binding SaveMasterTemplateAsCommand}" Width="135" Margin="0,0,6,0"
@@ -158,30 +158,6 @@
                                 <Button Content="Код" Click="OpenMasterTemplateCode_Click" Width="70"
                                         ToolTip="F81: открыть тело выбранного мастер-шаблона в большом окне редактора — правка/вставка кода и сохранение в БД (Version +1)" />
                             </StackPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="95" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition />
-                                    <RowDefinition />
-                                </Grid.RowDefinitions>
-                                <Label Grid.Row="0" Grid.Column="0" Content="TCP-шаблон:" VerticalAlignment="Center" />
-                                <ComboBox Grid.Row="0" Grid.Column="1" Margin="4,2"
-                                          ItemsSource="{Binding MasterTemplates}" DisplayMemberPath="Name"
-                                          SelectedValuePath="Name"
-                                          SelectedValue="{Binding Settings.MasterTcpTemplateName, UpdateSourceTrigger=PropertyChanged}"
-                                          Height="24"
-                                          ToolTip="F22: мастер-шаблон для пакетов Modbus TCP; пусто — текущий шаблон редактора (историческое поведение)" />
-                                <Label Grid.Row="1" Grid.Column="0" Content="RTU-шаблон:" VerticalAlignment="Center" />
-                                <ComboBox Grid.Row="1" Grid.Column="1" Margin="4,2"
-                                          ItemsSource="{Binding MasterTemplates}" DisplayMemberPath="Name"
-                                          SelectedValuePath="Name"
-                                          SelectedValue="{Binding Settings.MasterRtuTemplateName, UpdateSourceTrigger=PropertyChanged}"
-                                          Height="24"
-                                          ToolTip="F22: мастер-шаблон для пакетов Modbus RTU; пусто — RTU-пакеты пропускаются с предупреждением. Для конкретной станции выберите шаблон в правиле («Шаблон пакетов») — F29" />
-                        </Grid>
 
                         <!-- F101: перечень объектов мастер-шаблона (окончание имени + привязки).
                              F106: вынесен из Grid выше — раньше лежал в ячейке (0,0) без
@@ -404,8 +380,18 @@
                             <DataGrid x:Name="DataTemplatesGrid" ItemsSource="{Binding DataTemplates}" SelectedItem="{Binding SelectedDataTemplate}"
                                       AutoGenerateColumns="False" IsReadOnly="False" CanUserAddRows="False" MinHeight="60"
                                       HeadersVisibility="Column" Margin="0,2,0,4"
-                                      CellEditEnding="DataTemplatesGrid_CellEditEnding"
+                                      CellEditEnding="DataTemplatesGrid_CellEditEnding" PreviewMouseRightButtonDown="SelectRowOnRightClick"
                                       ToolTip="F31: все залитые data-шаблоны: чтение — цепочки «DataOut[] → тег», запись — «тег → DataIn[]» (генерация берёт эталон по типу/Typno); F119.9 — колонка «Режим» (Адрес/Tagname)">
+                                <DataGrid.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Копировать свойства шаблона"
+                                                  Command="{Binding PlacementTarget.DataContext.CopyTemplatePropsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                        <MenuItem Header="Вставить свойства шаблона"
+                                                  Command="{Binding PlacementTarget.DataContext.PasteTemplatePropsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                    </ContextMenu>
+                                </DataGrid.ContextMenu>
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Направление" Binding="{Binding Kind}" Width="70" IsReadOnly="True" />
                                     <DataGridTextColumn Header="Имя" Binding="{Binding Name}" Width="*" IsReadOnly="True" />
@@ -459,11 +445,21 @@
                          «Data-шаблоны» (снятие выделения — все объекты) -->
                     <GroupBox Header="Объекты data-шаблонов (переменные: маппинг колонка / начальное значение)" Margin="0,0,0,6">
                         <StackPanel>
-                            <DataGrid ItemsSource="{Binding DataTemplateVarsView}"
+                            <DataGrid ItemsSource="{Binding DataTemplateVarsView}" SelectedItem="{Binding SelectedDataTemplateVar}" PreviewMouseRightButtonDown="SelectRowOnRightClick"
                                       AutoGenerateColumns="False" CanUserAddRows="False"
                                       HeadersVisibility="Column" MinHeight="60" MaxHeight="360"
                                       VerticalScrollBarVisibility="Auto" Margin="0,0,0,4"
                                       ToolTip="F33: блок-переменная шаблона (константа 34 / тег 31) → значение привязки: колонка IO_LIST, строковый шаблон «{M_DcsTag} …» или начальное значение; подставляется при экспорте (константе — Info/T11Text + IV, тегу — IV; F49: при заданной колонке имя И IV разом). F38: текстовые объекты примитивов основного шаблона ([TEXT]=LOOPComment …, объект «LOOPComment(Text)», направление «текст») — при резолве заменяется ВСЯ строка [TEXT] примитива (канал значения: колонка/шаблон/начальное значение)">
+                                <DataGrid.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Копировать свойство объекта"
+                                                  Command="{Binding PlacementTarget.DataContext.CopyObjectPropsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                        <MenuItem Header="Вставить свойство объекта"
+                                                  Command="{Binding PlacementTarget.DataContext.PasteObjectPropsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                  CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                    </ContextMenu>
+                                </DataGrid.ContextMenu>
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Шаблон" Binding="{Binding TemplateName}" Width="130" IsReadOnly="True" />
                                     <DataGridTextColumn Header="Направление" Binding="{Binding Direction}" Width="70" IsReadOnly="True" />

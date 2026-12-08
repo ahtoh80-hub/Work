@@ -228,7 +228,7 @@ namespace IO_PJT.Services
                 result.WithAddressing++;
 
                 // F14: без Typno сигнал не участвует в генерации xml (пакеты + привязки)
-                string typno = (p.Identification.Typno ?? "").Trim();
+                string typno = (p.Modbus?.MTypno ?? "").Trim(); // F124: Modbus — M_Typno
                 if (typno.Length == 0)
                 {
                     result.SkippedNoTypno++;

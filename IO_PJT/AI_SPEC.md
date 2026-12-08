@@ -163,7 +163,12 @@ Data (Schema, FieldRegistry) + Models (IoPoint и др.)
 ### 5.1 IOPoint / IO_LIST
 
 - Дерево `IOPoint` (Models/IoPoint.cs) описано **полностью** в `IOclass.md` (разделы «Полная иерархическая структура», «Детальное описание всех классов»): группы `Identification` (Tag, System, Plant, Loop, Logic, IoType, Location, Controller…), `Signal` (Service, SignalType, ExType…), `Ranges` (Primary/Secondary/Alarms — TEXT), `Modbus` (M_-поля: `M_PlcTag`, `M_SlaveIdMain`, `M_Address`, `M_Bit`, `M_DataType`, `M_FuncCode`, `M_Timeout`, `M_BusBlockRes`, `M_BusDataOutRes`, `M_Bit_Offset`…), `Cable`, `Equipment`, `Revision`, `Typno`.
-- Таблица `IO_LIST` — 130 колонок; DDL и правила записи — в `IOclass.md` («DDL», «Правила записи (при импорте Excel)»). Реестр колонок в коде — `Data/FieldRegistry.cs`.
+- **F124:** в `IO_LIST` добавлена колонка `M_Typno` (Schema.DataColumns, авто-ALTER; старым базам копируется из `Typno`). Генерация Modbus (`BuildPlan`, `SCADA_TYPNO_MAP`, «Заполнить из данных») использует `M_Typno`; `Typno` оставлен для логики.
+- **F125:** мастер-шаблоны пакетов — «Из файла…» сразу в `SCADA_MASTER_TEMPLATES` (без редактора); списки TCP/RTU убраны, генерация берёт первый шаблон протокола (`ApplyDefaultMasterTemplateNames`), правила Typno/станции приоритетнее.
+- **F126:** при пустом превью статус перечисляет незаполненные обязательные поля Modbus с числом точек (`MissingModbusFields`: M_PlcTag, M_Typno, M_FuncCode, M_Address, M_SlaveIdMain/IP) и пишет предупреждение в журнал.
+- **F127:** копирование настроек объектов data-шаблонов — правая кнопка на объекте/шаблоне: «Копировать/Вставить свойство объекта», «Копировать/Вставить свойства шаблона» (только совпадающие имена); бит — только при «Адрес/бит», у Tagname режим/бит пропускаются.
+- **F127.1:** `MbDataTemplateVarRow.IoColumn/Literal` — INPC; после вставки свойств грид обновляется сразу (`DataTemplateVarsView.Refresh`).
+- Таблица `IO_LIST` — 133 колонок; DDL и правила записи — в `IOclass.md` («DDL», «Правила записи (при импорте Excel)»). Реестр колонок в коде — `Data/FieldRegistry.cs`.
 - **Идентичность тега:** `Tag + System + Plant` (Trim, регистр не важен). Уникальный индекс по `Tag` в таблице.
 - `M_*`-поля — результат связывания с картой Modbus; **все SCADA-генераторы читают только их** (`M_PlcTag` обязателен для попадания в план).
 

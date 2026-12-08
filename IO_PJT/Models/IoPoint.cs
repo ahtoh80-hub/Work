@@ -164,6 +164,8 @@ namespace IO_PJT.Models
         public string? PrfDesignation { get; set; }
         /// <summary>PLC Tag/Variable Name — полное имя переменной ПЛК (напр. 1115-PM-101A_STA.MCU).</summary>
         public string? PlcTag { get; set; }
+        /// <summary>F124: M_Typno — Typno для генерации Modbus (Typno — для логики, позже).</summary>
+        public string? MTypno { get; set; }
         /// <summary>Базовый тег объекта (PLC Tag до первого «_») — ключ связи с тегом РСУ.</summary>
         public string? ObjectTag { get; set; }
         /// <summary>Description of the variable — описание переменной.</summary>
