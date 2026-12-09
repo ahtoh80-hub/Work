@@ -79,6 +79,7 @@ namespace IO_PJT.Smoke
             RunTest("33. F134: активные шаблоны в перечнях, легаси-миграция", Test33_F134TemplateLibrary);
             RunTest("34. F136: порты предпросмотра POU и шрифт подписей", Test34_F136PouPreviewPorts);
             RunTest("35. F137: предпросмотр POU по строке превью", Test35_F137GeneratedPreview);
+            RunTest("36. F138: перенос удаляемых сигналов в IO_LIST_DEL", Test36_F138DeletedArchive);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

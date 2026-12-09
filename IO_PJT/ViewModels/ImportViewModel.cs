@@ -962,13 +962,29 @@ namespace IO_PJT.ViewModels
                 WithAudit = ImportWithAudit
             };
 
+            // ===== F2.7 + F138: режим «Заменить» — строки не теряются, а переносятся в IO_LIST_DEL =====
+            if (options.Mode == ImportMode.Replace)
+            {
+                var answer = MessageBox.Show(
+                    $"Режим «Заменить»: все строки таблицы [{options.TableName}] будут ПЕРЕНЕСЕНЫ в " +
+                    $"[{IO_PJT.Data.Schema.DeletedTable}] (полная копия строки — старые данные сохранены), " +
+                    "после чего таблица заполнится данными файла.\n\nПродолжить?",
+                    "Импорт: замена таблицы (F2.7, F138)",
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                if (answer != MessageBoxResult.Yes)
+                {
+                    ReportText = "Импорт отменён пользователем.";
+                    return;
+                }
+            }
+
             // ===== F2.11: новый документ или замена существующего =====
             if (options.Mode == ImportMode.Upsert)
             {
                 var answer = MessageBox.Show(
                     "Импортируется новый документ?\n\n" +
                     "«Да» — новый документ (штатный импорт upsert).\n" +
-                    "«Нет» — замена существующих документов (можно выбрать несколько — ревизии/вкладки): отсутствующие в новом файле теги будут помечены к удалению (без физического удаления).\n" +
+                    "«Нет» — замена существующих документов (можно выбрать несколько — ревизии/вкладки): отсутствующие в новом файле теги будут ПЕРЕНЕСЕНЫ в " + IO_PJT.Data.Schema.DeletedTable + " (полная копия строки — старые данные сохраняются).\n" +
                     "«Отмена» — не импортировать.",
                     "Импорт: новый документ или замена (F2.11)",
                     MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
@@ -1033,6 +1049,7 @@ namespace IO_PJT.ViewModels
                 {
                     _s.UseTable(options.TableName);
                     _s.Creator.EnsureDuplicateTagTable(); // F2.17: гарантия таблицы копий перед записью
+                    _s.Creator.EnsureDeletedTable();      // F138: гарантия архива перенесённых сигналов (IO_LIST_DEL)
                     return _s.Import.Import(options, maps, progress);
                 });
 

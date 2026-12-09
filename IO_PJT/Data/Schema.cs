@@ -14,6 +14,14 @@
         /// но БЕЗ уникального индекса UX_..._Tag — хранит все копии тега, включая первую.</summary>
         public const string DuplicateTable = "IO_LIST_DublicateTag";
 
+        /// <summary>F138: таблица ПЕРЕНЕСЁННЫХ удаляемых сигналов — полная копия строк IO_LIST
+        /// (все колонки + ID). Наполняется переносом при импорте: (1) теги, помеченные к удалению
+        /// при замене документов (F2.11 — отсутствуют в новой версии файла), (2) все строки режима
+        /// «Заменить» (F2.7). Уникального индекса Tag нет (история переносов: тег может попасть
+        /// повторно). Структура = IO_LIST (Schema.CreateTable), миграция колонок —
+        /// TableCreator.EnsureDeletedTable; старые данные после импорта остаются здесь.</summary>
+        public const string DeletedTable = "IO_LIST_DEL";
+
         /// <summary>F9: таблица карты адресации Modbus (Register Table Function 02/03/06 +
         /// Interface parameters из файлов IMCS TO DCS Register Table Modbus).</summary>
         public const string ModbusMapTable = "MODBUS_MAP";

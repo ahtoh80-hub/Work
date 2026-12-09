@@ -522,6 +522,125 @@ namespace IO_PJT.Services
             _log.Warn($"Таблица [{TableName}] очищена: удалено записей — {count}");
         }
 
+        // ===== F138: перенос удаляемых сигналов в IO_LIST_DEL =====
+
+        /// <summary>F138: SQL копирования строк в IO_LIST_DEL — все колонки + ID (полная копия строки
+        /// IO_LIST: архив старых данных после импорта). where — условие отбора (null — все строки).</summary>
+        private string CopyToDeletedSql(string? where) =>
+            $"INSERT INTO [{Schema.DeletedTable}] ({ColList}) SELECT {ColList} FROM [{TableName}]" +
+            (string.IsNullOrWhiteSpace(where) ? "" : " WHERE " + where);
+
+        /// <summary>F138: копия строки [id] в IO_LIST_DEL + DELETE из целевой таблицы в переданной
+        /// транзакции. false — строки уже нет (перенесена/удалена ранее).</summary>
+        private bool CopyAndDeleteRow(OleDbConnection cn, OleDbTransaction tr, long id)
+        {
+            using (var copy = new OleDbCommand(CopyToDeletedSql("[ID] = ?"), cn, tr))
+            {
+                copy.CommandTimeout = DbProbe.TimeoutSeconds;
+                OleDbArgs.Add(copy, id);
+                if (copy.ExecuteNonQuery() == 0) return false;
+            }
+            using (var del = new OleDbCommand($"DELETE FROM [{TableName}] WHERE [ID] = ?", cn, tr))
+            {
+                del.CommandTimeout = DbProbe.TimeoutSeconds;
+                OleDbArgs.Add(del, id);
+                del.ExecuteNonQuery();
+            }
+            return true;
+        }
+
+        /// <summary>F138: перенос ВСЕХ строк таблицы в IO_LIST_DEL (режим «Заменить», F2.7): полная
+        /// копия строк + DELETE в одной транзакции. Старые данные не теряются — остаются в IO_LIST_DEL
+        /// (структура = IO_LIST). Аудит: одна запись о массовом переносе.</summary>
+        public int MoveAllToDeleted()
+        {
+            int count = Count();
+            if (count == 0)
+            {
+                _log.Info($"[{TableName}]: переносить нечего — таблица пуста (F138)");
+                return 0;
+            }
+
+            using var scope = Scope(); var cn = scope.Cn;
+            bool ownTr = _sessionTr == null;
+            using var trOwn = ownTr ? cn.BeginTransaction() : null;
+            var tr = trOwn ?? _sessionTr!;
+            try
+            {
+                using (var copy = new OleDbCommand(CopyToDeletedSql(null), cn, tr))
+                {
+                    copy.CommandTimeout = DbProbe.TimeoutSeconds;
+                    copy.ExecuteNonQuery();
+                }
+                using (var del = new OleDbCommand($"DELETE FROM [{TableName}]", cn, tr))
+                {
+                    del.CommandTimeout = DbProbe.TimeoutSeconds;
+                    del.ExecuteNonQuery();
+                }
+                if (ownTr) tr.Commit();
+            }
+            catch (Exception ex)
+            {
+                if (ownTr) tr.Rollback();
+                _log.Error($"Ошибка переноса строк [{TableName}] → [{Schema.DeletedTable}] (режим «Заменить»): {ex.Message}");
+                throw;
+            }
+
+            if (WriteAudit)
+                _audit.Record(TableName, null, AuditAction.Delete, "(все записи)", count.ToString(),
+                    Schema.DeletedTable); // F138: куда перенесено — в NewValue
+            _log.Warn($"[{TableName}]: перенесено строк — {count} → [{Schema.DeletedTable}] " +
+                      "(режим «Заменить»: старые данные сохранены)");
+            return count;
+        }
+
+        /// <summary>F138: перенос строк с указанными ID в IO_LIST_DEL (полная копия + DELETE).
+        /// Возвращает теги перенесённых строк (ID, которых уже нет, пропускаются).</summary>
+        public List<string> MoveIdsToDeleted(IReadOnlyCollection<long> ids)
+        {
+            var moved = new List<string>();
+            if (ids == null || ids.Count == 0) return moved;
+
+            using var scope = Scope(); var cn = scope.Cn;
+            bool ownTr = _sessionTr == null;
+            using var trOwn = ownTr ? cn.BeginTransaction() : null;
+            var tr = trOwn ?? _sessionTr!;
+            try
+            {
+                foreach (var id in ids.Distinct())
+                {
+                    string? tag = null;
+                    bool found = false;
+                    using (var sel = new OleDbCommand($"SELECT [Tag] FROM [{TableName}] WHERE [ID] = ?", cn, tr))
+                    {
+                        sel.CommandTimeout = DbProbe.TimeoutSeconds;
+                        OleDbArgs.Add(sel, id);
+                        using var rd = sel.ExecuteReader();
+                        if (rd.Read())
+                        {
+                            found = true;
+                            tag = rd.IsDBNull(0) ? null : rd[0]?.ToString();
+                        }
+                    }
+                    if (!found) continue;
+                    if (!CopyAndDeleteRow(cn, tr, id)) continue;
+                    moved.Add(tag ?? "");
+                }
+                if (ownTr) tr.Commit();
+            }
+            catch (Exception ex)
+            {
+                if (ownTr) tr.Rollback();
+                _log.Error($"Ошибка переноса строк [{TableName}] → [{Schema.DeletedTable}]: {ex.Message}");
+                throw;
+            }
+
+            if (moved.Count > 0)
+                _log.Warn($"[{TableName}]: перенесено в [{Schema.DeletedTable}] — {moved.Count}: " +
+                          string.Join(", ", moved));
+            return moved;
+        }
+
         // ===== F2.11/F2.16: замена документа (документ = файл + вкладка) =====
 
         /// <summary>Список документов таблицы (DISTINCT пары непустой REV_FileName + REV_Sheet)
@@ -546,11 +665,12 @@ namespace IO_PJT.Services
             return list;
         }
 
-        /// <summary>F2.11/F2.16/F2.17: замена документов (мультивыбор — ревизии/вкладки): теги каждого
-        /// документа из replacedDocs, отсутствующие в tagsInFile (новая вкладка), помечаются в
-        /// REV_Description (MarkedDelete, красным в аудите), физически НЕ удаляются; выжившие
-        /// переносятся на новый документ (file + sheet) с OldValue = реальный прежний документ записи.
-        /// Записи, уже принадлежащие новому документу, не переносятся (идемпотентность).
+        /// <summary>F2.11/F2.16/F2.17 + F138: замена документов (мультивыбор — ревизии/вкладки): теги
+        /// каждого документа из replacedDocs, отсутствующие в tagsInFile (новая вкладка), получают
+        /// причину в REV_Description (MarkedDelete, красным в аудите) и ПЕРЕНОСЯТСЯ в IO_LIST_DEL —
+        /// полная копия строки (все колонки + ID) + DELETE из целевой таблицы в одной транзакции;
+        /// выжившие переносятся на новый документ (file + sheet) с OldValue = реальный прежний документ
+        /// записи. Записи, уже принадлежащие новому документу, не переносятся (идемпотентность).
         /// См. IIOListRepository.</summary>
         public List<string> MarkMissingTagsForDeletion(IReadOnlySet<string> tagsInFile,
             IReadOnlyList<(string FileName, string? Sheet)> replacedDocs, string newFileName, string? newSheet)
@@ -614,24 +734,29 @@ namespace IO_PJT.Services
 
                 var now = DateTime.Now;
 
-                // Отсутствуют в новой версии — пометка к удалению (без физического DELETE);
-                // уже помеченный ранее тег не трогаем (идемпотентность повторной замены)
+                // F138: отсутствующие в новой версии файла — фиксируем причину в REV_Description и
+                // ПЕРЕНОСИМ строку в IO_LIST_DEL (полная копия всех колонок + DELETE из целевой
+                // таблицы): безвозвратного удаления нет, старые данные остаются в архиве. Строки,
+                // помеченные ранее (старые БД до F138), тоже переносятся — маркер уже стоит.
                 foreach (var (id, tag, oldDesc, sys, _, _) in missing)
                 {
-                    if (string.Equals(oldDesc?.Trim(), marker, StringComparison.Ordinal)) continue;
-                    using (var cmd = new OleDbCommand(
-                        $"UPDATE [{TableName}] SET [REV_Description] = ?, [REV_DateModified] = ? WHERE [ID] = ?", cn, tr))
+                    if (!string.Equals(oldDesc?.Trim(), marker, StringComparison.Ordinal))
                     {
-                        cmd.CommandTimeout = DbProbe.TimeoutSeconds;
-                        OleDbArgs.Add(cmd, marker);
-                        OleDbArgs.Add(cmd, now);
-                        OleDbArgs.Add(cmd, id);
-                        cmd.ExecuteNonQuery();
+                        using (var cmd = new OleDbCommand(
+                            $"UPDATE [{TableName}] SET [REV_Description] = ?, [REV_DateModified] = ? WHERE [ID] = ?", cn, tr))
+                        {
+                            cmd.CommandTimeout = DbProbe.TimeoutSeconds;
+                            OleDbArgs.Add(cmd, marker);
+                            OleDbArgs.Add(cmd, now);
+                            OleDbArgs.Add(cmd, id);
+                            cmd.ExecuteNonQuery();
+                        }
+                        if (WriteAudit)
+                            _audit.Record(TableName, tag, AuditAction.MarkedDelete, "REV_Description", oldDesc, marker,
+                                newFileName, sys, destSheet); // F7.6/F7.7: инициирующий документ — новый файл+вкладка
                     }
-                    if (WriteAudit)
-                        _audit.Record(TableName, tag, AuditAction.MarkedDelete, "REV_Description", oldDesc, marker,
-                            newFileName, sys, destSheet); // F7.6/F7.7: инициирующий документ — новый файл+вкладка
-                    marked.Add(tag);
+                    // F138: перенос в IO_LIST_DEL (копия + DELETE) в той же транзакции импорта
+                    if (CopyAndDeleteRow(cn, tr, id)) marked.Add(tag);
                 }
 
                 // Выжившие теги документов переносятся на новый документ (корректная линовка версий);
@@ -675,7 +800,8 @@ namespace IO_PJT.Services
             }
 
             if (marked.Count > 0)
-                _log.Warn($"Замена документов ({docs.Count}): {DescribeDocs(docs)} — помечено к удалению: {marked.Count} (аудит MarkedDelete, красным)");
+                _log.Warn($"Замена документов ({docs.Count}): {DescribeDocs(docs)} — перенесено в " +
+                          $"[{Schema.DeletedTable}]: {marked.Count} (аудит MarkedDelete, красным)");
             return marked;
 
             static string DescribeDocs(List<(string FileName, string? Sheet)> docs) =>

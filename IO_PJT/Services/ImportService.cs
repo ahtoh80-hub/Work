@@ -75,11 +75,13 @@ namespace IO_PJT.Services
                     if (idx.HasValue) active.Add((m.AccessColumn, idx.Value));
                 }
 
-                // Режим «Заменить» (F2.7)
+                // Режим «Заменить» (F2.7) + F138: строки не теряются — переносятся в IO_LIST_DEL
+                // (полная копия строк IO_LIST: старое значение каждого поля остаётся в архиве)
                 if (options.Mode == ImportMode.Replace)
                 {
-                    progress?.Report(new ImportProgress { Phase = "Очистка таблицы" });
-                    _repo.Clear();
+                    progress?.Report(new ImportProgress { Phase = $"Перенос строк в {Schema.DeletedTable}" });
+                    report.MovedToDeleted = _repo.MoveAllToDeleted();
+                    _log.Warn($"F138: режим «Заменить» — строк перенесено в {Schema.DeletedTable}: {report.MovedToDeleted}");
                 }
 
                 var rows = reader.ReadRows(options.SheetName, options.HeaderRow);
@@ -104,13 +106,16 @@ namespace IO_PJT.Services
                     var marked = _repo.MarkMissingTagsForDeletion(seenTags,
                         options.ReplacedDocuments, newFile, options.SheetName);
                     report.MarkedForDeletion = marked.Count;
+                    report.MovedToDeleted += marked.Count; // F138: помеченные = перенесённые в IO_LIST_DEL
                     string docsOld = string.Join(", ", options.ReplacedDocuments.Select(d =>
                         d.Sheet == null ? $"«{d.FileName}» (без вкладки)" : $"«{d.FileName}» (вкладка «{d.Sheet}»)"));
                     foreach (var tag in marked)
                     {
-                        _log.Error($"Tag {tag}: отсутствует в новой версии файла {newFile} — помечен к удалению (необходимо удалить из БД)");
+                        _log.Warn($"Tag {tag}: отсутствует в новой версии файла {newFile} — перенесён в " +
+                                  $"{Schema.DeletedTable} (данные сохранены, F138)");
                         report.Validation.Add(ErrCode.W004_MarkedForDeletion,
-                            $"Тег документов [{docsOld}] отсутствует в новой версии файла {newFile} — помечен к удалению (REV_Description); физическое удаление не выполняется",
+                            $"Тег документов [{docsOld}] отсутствует в новой версии файла {newFile} — " +
+                            $"перенесён в {Schema.DeletedTable} (полная копия строки сохранена)",
                             tag, "REV_Description");
                     }
                 }

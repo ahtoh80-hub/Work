@@ -30,8 +30,8 @@ namespace IO_PJT.Models
         E009_TagConflict = 9,
         /// <summary>System/Plant не задан в данных — проверка идентичности пропущена (предупреждение).</summary>
         W003_IdentityNotChecked = 103,
-        /// <summary>F2.11: тег заменяемого документа отсутствует в новой версии файла — помечен к удалению
-        /// (REV_Description); физическое удаление не выполняется (предупреждение).</summary>
+        /// <summary>F2.11/F138: тег заменяемого документа отсутствует в новой версии файла — перенесён
+        /// в IO_LIST_DEL (причина записана в REV_Description; полная копия строки сохранена, предупреждение).</summary>
         W004_MarkedForDeletion = 104,
         /// <summary>F2.12: строка зачёркнута в Excel — пропущена при импорте
         /// (ячейка Tag зачёркнута → вся строка не импортируется; предупреждение).</summary>
@@ -124,9 +124,13 @@ namespace IO_PJT.Models
         /// <summary>Конфликтов идентичности System/Plant — строки проигнорированы (E009).</summary>
         public int Conflicts { get; set; }
 
-        /// <summary>F2.11: помечено к удалению тегов заменяемого документа (отсутствуют в новой версии файла;
-        /// физически не удаляются — требуется ручное удаление).</summary>
+        /// <summary>F2.11/F138: помечено к удалению тегов заменяемого документа (отсутствуют в новой
+        /// версии файла) — все они перенесены в IO_LIST_DEL (полная копия строки), в IO_LIST их нет.</summary>
         public int MarkedForDeletion { get; set; }
+
+        /// <summary>F138: строк перенесено в IO_LIST_DEL (полная копия структуры IO_LIST): помеченные
+        /// при замене документов + все строки режима «Заменить». Старые данные остаются в архиве.</summary>
+        public int MovedToDeleted { get; set; }
 
         /// <summary>F2.17: записано копий повторяющихся тегов в IO_LIST_DublicateTag
         /// (все строки с повторяющимся тегом, включая первую).</summary>
@@ -146,7 +150,7 @@ namespace IO_PJT.Models
         public string Summary =>
             $"Считано: {RowsRead}; добавлено: {Inserted}; обновлено: {Updated}; " +
             $"без изменений: {Unchanged}; конфликтов: {Conflicts}; " +
-            (MarkedForDeletion > 0 ? $"помечено к удалению: {MarkedForDeletion}; " : "") +
+            (MovedToDeleted > 0 ? $"перенесено в {Data.Schema.DeletedTable}: {MovedToDeleted}; " : "") +
             (DuplicateCopies > 0 ? $"копий в {Data.Schema.DuplicateTable}: {DuplicateCopies}; " : "") +
             (DuplicatesOtherDoc > 0 ? $"задвоений между документами: {DuplicatesOtherDoc}; " : "") +
             (MassMarkersSkipped > 0 ? $"массовых маркеров пропущено: {MassMarkersSkipped}; " : "") +

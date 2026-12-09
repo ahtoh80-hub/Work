@@ -13,8 +13,8 @@ namespace IO_PJT.Models
         Delete,
         /// <summary>Критическая ошибка (конфликт идентичности System/Plant — строка игнорирована).</summary>
         CriticalError,
-        /// <summary>F2.11: тег помечен к удалению при замене документа (отсутствует в новой версии файла;
-        /// физическое удаление не выполняется — удаляется вручную). Отображается красным.</summary>
+        /// <summary>F2.11/F138: тег помечен к удалению при замене документа (отсутствует в новой версии
+        /// файла) и ПЕРЕНЕСЁН в IO_LIST_DEL — полная копия строки сохранена в архиве. Отображается красным.</summary>
         MarkedDelete,
         /// <summary>F2.15: из значения Tag удалены пробельные символы (нормализация при импорте/сохранении
         /// карточки). Отображается красным.</summary>
@@ -81,7 +81,7 @@ namespace IO_PJT.Models
         {
             AuditAction.Insert => $"добавлено: {FieldName} = {NewValue ?? "NULL"}",
             AuditAction.Delete => $"удалено: {FieldName} = {OldValue ?? "NULL"}",
-            AuditAction.MarkedDelete => $"помечен к удалению: {NewValue ?? "NULL"} (необходимо удалить из БД)",
+            AuditAction.MarkedDelete => $"перенесён в IO_LIST_DEL: {NewValue ?? "NULL"} (F2.11/F138)",
             AuditAction.TagCleaned => $"очищен от пробелов: «{OldValue ?? "NULL"}» → «{NewValue ?? "NULL"}» (F2.15)",
             AuditAction.Duplicate => $"задвоение тега: документ «{OldValue ?? "NULL"}» → «{NewValue ?? "NULL"}» (F9.1)",
             AuditAction.ModbusWarning => $"предупреждение связывания Modbus: {NewValue ?? "NULL"} (F9.8)",

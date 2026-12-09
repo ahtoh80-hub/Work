@@ -99,6 +99,21 @@ namespace IO_PJT.Services
                 EnsureColumns(Schema.DuplicateTable); // миграция: недостающие колонки (как у IO_LIST)
         }
 
+        /// <summary>F138: гарантия таблицы перенесённых удаляемых сигналов IO_LIST_DEL — структура =
+        /// IO_LIST (все колонки + ID), без уникального индекса Tag (история переносов: тег может
+        /// попасть повторно). Идемпотентно; вызывается перед импортом и при открытии базы, чтобы
+        /// перенос удаляемых строк (замена документов / режим «Заменить») не падал без таблицы.</summary>
+        public void EnsureDeletedTable()
+        {
+            if (!DatabaseExists()) return;
+            if (!TableExists(Schema.DeletedTable))
+            {
+                Execute(Schema.CreateTable(Schema.DeletedTable)); // без CreateTagIndex — история, не справочник
+            }
+            else
+                EnsureColumns(Schema.DeletedTable); // миграция: недостающие колонки (как у IO_LIST)
+        }
+
         /// <summary>Колонки таблицы в порядке следования.</summary>
         public IReadOnlyList<string> GetColumns(string tableName)
         {
@@ -137,6 +152,12 @@ namespace IO_PJT.Services
             }
             if (!tables.Contains("MappingTemplates"))
                 Execute(Schema.CreateMappingTemplatesTable);
+            // F138: таблица перенесённых удаляемых сигналов (полная копия строк IO_LIST) —
+            // гарантия, чтобы перенос при импорте не зависел от того, открывали ли окно импорта
+            if (!tables.Contains(Schema.DeletedTable))
+                Execute(Schema.CreateTable(Schema.DeletedTable));
+            else
+                EnsureColumns(Schema.DeletedTable); // миграция новых колонок IO_LIST
             if (!tables.Contains(Schema.ModbusMapTable))
             {
                 Execute(Schema.CreateModbusMapTable);

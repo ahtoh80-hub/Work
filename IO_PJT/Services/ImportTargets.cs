@@ -108,7 +108,7 @@ namespace IO_PJT.Services
             TableName = Schema.DefaultTable,
             RequiredField = "Tag",
             DefaultHeaderRow = 1,
-            Modes = new[] { "Добавить (upsert по Tag)", "Заменить (очистить)" },
+            Modes = new[] { "Добавить (upsert по Tag)", "Заменить (старое → IO_LIST_DEL)" },
             SupportsCreateTable = true,
             Columns = MappingService.AvailableColumns,
             Aliases = MappingService.IoListAliases

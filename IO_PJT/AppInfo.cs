@@ -207,6 +207,20 @@
         /// the previous one (F68 twin). The bindings table lost the extra thin slider added in
         /// F131: it keeps only the native horizontal scrollbar of the grid (GridScrollSync removed).
         /// smoke Test 32 (429 checks).
+        /// 1.46 = F138: signals deleted by an import are MOVED (not copied, not just marked) into the new
+        /// table IO_LIST_DEL — a full copy of the IO_LIST structure (all 133 columns + ID, no unique Tag
+        /// index, so the same tag may be archived repeatedly) — so the old data survives the import.
+        /// Two sources: (1) tags marked for deletion when documents are replaced (F2.11 — absent in the
+        /// new file version): the reason is still written to REV_Description and the MarkedDelete audit
+        /// record is kept, after which the row is copied to the archive and deleted from IO_LIST (rows
+        /// marked by the older build are moved too on the next replacement); (2) the "Заменить" mode
+        /// (F2.7): all rows are moved before the file is written (Clear() simply wiped them before).
+        /// Repository: MoveAllToDeleted / MoveIdsToDeleted (INSERT INTO … SELECT of all columns + DELETE in
+        /// one transaction, inside the import session when there is one). TableCreator.EnsureDeletedTable
+        /// creates/migrates the archive (also guaranteed by EnsureServiceTables and before an import).
+        /// UI: import mode renamed to "Заменить (старое → IO_LIST_DEL)", a confirmation before the
+        /// replacing import names the archive, the replace-documents dialog and the help text updated,
+        /// report shows "перенесено в IO_LIST_DEL: N" (ImportReport.MovedToDeleted). Test 36 (592 checks).
         /// 1.45 = F137: right-click "Предпросмотр POU" on a row of the packets table and of the
         /// data-bindings table of the Modbus blocks window shows the code GENERATED for that row.
         /// The XML is rebuilt on every click by the very same services as the export
@@ -292,6 +306,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.45";
+        public const string Version = "1.46";
     }
 }
