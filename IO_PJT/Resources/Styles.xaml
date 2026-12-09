@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:IO_PJT.Views">
 
     <!--
       Светлая классическая тема в стиле эталонных скриншотов
@@ -82,6 +83,8 @@
         <Setter Property="CanUserDeleteRows" Value="False" />
         <Setter Property="AutoGenerateColumns" Value="False" />
         <Setter Property="RowHeaderWidth" Value="0" />
+        <!-- F130: все колонки растягиваются пропорционально своим текущим ширинам -->
+        <Setter Property="ui:GridColumnStretch.Proportional" Value="True" />
     </Style>
 
     <Style TargetType="DataGridColumnHeader">

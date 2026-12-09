@@ -6,6 +6,7 @@ using System.Linq;
 using System.Windows;
 using IO_PJT.Models;
 using IO_PJT.Services;
+using IO_PJT.Views;
 
 namespace IO_PJT.ViewModels
 {
@@ -357,14 +358,31 @@ namespace IO_PJT.ViewModels
             {
                 string tpl = (Settings.TemplateName ?? "").Trim();
                 if (tpl.Length == 0) { SaveTemplateAs(); return; }
+                // F129: недопустимые символы XML — «Отменить сохранение» / «Заменить на \b»
+                string body = TemplateText;
+                if (!TemplateXmlUi.ConfirmOrFix(tpl, ref body, out string fixNote))
+                {
+                    var rep = XmlTextGuard.Validate(body);
+                    string why = rep.HasIssues ? rep.Message : "XML не разбирается";
+                    _s.Log.Error($"F129: логический шаблон «{tpl}» не сохранён — {why}");
+                    StatusText = $"шаблон «{tpl}» НЕ сохранён: {why}.";
+                    return;
+                }
+                if (fixNote.Length > 0) TemplateText = body;
                 var kind = _s.AlgoTemplates.SaveTemplate(new AlgoTemplate
                 {
                     Name = tpl,
-                    Body = TemplateText,
+                    Body = body,
                     FilePath = TemplateFilePath // F119: имя файла-источника, не путь
                 });
                 ReloadTemplates();
-                StatusText = SaveStatus(tpl, kind);
+                StatusText = SaveStatus(tpl, kind) + (fixNote.Length > 0 ? $" ({fixNote})" : "");
+            }
+            catch (TemplateXmlException txe)
+            {
+                TemplateXmlUi.ShowError(Settings.TemplateName ?? "шаблон", txe);
+                _s.Log.Error($"F129: логический шаблон не записан в БД: {txe.Report.Message}");
+                StatusText = $"шаблон НЕ сохранён: {txe.Report.Message}";
             }
             catch (Exception ex) { StatusText = $"сбой сохранения шаблона: {ex.Message}"; }
         }
@@ -391,14 +409,31 @@ namespace IO_PJT.ViewModels
                     Settings.TemplateName ?? "");
                 if (string.IsNullOrWhiteSpace(name)) return;
                 Settings.TemplateName = name!.Trim();
+                // F129: недопустимые символы XML — «Отменить сохранение» / «Заменить на \b»
+                string body = TemplateText;
+                if (!TemplateXmlUi.ConfirmOrFix(Settings.TemplateName, ref body, out string fixNote))
+                {
+                    var rep = XmlTextGuard.Validate(body);
+                    string why = rep.HasIssues ? rep.Message : "XML не разбирается";
+                    _s.Log.Error($"F129: логический шаблон «{Settings.TemplateName}» не сохранён — {why}");
+                    StatusText = $"шаблон «{Settings.TemplateName}» НЕ сохранён: {why}.";
+                    return;
+                }
+                if (fixNote.Length > 0) TemplateText = body;
                 var kind = _s.AlgoTemplates.SaveTemplate(new AlgoTemplate
                 {
                     Name = Settings.TemplateName,
-                    Body = TemplateText,
+                    Body = body,
                     FilePath = TemplateFilePath
                 });
                 ReloadTemplates();
-                StatusText = SaveStatus(Settings.TemplateName, kind);
+                StatusText = SaveStatus(Settings.TemplateName, kind) + (fixNote.Length > 0 ? $" ({fixNote})" : "");
+            }
+            catch (TemplateXmlException txe)
+            {
+                TemplateXmlUi.ShowError(Settings.TemplateName ?? "шаблон", txe);
+                _s.Log.Error($"F129: логический шаблон не записан в БД: {txe.Report.Message}");
+                StatusText = $"шаблон НЕ сохранён: {txe.Report.Message}";
             }
             catch (Exception ex) { StatusText = $"сбой сохранения шаблона: {ex.Message}"; }
         }
@@ -446,8 +481,22 @@ namespace IO_PJT.ViewModels
                     FileName = TemplateFilePath // F119: имя файла-источника (не путь)
                 };
                 if (dlg.ShowDialog() != true) return;
-                string body = File.ReadAllText(dlg.FileName);
+                // F129: декодирование (UTF-8/смешанная cp1251) + проверка недопустимых
+                // для XML символов с окном-отчётом; «Отменить импорт» — файл не читается
+                string body = XmlTextGuard.ReadTextFile(dlg.FileName, out var textReport);
                 string name = Path.GetFileNameWithoutExtension(dlg.FileName);
+                if (textReport.Notes.Count > 0)
+                    _s.Log.Info($"F129: «{name}»: {string.Join("; ", textReport.Notes)}");
+                if (!TemplateXmlUi.ConfirmOrFix(name, ref body, out string fixNote))
+                {
+                    var rep = XmlTextGuard.Validate(body);
+                    string why = rep.HasIssues ? rep.Message
+                        : (textReport.Error.Length > 0 ? textReport.Error : "XML не разбирается");
+                    _s.Log.Error($"F129: загрузка логического шаблона «{name}» отменена — {why}");
+                    StatusText = $"Шаблон «{name}» не загружен: {why}.";
+                    return;
+                }
+                if (fixNote.Length > 0) _s.Log.Warn($"F129: логический шаблон «{name}»: {fixNote}");
                 TemplateFilePath = Path.GetFileName(dlg.FileName);
                 TemplateText = body;
                 Settings.TemplateName = name;

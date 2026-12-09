@@ -63,10 +63,26 @@ namespace IO_PJT.Services
             /// <summary>Число связей в шаблоне.</summary>
             public int LinkCount;
 
+            /// <summary>F132: число юнитов мастера в шаблоне — компонент связности с 1–2
+            /// мастерами; каждый юнит размножается по пакетам Modbus.</summary>
+            public int UnitCount;
+
+            /// <summary>F132: true — main и RESERVE-мастер связаны общей логикой (одна
+            /// компонента) и размножаются как ОДИН юнит пакета: резервированное соединение
+            /// к тем же данным (блок RESERVE клонируется в тот же пакет, входы — от
+            /// резервного подключения станции).</summary>
+            public bool ReserveInUnit;
+
+            /// <summary>F132: true — шаблон пригоден для размножения (есть юнит мастера).</summary>
+            public bool Splittable => UnitCount > 0;
+
             /// <summary>Итоговый текст для статуса окна.</summary>
             public string Summary =>
                 Valid
-                    ? $"мастер {MasterNameBase}; блоков: {BlockCount}; связей: {LinkCount}"
+                    ? $"мастер {MasterNameBase}" +
+                      (ReserveInUnit ? $" + резерв {ReserveTokenBase} (один юнит пакета)" : "") +
+                      (UnitCount > 1 ? $"; юнитов мастера: {UnitCount}" : "") +
+                      $"; блоков: {BlockCount}; связей: {LinkCount}"
                     : Error;
         }
 
@@ -128,8 +144,122 @@ namespace IO_PJT.Services
             if (masters.Count > 1)
                 r.ReserveTokenBase = ((string?)masters[1].Attribute("Info") ?? "").Trim();
 
+            // F132: юниты мастера — компоненты связности блоков с 1–2 мастерами
+            // (main + RESERVE одной компонентой = один юнит пакета Modbus)
+            var units = AnalyzeUnits(graf!, doc.Root);
+            r.UnitCount = units.Units.Count;
+            r.ReserveInUnit = units.Units.Any(u => u.IsPair);
+            if (r.UnitCount == 0)
+            {
+                string amb = string.Join("; ", units.AmbiguousGroups.Select(g => string.Join(" + ", g)));
+                r.Error = "в шаблоне нет юнита мастера: все мастеры связаны общей логикой" +
+                          (amb.Length > 0 ? $" ({amb})" : "") +
+                          " — размножать нечего (разделите мастеров в SCADA или выберите другой мастер-шаблон)";
+                return r;
+            }
+
             r.Valid = true;
             return r;
+        }
+
+        /// <summary>F132: юнит мастера шаблона — компонента связности блоков с одним мастером
+        /// (обычный пакет) либо с двумя (main + RESERVE одного пакета Modbus: резервированное
+        /// соединение к тем же данным — размножается как один юнит, RESERVE получает входы
+        /// резервного подключения станции).</summary>
+        public sealed class TemplateUnit
+        {
+            /// <summary>T11ID мастеров компоненты в порядке следования в документе.</summary>
+            public List<int> MasterT11 { get; } = new();
+
+            /// <summary>Info мастеров компоненты (порядок документа).</summary>
+            public List<string> MasterInfo { get; } = new();
+
+            /// <summary>T11ID всех блоков компоненты (мастер(ы) + обвязка юнита).</summary>
+            public List<int> BlockT11 { get; } = new();
+
+            /// <summary>true — main+RESERVE в одном юните (одна обвязка на пакет).</summary>
+            public bool IsPair => MasterT11.Count == 2;
+        }
+
+        /// <summary>F132: результат анализа юнитов мастера в шаблоне.</summary>
+        public sealed class TemplateUnits
+        {
+            /// <summary>Юниты мастера в порядке появления мастеров в документе.</summary>
+            public List<TemplateUnit> Units { get; } = new();
+
+            /// <summary>F132: компоненты с 3+ мастерами (неоднозначные — не размножаются);
+            /// Info мастеров каждой группы — для предупреждения.</summary>
+            public List<List<string>> AmbiguousGroups { get; } = new();
+
+            /// <summary>F132: все компоненты связности (T11ID блоков) в порядке документа —
+            /// для выделения «сиротской» логики с токенами и общих блоков шаблона.</summary>
+            public List<List<int>> Components { get; } = new();
+        }
+
+        /// <summary>F132: разбить блоки шаблона на компоненты связности (union-find по
+        /// &lt;Link&gt; FirstPoint.LastPoint) и выделить юниты мастера: компонента без мастеров —
+        /// общая логика, с 1–2 мастерами — юнит, с 3+ — неоднозначная. Общий анализ для
+        /// Parse и Write (единая истина «что такое мастер-блок пакета»).</summary>
+        public static TemplateUnits AnalyzeUnits(XElement grafTpl, XElement root)
+        {
+            var res = new TemplateUnits();
+            var list = grafTpl.Element("Blocks")?.Elements("Block").ToList();
+            if (list == null || list.Count == 0) return res;
+            var objRecs = root.Element("ISAOBJSINFO")?.Elements("rec") ?? Enumerable.Empty<XElement>();
+            var masterSet = new HashSet<XElement>(FindMasterElements(list, objRecs));
+
+            var t11 = new int[list.Count];
+            var info = new string[list.Count];
+            var isMaster = new bool[list.Count];
+            var idxOfT11 = new Dictionary<int, int>();   // T11ID → первый индекс (связи — по T11)
+            for (int i = 0; i < list.Count; i++)
+            {
+                t11[i] = int.TryParse((string?)list[i].Attribute("T11ID"), out int t) ? t : 0;
+                info[i] = ((string?)list[i].Attribute("Info") ?? "").Trim();
+                isMaster[i] = masterSet.Contains(list[i]);
+                if (!idxOfT11.ContainsKey(t11[i])) idxOfT11[t11[i]] = i;
+            }
+            var parent = new int[list.Count];
+            for (int i = 0; i < parent.Length; i++) parent[i] = i;
+            int Find(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+            void Union(int a, int b)
+            {
+                a = Find(a); b = Find(b);
+                if (a != b) parent[a] = b;
+            }
+            foreach (var l in grafTpl.Element("Links")?.Elements("Link") ?? Enumerable.Empty<XElement>())
+            {
+                var fp = ((string?)l.Element("FirstPoint")?.Attribute("FP") ?? "").Split('|');
+                var lp = ((string?)l.Element("LastPoint")?.Attribute("LP") ?? "").Split('|');
+                if (fp.Length == 0 || lp.Length == 0) continue;
+                if (!int.TryParse(fp[0], out int f) || !int.TryParse(lp[0], out int to)) continue;
+                if (idxOfT11.TryGetValue(f, out int ia) && idxOfT11.TryGetValue(to, out int ib)) Union(ia, ib);
+            }
+            // корни в порядке появления блоков в документе — порядок юнитов = порядок мастеров
+            var roots = new List<int>();
+            for (int i = 0; i < list.Count; i++)
+            {
+                int r = Find(i);
+                if (!roots.Contains(r)) roots.Add(r);
+            }
+            foreach (int r in roots)
+            {
+                var members = new List<int>();
+                for (int i = 0; i < list.Count; i++) if (Find(i) == r) members.Add(i);
+                res.Components.Add(members.Select(i => t11[i]).ToList());
+                var mi = members.Where(i => isMaster[i]).ToList();
+                if (mi.Count == 0) continue;                        // общая логика шаблона
+                if (mi.Count > 2)                                   // неоднозначная компонента
+                {
+                    res.AmbiguousGroups.Add(mi.Select(i => info[i]).ToList());
+                    continue;
+                }
+                var u = new TemplateUnit();
+                foreach (int i in mi) { u.MasterT11.Add(t11[i]); u.MasterInfo.Add(info[i]); }
+                foreach (int i in members) u.BlockT11.Add(t11[i]);
+                res.Units.Add(u);
+            }
+            return res;
         }
 
         /// <summary>true — имя объекта/блока мастера: MB_TCP_MASTER / MB_RTU_MASTER
@@ -679,9 +809,24 @@ namespace IO_PJT.Services
             public int ToT11;
         }
 
+        /// <summary>F132: юнит мастера в модели Write — мастер(ы) пакета и блоки компоненты.
+        /// Reserve != null — юнит main+RESERVE одного пакета Modbus (неделим).</summary>
+        private sealed class UnitRef
+        {
+            public TBlock Master = null!;
+
+            /// <summary>F132: второй мастер юнита (RESERVE) — null у обычного юнита.</summary>
+            public TBlock? Reserve;
+
+            /// <summary>Блоки компоненты связности юнита (мастер(ы) + обвязка).</summary>
+            public List<TBlock> Unit = new();
+        }
+
         /// <summary>F13: собрать BufScadaPOUS (пакеты) и BufScada (привязки DataOut) из плана
-        /// пакетов по шаблону. Юнит = компонента связности ровно с одним мастером; блоки
-        /// связных с несколькими мастерами (или без мастера) — общие, пишутся один раз.
+        /// пакетов по шаблону. F132: юнит = компонента связности с 1 мастером, либо с двумя —
+        /// main + RESERVE одного пакета Modbus (резервированное соединение к тем же данным):
+        /// такой юнит неделим и клонируется целиком в каждый main-пакет. Компоненты с 3+
+        /// мастерами не размножаются (предупреждение); блоки без мастеров — общие, один раз.
         /// F38: dataVars/dataVarsTemplateKey — таблица объектов data-шаблонов (маппинг
         /// «колонка/шаблон/литерал») для подстановки ТЕКСТОВ примитивов [TEXT]: всё значение
         /// [TEXT] клона примитива заменяется резолвом строки текстового объекта
@@ -748,35 +893,40 @@ namespace IO_PJT.Services
                 });
             }
 
-            // —— компоненты связности (union-find); юнит — компонента ровно с одним мастером ——
-            var parent = new Dictionary<int, int>();
-            int Find(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
-            void Union(int a, int b) { parent[Find(a)] = Find(b); }
-            foreach (var b in blocks) parent[b.T11] = b.T11;
-            foreach (var l in links)
-                if (parent.ContainsKey(l.FromT11) && parent.ContainsKey(l.ToT11)) Union(l.FromT11, l.ToT11);
-            var compMasters = new Dictionary<int, List<TBlock>>();
-            foreach (var b in blocks.Where(x => x.IsMaster))
+            // —— F132: юниты мастера (компоненты связности блоков) ——
+            // Юнит = «логика мастер-блока пакета»: компонента с одним мастером, либо компонента
+            // с двумя мастерами — main + RESERVE одного пакета Modbus (резервированное
+            // соединение к тем же данным): клонируется как ОДИН юнит, входы RESERVE берутся
+            // из резервного подключения станции (twin F68).
+            var analysis = AnalyzeUnits(grafTpl, root);
+            var blockByT11 = new Dictionary<int, TBlock>();
+            foreach (var b in blocks) if (!blockByT11.ContainsKey(b.T11)) blockByT11[b.T11] = b;
+            TBlock? BlockOf(int t11) => blockByT11.TryGetValue(t11, out var bb) ? bb : null;
+            var units = new List<UnitRef>();
+            foreach (var au in analysis.Units)
             {
-                int r = Find(b.T11);
-                if (!compMasters.TryGetValue(r, out var lst)) compMasters[r] = lst = new List<TBlock>();
-                lst.Add(b);
+                var m0 = BlockOf(au.MasterT11[0]);
+                if (m0 == null) continue;
+                var uBlocks = au.BlockT11.Select(BlockOf).Where(x => x != null).Select(x => x!).ToList();
+                units.Add(new UnitRef
+                {
+                    Master = m0,
+                    Reserve = au.IsPair ? BlockOf(au.MasterT11[1]) : null,
+                    Unit = uBlocks
+                });
             }
-
-            // юниты: (мастер, блоки юнита) в порядке следования мастеров в документе
-            var singleComps = new HashSet<int>(compMasters.Where(kv => kv.Value.Count == 1).Select(kv => kv.Key));
-            var units = new List<(TBlock Master, List<TBlock> Unit)>();
-            var unitT11Set = new HashSet<int>();
-            foreach (var b in blocks.Where(x => x.IsMaster && singleComps.Contains(Find(x.T11))))
-            {
-                int r = Find(b.T11);
-                var unit = blocks.Where(x => Find(x.T11) == r).ToList();
-                units.Add((b, unit));
-                foreach (var ub in unit) unitT11Set.Add(ub.T11);
-            }
+            var unitT11Set = new HashSet<int>(units.SelectMany(x => x.Unit).Select(x => x.T11));
             if (units.Count == 0)
                 throw new InvalidOperationException(
-                    "в шаблоне нет блока мастера, обвязанного только своими объектами (все мастеры связаны между собой)");
+                    "в шаблоне нет юнита мастера: все мастеры связаны общей логикой" +
+                    (analysis.AmbiguousGroups.Count > 0
+                        ? $" ({string.Join("; ", analysis.AmbiguousGroups.Select(gx => string.Join(" + ", gx)))})"
+                        : "") +
+                    " — размножать нечего (разделите мастеров в SCADA или выберите другой мастер-шаблон)");
+            // F132: резервный мастер юнита (main+RESERVE одной компонентой) и резервный юнит
+            // (F73: отдельная компонента) — одна и та же роль «резервная сторона пакета»
+            var reserveMasterT11 = units[0].Reserve?.T11 ??
+                                   (units.Count > 1 ? units[1].Master.T11 : 0);
 
             // F19: активен только основной юнит — «мастер, указанный в XML-шаблоне»
             // (units[0]: порядок документа совпадает с MasterNameBase из Parse). Лишние
@@ -784,15 +934,24 @@ namespace IO_PJT.Services
             // давало дубли (ModbusTCP_2 ×2) и лишние блоки (ModbusTCP_3). Блоки/связи
             // исключённых юнитов в результат не попадают; предупреждение — в журнал/статус.
             var warnings = new List<string>();
+            // F132: неоднозначные компоненты (3+ мастера) не размножаются
+            foreach (var gx in analysis.AmbiguousGroups)
+                warnings.Add($"F132: в шаблоне {gx.Count} мастера связаны общей логикой " +
+                    $"[{string.Join(", ", gx)}] — такой юнит не размножается " +
+                    "(разделите мастеров в SCADA)");
             // F73: units[1] (резервный мастер) клонируется в main-пакеты с twin;
             // units[2+] не клонируются (в превью один блок на пакет)
             if (units.Count > 2)
             {
                 var extra = string.Join(", ", units.Skip(2).Select(u => u.Master.Info));
-                warnings.Add($"F73: в шаблоне {units.Count} блока мастера — юниты мастера " +
+                warnings.Add($"F73: в шаблоне {units.Count} юнита мастера — юниты мастера " +
                     $"[{extra}] не клонируются");
             }
-            if (units.Count > 1 && packets.Any(pp => !pp.IsReserve && pp.ReserveTwin == null))
+            // F132: резервная сторона есть либо в юните (main+RESERVE одной компонентой),
+            // либо отдельным юнитом (F73)
+            bool hasReserveSide = units[0].Reserve != null || units.Count > 1;
+            if (units.Count > 1 && units[0].Reserve == null &&
+                packets.Any(pp => !pp.IsReserve && pp.ReserveTwin == null))
                 warnings.Add("F73: шаблон содержит резервный мастер, но у пакета нет " +
                     "резервного подключения (M_SlaveIdBackup) — резервная сторона " +
                     "шаблона в этом пакете не клонирована");
@@ -805,12 +964,12 @@ namespace IO_PJT.Services
             var droppedT11 = new HashSet<int>(unitT11Set.Where(t =>
                 !activeT11.Contains(t) && !unit1T11.Contains(t)));
 
-            // F70: reserve-токен — настройка BlockTokenReserve, иначе имя второго мастера
-            // шаблона (NAME_PACK_TCP_RESERVE): подмена резервной стороны работает без
-            // ручной настройки. Один и тот же токен — во всех подменах Write
+            // F70/F132: reserve-токен — настройка BlockTokenReserve, иначе имя второго мастера
+            // шаблона (NAME_PACK_TCP_RESERVE): из юнита main+RESERVE либо отдельного юнита.
+            // Один и тот же токен — во всех подменах Write
             string reserveTok = !string.IsNullOrWhiteSpace(s.BlockTokenReserve)
                 ? s.BlockTokenReserve.Trim()
-                : (units.Count > 1 ? units[1].Master.Info : "");
+                : units[0].Reserve?.Info ?? (units.Count > 1 ? units[1].Master.Info : "");
             bool HasTok(TBlock x) =>
                 ContainsMasterToken(x.Info, info.MasterNameBase, reserveTok);
 
@@ -820,8 +979,12 @@ namespace IO_PJT.Services
             // в каждый main-пакет с подменой токенов (main → имя пакета, reserve → имя
             // twin); в twin-пакеты НЕ клонируется (иначе конфликт имён в одном клоне).
             // Компоненты совсем без токенов — по-прежнему «общие», пишутся один раз.
+            var compOfT11 = new Dictionary<int, int>();   // F132: T11 → номер компоненты
+            for (int ci = 0; ci < analysis.Components.Count; ci++)
+                foreach (var t in analysis.Components[ci])
+                    if (!compOfT11.ContainsKey(t)) compOfT11[t] = ci;
             var orphanTokenT11 = new HashSet<int>();
-            foreach (var g in blocks.GroupBy(x => Find(x.T11)))
+            foreach (var g in blocks.GroupBy(x => compOfT11.TryGetValue(x.T11, out int ci) ? ci : -1))
             {
                 var list = g.ToList();
                 if (list.Any(x => unitT11Set.Contains(x.T11))) continue; // F73: юниты — в unitBlocks
@@ -952,6 +1115,18 @@ namespace IO_PJT.Services
             var mainMapWarned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // F73: счётчик кластеров — twin при наличии reserve-мастера не кластеруется
             int clusterNo = 0;
+            // F132: имена мастеров плана (main + reserve-twin) — для уникальности имён
+            // резервных мастеров юнита, клонируемых без резервного twin-пакета
+            var planMasterNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var ppn in packets)
+                if (!string.IsNullOrWhiteSpace(ppn.MasterName)) planMasterNames.Add(ppn.MasterName.Trim());
+            // F132: резервная сторона пакета: у юнита main+RESERVE она клонируется ВСЕГДА
+            // (структура неделима), у отдельного reserve-юнита (F73) — только при twin;
+            // предупреждение «без резервного подключения» — один раз на станцию
+            bool IsReserveCloned(MbPacketPlan pp) =>
+                !pp.IsReserve && hasReserveSide &&
+                (units[0].Reserve != null || pp.ReserveTwin != null);
+            var resNoTwinWarned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             for (int idx = 0; idx < packets.Count; idx++)
             {
@@ -960,7 +1135,7 @@ namespace IO_PJT.Services
                 // F50: координаты кластера — от локального порядкового номера пакета в файле
                 // (posBase + idx), а не от глобального p.No: новый файл/POU начинается
                 // с верхней части листа, без «дыр» и пропусков при раздельном экспорте (F37)
-                if (p.IsReserve && units.Count > 1) continue; // F73: резерв уже в main-клоне
+                if (p.IsReserve && hasReserveSide) continue; // F73/F132: резерв уже в main-клоне
                 int pos = posBase + clusterNo;
                 clusterNo++;
                 int dx = (pos % cols) * Math.Max(1, s.ColumnStep);
@@ -999,7 +1174,8 @@ namespace IO_PJT.Services
                 // F73: размножается СЬ шаблон per-packet: юнит main + юнит reserve
                 // (units[1] при наличии twin) + сироты + общая логика
                 {
-                    var (master, unit) = units[0];
+                    var master = units[0].Master;
+                    var unit = units[0].Unit;
                     var t11Map = new Dictionary<int, int>();
                     var cloneByT11 = new Dictionary<int, XElement>();
                     // F70: набор блоков пакета: main = юнит мастера + сиротская логика с
@@ -1007,8 +1183,10 @@ namespace IO_PJT.Services
                     // юнит (иначе оба токена в twin-клоне дали бы одно имя — конфликт)
                     // F73: блоки пакета: юнит main + юнит reserve (units[1] при наличии
                     // twin) + сироты + общая логика — всё per-packet
+                    // F132: юнит main+RESERVE неделим — оба мастера и обвязка уже в unit
                     var unitBlocks = new List<TBlock>(unit);
-                    if (units.Count > 1 && p.ReserveTwin != null && !p.IsReserve)
+                    if (units[0].Reserve == null && units.Count > 1 &&
+                        p.ReserveTwin != null && !p.IsReserve)
                         unitBlocks.AddRange(units[1].Unit);
                     unitBlocks.AddRange(orphanBlocks);
                     unitBlocks.AddRange(commonBlocks);
@@ -1016,13 +1194,21 @@ namespace IO_PJT.Services
                     // F69: reserve-имя пары: у main-пакета — имя twin, у twin-пакета —
                     // собственное имя (клон сам является reserve-блоком); reserve-блоков
                     // нет вовсе — null (резервный токен не заменяется + предупреждение)
-                    string? reserveName69 = p.IsReserve ? p.MasterName : p.ReserveTwin?.MasterName;
+                    // F132: у юнита main+RESERVE без резервного подключения — историческое
+                    // «{имя main}_reserve» (уникальное в пределах экспорта)
+                    string? reserveName69;
+                    if (p.IsReserve) reserveName69 = p.MasterName;
+                    else if (p.ReserveTwin != null) reserveName69 = p.ReserveTwin.MasterName;
+                    else if (units[0].Reserve != null)
+                        reserveName69 = ModbusBlockPlannerService.MakeUniqueName(
+                            masterName + "_reserve", planMasterNames);
+                    else reserveName69 = null;
                     // F70: уникальность Info в клонах — имя мастера резервируется заранее
                     // (подмена токенов у объекта может дать его же имя)
                     var usedInfo = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     usedInfo.Add(masterName);
-                    if (units.Count > 1 && p.ReserveTwin != null && !p.IsReserve)
-                        usedInfo.Add(p.ReserveTwin.MasterName); // F73: имя резервного мастера
+                    if (IsReserveCloned(p) && !string.IsNullOrEmpty(reserveName69))
+                        usedInfo.Add(reserveName69!); // F73/F132: имя резервного мастера
 
                     foreach (var b in unitBlocks)
                     {
@@ -1035,15 +1221,17 @@ namespace IO_PJT.Services
                         bool isMasterClone = b.T11 == master.T11;
                         // F76: резервный мастер пакета — имя тоже фиксировано планом
                         // (заранее в usedInfo — без проверки уникальности на своё же имя)
-                        bool isReserveMasterClone = !isMasterClone && units.Count > 1 &&
-                            b.T11 == units[1].Master.T11 && p.ReserveTwin != null && !p.IsReserve;
+                        // F132: резервный мастер юнита main+RESERVE либо отдельного
+                        // reserve-юнита (F73) — одна и та же роль
+                        bool isReserveMasterClone = !isMasterClone && reserveMasterT11 != 0 &&
+                            b.T11 == reserveMasterT11 && IsReserveCloned(p);
                         string name;
                         if (isMasterClone)
                         {
                             name = masterName;
                         }
                         else if (isReserveMasterClone)
-                            name = p.ReserveTwin!.MasterName; // F73: резервный мастер — имя плана
+                            name = reserveName69!; // F73/F132: резервный мастер — имя пары
                         else if (IsSimpleBlock(b))
                             name = b.Info; // F76: простой блок — имя 1:1 из шаблона
                         else if (ContainsMasterToken(b.Info, info.MasterNameBase, reserveTok))
@@ -1159,14 +1347,24 @@ namespace IO_PJT.Services
 
                     // подстановки значений входов мастера по связям шаблона (константе —
                     // Info/T11Text, тегу — IV); F35: остальные входы пишутся в <IV> мастера
-                    foreach (var l in links.Where(l => l.ToT11 == master.T11 ||
-                        (units.Count > 1 && p.ReserveTwin != null && !p.IsReserve &&
-                         l.ToT11 == units[1].Master.T11)))
+                    // F132: входы РЕЗЕРВНОГО мастера юнита main+RESERVE — значения
+                    // резервного подключения пакета (twin F68), без twin — параметры main
+                    foreach (var l in links)
                     {
+                        bool isMainIn = l.ToT11 == master.T11;
+                        bool isResIn = !isMainIn && reserveMasterT11 != 0 &&
+                                       l.ToT11 == reserveMasterT11 && IsReserveCloned(p);
+                        bool isExtraResIn = !isMainIn && !isResIn && units[0].Reserve == null &&
+                                            units.Count > 1 && p.ReserveTwin != null &&
+                                            !p.IsReserve && l.ToT11 == units[1].Master.T11;
+                        if (!isMainIn && !isResIn && !isExtraResIn) continue;
                         string port = PortOf(l.El.Element("LastPoint")?.Attribute("LP")?.Value);
-                        // F73: входы резервного мастера — значения его плана
-                        MbPacketPlan side = l.ToT11 == master.T11 ? p : p.ReserveTwin!;
-                        string? val = port.Length > 0 ? MasterInputValue(side, port, s) : null;
+                        if (port.Length == 0) continue;
+                        // F73/F132: входы резервного мастера — значения его плана
+                        MbPacketPlan side = isMainIn
+                            ? p
+                            : (IsReserveCloned(p) ? p.ReserveTwin ?? p : p.ReserveTwin!);
+                        string? val = MasterInputValue(side, port, s);
                         if (val != null && t11Map.TryGetValue(l.FromT11, out int srcNew))
                             ApplyInputValue(cloneByT11[srcNew], val);
                     }
@@ -1212,15 +1410,16 @@ namespace IO_PJT.Services
                     int masterCard = mp != null && int.TryParse((string?)mp.Attribute("cardId"), out int mc)
                         ? mc : 0;
                     masterMeta[masterName] = (masterCard, newIv);
-                    // F73: резервный мастер (units[1]) клонируется в main-пакете с именем
-                    // twin — его IV/cardId тоже в метаданные (файл привязок)
-                    if (units.Count > 1 && p.ReserveTwin != null && !p.IsReserve &&
-                        t11Map.TryGetValue(units[1].Master.T11, out int t11Res))
+                    // F73/F132: резервный мастер (units[1] либо второй мастер юнита
+                    // main+RESERVE) клонируется в main-пакете с именем пары — его IV/cardId
+                    // тоже в метаданные (файл привязок и data-цепочки F71)
+                    if (IsReserveCloned(p) && reserveMasterT11 != 0 &&
+                        t11Map.TryGetValue(reserveMasterT11, out int t11Res))
                     {
                         var rc = cloneByT11[t11Res];
                         var rp = rc.Element("Params");
                         string srcIvR = rp?.Element("IV")?.Value ?? "";
-                        string newIvR = BuildMasterIv(srcIvR, p.ReserveTwin, s, masterRtu);
+                        string newIvR = BuildMasterIv(srcIvR, p.ReserveTwin ?? p, s, masterRtu);
                         if (rp != null)
                         {
                             var ivR = rp.Element("IV");
@@ -1228,7 +1427,15 @@ namespace IO_PJT.Services
                             ivR.Value = newIvR;
                         }
                         int cardR = rp != null && int.TryParse((string?)rp.Attribute("cardId"), out int mr) ? mr : 0;
-                        masterMeta[p.ReserveTwin.MasterName] = (cardR, newIvR);
+                        if (!string.IsNullOrEmpty(reserveName69))
+                            masterMeta[reserveName69!] = (cardR, newIvR);
+                        // F132: резервного подключения нет — мастер RESERVE получает
+                        // параметры main (иначе блок «висел» бы с шаблонными входами)
+                        if (p.ReserveTwin == null &&
+                            resNoTwinWarned.Add((p.Controller ?? "") + "|" + (p.Station ?? "")))
+                            warnings.Add($"F132: {p.Station}: у пакета «{masterName}» нет резервного " +
+                                "подключения (M_SlaveIdBackup/IpReserve) — мастер RESERVE " +
+                                "клонирован с параметрами main");
                     }
 
                     // связи пакета: PL сдвигается на (dx,dy), T11ID перенумеровываются
@@ -1237,7 +1444,8 @@ namespace IO_PJT.Services
                     // F70: main — юнит + сиротская логика с токенами; twin — только юнит
                     // F73: набор связей пакета — все блоки его клона (юниты+сироты+общие)
                     var cloneSet = new HashSet<int>(cloneT11Main);
-                    if (units.Count > 1 && p.ReserveTwin != null && !p.IsReserve)
+                    if (units[0].Reserve == null && units.Count > 1 &&
+                        p.ReserveTwin != null && !p.IsReserve)
                         foreach (var t11r in unit1T11) cloneSet.Add(t11r);
                     foreach (var t11c in commonT11) cloneSet.Add(t11c);
                     foreach (var l in links.Where(l =>
@@ -1531,14 +1739,30 @@ namespace IO_PJT.Services
             var placedRects = new List<(int X0, int Y0, int X1, int Y1)>();
             foreach (var g in groups)
             {
-                var gen = Write(g.Value, g.Key, settings, dataVars, dataVarsTemplateKey, posBaseGroups,
-                    placedRects, masterObjVars);
+                GeneratedXml gen;
+                try
+                {
+                    gen = Write(g.Value, g.Key, settings, dataVars, dataVarsTemplateKey, posBaseGroups,
+                        placedRects, masterObjVars);
+                }
+                catch (Exception ex)
+                {
+                    // F132: непригодный шаблон одной группы не обрушивает весь экспорт —
+                    // группа пропускается (причина в warnings), остальные файлы формируются
+                    var sts = string.Join(", ", g.Value.Select(x => (x.Station ?? "").Trim())
+                        .Where(x => x.Length > 0).Distinct());
+                    fallbackWarnings.Add($"F132: пакеты ({(sts.Length > 0 ? sts : "без станции")}) " +
+                        $"не сгенерированы мастер-шаблоном: {ex.Message}");
+                    continue;
+                }
                 posBaseGroups += gen.ClusterCount; // F73: без дыр от пропущенных twin
                 acc = acc == null ? gen : MergeSplitResults(acc, gen);
                 settings = ShiftSettingsForSecondPass(s, acc);
             }
-            foreach (var w in fallbackWarnings) acc!.Warnings.Add(w);
-            return acc!;
+            if (acc == null)
+                throw new InvalidOperationException(string.Join("; ", fallbackWarnings));
+            foreach (var w in fallbackWarnings) acc.Warnings.Add(w);
+            return acc;
         }
 
         /// <summary>F22: настройки второго прохода — BaseT11Id/BaseCardId выше максимумов
@@ -2054,7 +2278,12 @@ namespace IO_PJT.Services
 
             MergeSplitTail(root1, root2, g1, g2, out string pousXml, out string bindingsXml);
 
-            var merged = new GeneratedXml { PousXml = pousXml, BindingsXml = bindingsXml };
+            var merged = new GeneratedXml
+            {
+                PousXml = pousXml,
+                BindingsXml = bindingsXml,
+                ClusterCount = g1.ClusterCount // F132: число кластеров не теряется при склейке групп
+            };
             foreach (var kv in g1.MasterMeta) merged.MasterMeta[kv.Key] = kv.Value;
             foreach (var kv in g2.MasterMeta) merged.MasterMeta[kv.Key] = kv.Value;
             foreach (var w in g1.Warnings) merged.Warnings.Add(w);

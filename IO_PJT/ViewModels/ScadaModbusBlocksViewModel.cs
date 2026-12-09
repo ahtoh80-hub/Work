@@ -6,6 +6,7 @@ using System.Linq;
 using System.Windows.Data;
 using IO_PJT.Models;
 using IO_PJT.Services;
+using IO_PJT.Views;
 
 namespace IO_PJT.ViewModels
 {
@@ -137,7 +138,7 @@ namespace IO_PJT.ViewModels
         public RangeObservableCollection<MbPacketPlan> PreviewPackets { get; } = new();
 
         private MbPacketPlan? _selectedPreviewPacket;
-        /// <summary>F61: выбранный пакет превью (мастер-detail): таблица «Привязки DataOut»
+        /// <summary>F61: выбранный пакет превью (мастер-detail): «Таблица data привязок из IO List»
         /// внизу показывает привязки этого пакета; снятие выбора (повторный клик по строке —
         /// PreviewGrid_PreviewMouseLeftButtonDown) — все привязки пакетов превью.</summary>
         public MbPacketPlan? SelectedPreviewPacket
@@ -182,7 +183,7 @@ namespace IO_PJT.ViewModels
         public string FieldsHint =>
             "Источник — точки текущей таблицы с адресацией Modbus (M_PlcTag). Шаблон задаёт структуру одного запроса " +
             "(мастер MB_TCP_MASTER + обвязка); генератор размножает его по пакетам, заменяя SlaveId/Mode/Address/Count/таймаут/IP. " +
-            "Привязки (M_BusBlock/M_BusDataOut, M_BusBlockRes/M_BusDataOutRes) пишутся кнопкой «ЗЗЗаписать привязки в IO_LIST».";
+            "Привязки (M_BusBlock/M_BusDataOut, M_BusBlockRes/M_BusDataOutRes) пишутся кнопкой «Записать привязки в IO_LIST».";
 
         private string _statusText = "Загрузите шаблон, настройте пакетирование и нажмите «Построить превью»";
         public string StatusText { get => _statusText; set => Set(ref _statusText, value, nameof(StatusText)); }
@@ -576,9 +577,16 @@ namespace IO_PJT.ViewModels
                     return;
                 }
                 _dataOutTemplate = _dataOut.Parse(text);
+                // F129: предупреждения разбора (недопустимые символы заменены, кодировка) — в статус
+                string warn = _dataOutTemplate.Warnings.Count > 0
+                    ? " | F129: " + string.Join("; ", _dataOutTemplate.Warnings)
+                    : "";
+                if (warn.Length > 0)
+                    _s.Log.Warn($"F129: шаблон привязок ({source}): " +
+                                string.Join("; ", _dataOutTemplate.Warnings));
                 DataOutTemplateStatus = _dataOutTemplate.Valid
-                    ? $"Шаблон привязок ({source}): {_dataOutTemplate.Summary}"
-                    : $"Шаблон привязок ({source}): ОШИБКА — {_dataOutTemplate.Error}";
+                    ? $"Шаблон привязок ({source}): {_dataOutTemplate.Summary}{warn}"
+                    : $"Шаблон привязок ({source}): ОШИБКА — {_dataOutTemplate.Error}{warn}";
             }
             catch (Exception ex)
             {
@@ -734,9 +742,21 @@ namespace IO_PJT.ViewModels
                 }
                 name = name.Trim();
                 Settings.DataOutTemplateName = name;
+                // F129: тело с недопустимыми символами XML в БД не пишется — спрашиваем
+                // «Отменить сохранение» / «Заменить на \b и продолжить»
+                string bodyToSave = text;
+                if (!TemplateXmlUi.ConfirmOrFix(name, ref bodyToSave, out string fixNote))
+                {
+                    var rep = XmlTextGuard.Validate(text);
+                    string why = rep.HasIssues ? rep.Message : "XML не разбирается";
+                    _s.Log.Error($"F129: сохранение шаблона «{name}» отменено — {why}");
+                    StatusText = $"Шаблон «{name}» НЕ сохранён: {why}.";
+                    return;
+                }
+                if (fixNote.Length > 0) _s.Log.Warn($"F129: шаблон «{name}»: {fixNote}");
                 // F108: внешних путей нет — пустой источник сохранения → F81 сохранит
                 // прежнее имя файла-источника шаблона. F119: логика уходит в SCADA_ALGO_TEMPLATES.
-                var savedKind = _s.ModbusBlocks.SaveDataOutTemplate(name, text, "");
+                var savedKind = _s.ModbusBlocks.SaveDataOutTemplate(name, bodyToSave, "");
                 LoadAlgoTemplateList();
                 LoadDataOutTemplateList();
                 bool isLogic = savedKind == ScadaDataOutXmlService.TemplateKind.Logic;
@@ -801,6 +821,16 @@ namespace IO_PJT.ViewModels
             try
             {
                 string name = string.IsNullOrWhiteSpace(newName) ? r.Name : newName.Trim();
+                // F129: при недопустимых символах XML — «Отменить сохранение» / «Заменить на \b»
+                if (!TemplateXmlUi.ConfirmOrFix(name, ref text, out string fixNote))
+                {
+                    var rep = XmlTextGuard.Validate(text);
+                    string why = rep.HasIssues ? rep.Message : "XML не разбирается";
+                    _s.Log.Error($"F129: код шаблона «{name}» не сохранён — {why}");
+                    StatusText = $"Шаблон «{name}» НЕ сохранён: {why}.";
+                    return;
+                }
+                if (fixNote.Length > 0) _s.Log.Warn($"F129: шаблон «{name}»: {fixNote}");
                 // F119: хранилище выбирается по ТЕЛУ (логика → SCADA_ALGO_TEMPLATES,
                 // «.DataIn[» → DATAIN, «.DataOut[» → DATAOUT) — прежняя эвристика по виду
                 // строки перечня убрана, логика в data-таблицы больше не попадает
@@ -826,9 +856,17 @@ namespace IO_PJT.ViewModels
                     _ => "SCADA_DATAOUT_TEMPLATES"
                 };
                 _s.Log.Info($"F81/F119: код шаблона «{r.Name}» сохранён в БД ({where})");
-                StatusText = kind == ScadaDataOutXmlService.TemplateKind.Logic
+                StatusText = (kind == ScadaDataOutXmlService.TemplateKind.Logic
                     ? $"Логический шаблон «{r.Name}» сохранён в SCADA_ALGO_TEMPLATES (в data-шаблоны не пишется)."
-                    : $"Шаблон «{r.Name}» сохранён в {where} (версия обновлена).";
+                    : $"Шаблон «{r.Name}» сохранён в {where} (версия обновлена).")
+                    + (fixNote.Length > 0 ? $" {fixNote}." : "");
+            }
+            catch (TemplateXmlException txe)
+            {
+                // F129: шлюз записи отклонил тело — показываем отчёт с примером
+                TemplateXmlUi.ShowError(r.Name, txe);
+                _s.Log.Error($"F129: шаблон «{r.Name}» не записан в БД: {txe.Report.Message}");
+                StatusText = $"Шаблон «{r.Name}» НЕ сохранён: {txe.Report.Message}";
             }
             catch (Exception ex)
             {
@@ -859,12 +897,29 @@ namespace IO_PJT.ViewModels
             try
             {
                 string name = string.IsNullOrWhiteSpace(newName) ? t.Name : newName.Trim();
-            _s.ModbusBlocks.SaveMasterTemplate(name, text, t.Protocol, null, version);
+                // F129: недопустимые символы XML — «Отменить сохранение» / «Заменить на \b»
+                if (!TemplateXmlUi.ConfirmOrFix(name, ref text, out string fixNote))
+                {
+                    var rep = XmlTextGuard.Validate(text);
+                    string why = rep.HasIssues ? rep.Message : "XML не разбирается";
+                    _s.Log.Error($"F129: код мастер-шаблона «{name}» не сохранён — {why}");
+                    StatusText = $"Мастер-шаблон «{name}» НЕ сохранён: {why}.";
+                    return;
+                }
+                if (fixNote.Length > 0) _s.Log.Warn($"F129: мастер-шаблон «{name}»: {fixNote}");
+                _s.ModbusBlocks.SaveMasterTemplate(name, text, t.Protocol, null, version);
                 LoadMasterTemplateList();
                 SelectedMasterTemplate = MasterTemplates.FirstOrDefault(x =>
                     string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
                 _s.Log.Info($"F81: код мастер-шаблона «{t.Name}» сохранён в БД");
-                StatusText = $"Мастер-шаблон «{t.Name}» сохранён в БД (версия обновлена).";
+                StatusText = $"Мастер-шаблон «{t.Name}» сохранён в БД (версия обновлена)."
+                             + (fixNote.Length > 0 ? $" {fixNote}." : "");
+            }
+            catch (TemplateXmlException txe)
+            {
+                TemplateXmlUi.ShowError(t.Name, txe);
+                _s.Log.Error($"F129: мастер-шаблон «{t.Name}» не записан в БД: {txe.Report.Message}");
+                StatusText = $"Мастер-шаблон «{t.Name}» НЕ сохранён: {txe.Report.Message}";
             }
             catch (Exception ex)
             {
@@ -1125,7 +1180,7 @@ namespace IO_PJT.ViewModels
                         $"привязок {BindingsPreview.Count}");
         }
 
-        /// <summary>F61: таблица «Привязки DataOut» (мастер-detail) — привязки выбранного
+        /// <summary>F61: «Таблица data привязок из IO List» (мастер-detail) — привязки выбранного
         /// пакета превью; выбора нет — все привязки пакетов, отображённых в превью.</summary>
         private void RefreshBindingsView()
         {
@@ -1171,7 +1226,7 @@ namespace IO_PJT.ViewModels
             return plan;
         }
 
-        /// <summary>F13/F71: «ЗЗаписать привязки в IO_LIST» — M_BusBlock/M_BusDataOut и
+        /// <summary>F13/F71: «Записать привязки в IO_LIST» — M_BusBlock/M_BusDataOut и
         /// M_BusBlockRes/M_BusDataOutRes (резервная пара, F68) по плану
         /// (MessageBox со счётчиками, аудит Update).</summary>
         private void WriteBindingsToDb()
@@ -1437,9 +1492,23 @@ namespace IO_PJT.ViewModels
 
                 // —— файл блоков Modbus пары (Controller, Station) ——
                 seq++;
-                var gen = _s.ModbusBlocksXml.WriteProtocolSplit(
-                    groupPackets, templateByStation, _templateText!, rtuText, settings,
-                    dataVars, dKey, masterObjMap, templateByPacket); // F38/F123
+                ScadaTemplateXmlService.GeneratedXml gen;
+                try
+                {
+                    gen = _s.ModbusBlocksXml.WriteProtocolSplit(
+                        groupPackets, templateByStation, _templateText!, rtuText, settings,
+                        dataVars, dKey, masterObjMap, templateByPacket); // F38/F123
+                }
+                catch (Exception ex)
+                {
+                    // F132: непригодный мастер-шаблон одной пары не обрушивает split-экспорт:
+                    // файл пары пропускается (причина — в журнал/статус), остальные пишутся
+                    string msg132 = $"F132: {grp.Key.Ctrl}/{grp.Key.St}: файл блоков Modbus " +
+                                    $"не сформирован — {ex.Message}";
+                    _s.Log.Warn(msg132);
+                    nameWarns69.Add(msg132);
+                    continue;
+                }
                 foreach (var w in gen.Warnings) _s.Log.Warn(w);
                 nameWarns69.AddRange(gen.Warnings); // F69
                 string blockPath = Path.Combine(dir, $"{ctrlPart}_{stPart}_{seq}.xml");
@@ -1482,11 +1551,22 @@ namespace IO_PJT.ViewModels
                             var mapF51 = new Dictionary<string,
                                 List<(string Template, string Exemplar, string Size)>>(
                                 StringComparer.OrdinalIgnoreCase) { [tg.Key] = ftg.Value };
-                            string dataXml = _dataOut.WriteMulti(tg.ToList(), dText,
-                                gen.MasterMeta, settings, warnings, mapF51, namedTemplates,
-                                dataInTemplates, dataVars, dKey,
-                                _template?.MasterNameBase,      // F69: main-токен подмены имён
-                                _template?.ReserveTokenBase);   // F70: резервный токен
+                            string dataXml;
+                            try
+                            {
+                                dataXml = _dataOut.WriteMulti(tg.ToList(), dText,
+                                    gen.MasterMeta, settings, warnings, mapF51, namedTemplates,
+                                    dataInTemplates, dataVars, dKey,
+                                    _template?.MasterNameBase,      // F69: main-токен подмены имён
+                                    _template?.ReserveTokenBase);   // F70: резервный токен
+                            }
+                            catch (Exception ex)
+                            {
+                                // F132: ошибка data-цепочки одного Typno не отменяет файл
+                                // блоков и остальные Typno — сообщение в журнал/статус
+                                warnings.Add($"F132: {tg.Key}/{ftg.Key}: data-файл не сформирован — {ex.Message}");
+                                continue;
+                            }
                             string dataPath = Path.Combine(dir,
                                 $"{ctrlPart}_{stPart}_{typnoPart}_{tplPart}_{seq}.xml");
                             File.WriteAllText(dataPath, dataXml, utf8);
@@ -1524,7 +1604,10 @@ namespace IO_PJT.ViewModels
                          (dataTplValid
                              ? $"блоки Modbus + data-объекты по Typno; data-шаблон: {dataCtx!.Value.Source}"
                              : "простые привязки") +
-                         (logicFiles > 0 ? $"; логика по записям IO_LIST: файлов {logicFiles}" : "") + ").";
+                         (logicFiles > 0 ? $"; логика по записям IO_LIST: файлов {logicFiles}" : "") + ")." +
+                         (nameWarns69.Count > 0
+                             ? $" Предупреждений: {nameWarns69.Count} — подробности в журнале."
+                             : "");
             SetNameWarnings(nameWarns69); // F69: красный блок «ИМЯ:»
         }
 
@@ -1749,6 +1832,16 @@ namespace IO_PJT.ViewModels
                         "SCADA_MASTER_TEMPLATES — взят шаблон станции/протокола");
                     continue;
                 }
+                // F132: шаблон должен содержать юнит мастера (компонента с 1–2 мастерами:
+                // main+RESERVE одной компонентой — допустимый один юнит пакета); шаблон,
+                // где все мастера связаны в 3+ компоненту, непригоден — fallback ниже
+                var tplInfo132 = new ScadaTemplateXmlService().Parse(body);
+                if (!tplInfo132.Valid || !tplInfo132.Splittable)
+                {
+                    warnings?.Add($"F123: Typno «{tn}»: мастер-шаблон «{mt}» непригоден " +
+                        $"({tplInfo132.Error}) — взят шаблон станции/протокола");
+                    continue;
+                }
                 if (map.TryGetValue(tn, out var old) && !string.Equals(old, body, StringComparison.Ordinal))
                 {
                     warnings?.Add($"F123: Typno «{tn}»: несколько разных мастер-шаблонов — взят первый");
@@ -1935,6 +2028,21 @@ namespace IO_PJT.ViewModels
         {
             try
             {
+                // F129: тела шаблонов из редакторов не должны содержать недопустимых символов
+                // XML — спрашиваем «Отменить сохранение» / «Заменить на \b и продолжить»
+                string inlineTpl = InlineTemplateText ?? "";
+                string inlineDataOut = InlineDataOutText ?? "";
+                if (!TemplateXmlUi.ConfirmOrFix("мастер-шаблон (редактор кода)", ref inlineTpl, out string fixTpl) ||
+                    !TemplateXmlUi.ConfirmOrFix("data-шаблон (редактор кода)", ref inlineDataOut, out string fixDataOut))
+                {
+                    _s.Log.Error("F129: сохранение настроек отменено — в теле шаблона недопустимые символы XML");
+                    StatusText = "Настройки не сохранены: в коде шаблона есть недопустимые для XML символы.";
+                    return;
+                }
+                if (inlineTpl != (InlineTemplateText ?? "")) InlineTemplateText = inlineTpl;
+                if (inlineDataOut != (InlineDataOutText ?? "")) InlineDataOutText = inlineDataOut;
+                if (fixTpl.Length > 0) _s.Log.Warn("F129: мастер-шаблон (редактор): " + fixTpl);
+                if (fixDataOut.Length > 0) _s.Log.Warn("F129: data-шаблон (редактор): " + fixDataOut);
                 // F16/F18: тело шаблона привязок сохраняется под именем SCADA_DATAOUT_TEMPLATES
                 // (режим «Код»: имя спрашивается, если не задано — «спросить имя»; отмена
                 // имени — тело остаётся в SCADA_MB_TEMPLATE «dataout», о чём явно сообщаем)
@@ -2585,8 +2693,27 @@ namespace IO_PJT.ViewModels
             if (dlg.ShowDialog() != true) return;
             try
             {
-                string body = File.ReadAllText(dlg.FileName);
+                // F129: декодирование файла (UTF-8/смешанная cp1251) + проверка недопустимых
+                // для XML символов с окном-отчётом; импорт без решения пользователя не идёт
+                string body = XmlTextGuard.ReadTextFile(dlg.FileName, out var textReport);
                 string name = Path.GetFileNameWithoutExtension(dlg.FileName);
+                if (textReport.Notes.Count > 0)
+                    _s.Log.Info($"F129: «{name}»: {string.Join("; ", textReport.Notes)}");
+                if (!TemplateXmlUi.ConfirmOrFix(name, ref body, out string fixNote))
+                {
+                    var rep = XmlTextGuard.Validate(body);
+                    string why = rep.HasIssues ? rep.Message
+                        : (textReport.Error.Length > 0 ? textReport.Error : "XML не разбирается");
+                    _s.Log.Error($"F129: импорт data-шаблона «{name}» отменён — {why} ({dlg.FileName})");
+                    StatusText = $"Импорт шаблона «{name}» отменён: {why}. " +
+                                 "Шаблон в БД не записан (отчёт — в журнале).";
+                    return;
+                }
+                if (fixNote.Length > 0)
+                {
+                    _s.Log.Warn($"F129: «{name}»: {fixNote}");
+                    StatusText = $"Импорт «{name}»: {fixNote}.";
+                }
                 var kind = ScadaDataOutXmlService.ClassifyTemplate(body);
                 if (kind == ScadaDataOutXmlService.TemplateKind.Write)
                     _s.ModbusBlocks.SaveDataInTemplate(name, body, dlg.FileName);
@@ -2602,7 +2729,8 @@ namespace IO_PJT.ViewModels
                     string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase) &&
                     ((r.IsLogic && kind == ScadaDataOutXmlService.TemplateKind.Logic) ||
                      r.IsWrite == (kind == ScadaDataOutXmlService.TemplateKind.Write) && !r.IsLogic));
-                StatusText = $"Шаблон ({kindText}) залит: «{name}» ({body.Length} симв.) — сохранён в БД и добавлен в перечень.";
+                StatusText = $"Шаблон ({kindText}) залит: «{name}» ({body.Length} симв.) — сохранён в БД и добавлен в перечень."
+                             + (fixNote.Length > 0 ? $" {fixNote}." : "");
                 _s.Log.Info($"F31: data-шаблон из файла сохранён «{name}» ({kindText}; {dlg.FileName})");
             }
             catch (Exception ex)
@@ -2615,6 +2743,20 @@ namespace IO_PJT.ViewModels
 
         /// <summary>F31: «В редактор» — тело строки перечня: чтение → редактор привязок
         /// Data_Out (режим «Код»); запись → сводка (генерация цепочек записи автоматическая).</summary>
+        /// <summary>F128: тело data-шаблона по строке перечня (ALGO → DATAOUT → DATAIN) —
+        /// для окна предпросмотра POU.</summary>
+        public string? TemplateBodyOf(MbDataTemplateRow? row)
+        {
+            if (row == null || string.IsNullOrWhiteSpace(row.Name)) return null;
+            string n = row.Name.Trim();
+            string? body = AlgoTemplates.FirstOrDefault(t => string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase))?.Body;
+            if (string.IsNullOrWhiteSpace(body))
+                body = DataOutTemplates.FirstOrDefault(t => string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase))?.Body;
+            if (string.IsNullOrWhiteSpace(body))
+                body = DataInTemplates.FirstOrDefault(t => string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase))?.Body;
+            return body;
+        }
+
         private void LoadDataTemplate()
         {
             var r = SelectedDataTemplate;
@@ -2705,15 +2847,29 @@ namespace IO_PJT.ViewModels
             if (dlg.ShowDialog() != true) return;
             try
             {
-                string body = File.ReadAllText(dlg.FileName);
+                // F129: декодирование + проверка недопустимых символов XML (окно с отчётом)
+                string body = XmlTextGuard.ReadTextFile(dlg.FileName, out var textReport);
                 string name = Path.GetFileNameWithoutExtension(dlg.FileName);
+                if (textReport.Notes.Count > 0)
+                    _s.Log.Info($"F129: мастер-шаблон «{name}»: {string.Join("; ", textReport.Notes)}");
+                if (!TemplateXmlUi.ConfirmOrFix(name, ref body, out string fixNote))
+                {
+                    var rep = XmlTextGuard.Validate(body);
+                    string why = rep.HasIssues ? rep.Message
+                        : (textReport.Error.Length > 0 ? textReport.Error : "XML не разбирается");
+                    _s.Log.Error($"F129: импорт мастер-шаблона «{name}» отменён — {why} ({dlg.FileName})");
+                    StatusText = $"Импорт мастер-шаблона «{name}» отменён: {why}. В БД не записан.";
+                    return;
+                }
+                if (fixNote.Length > 0) _s.Log.Warn($"F129: мастер-шаблон «{name}»: {fixNote}");
                 _s.ModbusBlocks.SaveMasterTemplate(name, body, "", dlg.FileName);
                 LoadMasterTemplateList();
                 SelectedMasterTemplate = MasterTemplates.FirstOrDefault(t =>
                     string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
                 bool rtu = name.Contains("RTU", StringComparison.OrdinalIgnoreCase);
                 StatusText = $"Мастер-шаблон «{name}» ({(rtu ? "RTU" : "TCP")}) залит в БД — выберите его " +
-                             "как TCP/RTU-шаблон или в правиле станции («Шаблон пакетов»).";
+                             "как TCP/RTU-шаблон или в правиле станции («Шаблон пакетов»)." +
+                             (fixNote.Length > 0 ? $" {fixNote}." : "");
                 _s.Log.Info($"F31: мастер-шаблон из файла сохранён «{name}» ({dlg.FileName})");
             }
             catch (Exception ex)
@@ -2744,11 +2900,29 @@ namespace IO_PJT.ViewModels
                     StatusText = "Имя шаблона не задано — мастер-шаблон не сохранён.";
                     return;
                 }
+                // F129: тело с недопустимыми символами XML в БД не пишется — «Отменить» / «Заменить»
+                string body = _templateText!;
+                if (!TemplateXmlUi.ConfirmOrFix(name, ref body, out string fixNote))
+                {
+                    var rep = XmlTextGuard.Validate(body);
+                    string why = rep.HasIssues ? rep.Message : "XML не разбирается";
+                    _s.Log.Error($"F129: сохранение мастер-шаблона «{name}» отменено — {why}");
+                    StatusText = $"Мастер-шаблон «{name}» НЕ сохранён: {why}.";
+                    return;
+                }
+                if (fixNote.Length > 0) _s.Log.Warn($"F129: мастер-шаблон «{name}»: {fixNote}");
                 // F108: внешних путей нет — пустой источник → F81 сохранит прежнее имя источника
-                _s.ModbusBlocks.SaveMasterTemplate(name, _templateText!, "");
+                _s.ModbusBlocks.SaveMasterTemplate(name, body, "");
                 LoadMasterTemplateList();
                 _s.Log.Info($"F22: мастер-шаблон сохранён «{name}» (SCADA_MASTER_TEMPLATES)");
-                StatusText = $"Мастер-шаблон сохранён: «{name}» — выберите его в «TCP-шаблон»/«RTU-шаблон».";
+                StatusText = $"Мастер-шаблон сохранён: «{name}» — выберите его в «TCP-шаблон»/«RTU-шаблон»."
+                             + (fixNote.Length > 0 ? $" {fixNote}." : "");
+            }
+            catch (TemplateXmlException txe)
+            {
+                TemplateXmlUi.ShowError("мастер-шаблон", txe);
+                _s.Log.Error($"F129: мастер-шаблон не записан в БД: {txe.Report.Message}");
+                StatusText = $"Мастер-шаблон НЕ сохранён: {txe.Report.Message}";
             }
             catch (Exception ex)
             {
@@ -2820,11 +2994,25 @@ namespace IO_PJT.ViewModels
             if (dlg.ShowDialog() != true) return;
             try
             {
-                string body = File.ReadAllText(dlg.FileName);
+                // F129: декодирование + проверка недопустимых символов XML (окно с отчётом)
+                string body = XmlTextGuard.ReadTextFile(dlg.FileName, out var textReport);
                 string name = Path.GetFileNameWithoutExtension(dlg.FileName);
+                if (textReport.Notes.Count > 0)
+                    _s.Log.Info($"F129: DataIn «{name}»: {string.Join("; ", textReport.Notes)}");
+                if (!TemplateXmlUi.ConfirmOrFix(name, ref body, out string fixNote))
+                {
+                    var rep = XmlTextGuard.Validate(body);
+                    string why = rep.HasIssues ? rep.Message
+                        : (textReport.Error.Length > 0 ? textReport.Error : "XML не разбирается");
+                    _s.Log.Error($"F129: импорт DataIn-шаблона «{name}» отменён — {why} ({dlg.FileName})");
+                    StatusText = $"Импорт шаблона DataIn «{name}» отменён: {why}. В БД не записан.";
+                    return;
+                }
+                if (fixNote.Length > 0) _s.Log.Warn($"F129: DataIn «{name}»: {fixNote}");
                 _s.ModbusBlocks.SaveDataInTemplate(name, body, dlg.FileName);
                 LoadDataInTemplateList();
-                StatusText = $"Шаблон DataIn залит: «{name}» ({body.Length} симв.) — SCADA_DATAIN_TEMPLATES.";
+                StatusText = $"Шаблон DataIn залит: «{name}» ({body.Length} симв.) — SCADA_DATAIN_TEMPLATES." +
+                             (fixNote.Length > 0 ? $" {fixNote}." : "");
                 _s.Log.Info($"F22: шаблон DataIn сохранён «{name}» ({dlg.FileName})");
             }
             catch (Exception ex)
@@ -3082,8 +3270,9 @@ namespace IO_PJT.ViewModels
                     DataTemplateVars.Select(r => r.TemplateName + "|" + r.Var),
                     StringComparer.OrdinalIgnoreCase);
                 int added = 0;
+                var problems = new List<string>(); // F129: причины, по которым объектов нет
                 foreach (var t in DataOutTemplates)
-                    foreach (var o in _dataOut.ParseTemplateObjects(t.Body))
+                    foreach (var o in TemplateObjectsOf(t.Name, t.Body, problems))
                         if (have.Add(t.Name + "|" + o.Name))
                         {
                             DataTemplateVars.Add(new MbDataTemplateVarRow
@@ -3091,7 +3280,7 @@ namespace IO_PJT.ViewModels
                             added++;
                         }
                 foreach (var t in DataInTemplates)
-                    foreach (var o in _dataOut.ParseTemplateObjects(t.Body))
+                    foreach (var o in TemplateObjectsOf(t.Name, t.Body, problems))
                         if (have.Add(t.Name + "|" + o.Name))
                         {
                             DataTemplateVars.Add(new MbDataTemplateVarRow
@@ -3100,7 +3289,7 @@ namespace IO_PJT.ViewModels
                         }
                 // F119: объекты логических шаблонов (SCADA_ALGO_TEMPLATES)
                 foreach (var t in AlgoTemplates)
-                    foreach (var o in _dataOut.ParseTemplateObjects(t.Body))
+                    foreach (var o in TemplateObjectsOf(t.Name, t.Body, problems))
                         if (have.Add(t.Name + "|" + o.Name))
                         {
                             DataTemplateVars.Add(new MbDataTemplateVarRow
@@ -3114,7 +3303,7 @@ namespace IO_PJT.ViewModels
                     !AlgoTemplates.Any(t => string.Equals(t.Name, cur, StringComparison.OrdinalIgnoreCase)) &&
                     _dataOutTemplateText != null)
                 {
-                    foreach (var o in _dataOut.ParseTemplateObjects(_dataOutTemplateText))
+                    foreach (var o in TemplateObjectsOf(cur, _dataOutTemplateText, problems))
                         if (have.Add(cur + "|" + o.Name))
                         {
                             DataTemplateVars.Add(new MbDataTemplateVarRow
@@ -3183,10 +3372,31 @@ namespace IO_PJT.ViewModels
                     if (tag) { r.BitMode = ""; r.BitNo = ""; }
                 }
                 ApplyBitModeDefaults(); // F80: дефолты режима для новых строк
+                // F129: ошибки разбора шаблонов больше не «глотаются» — причина в статус/журнал.
+                // Раньше ParseTemplateObjects ловил исключение и возвращал пустой список,
+                // и «Заполнить из шаблона» молча ничего не находил (например, на экспорте POU
+                // SCADA с недопустимым символом 0x08 в атрибуте KLPath).
+                string problemText = problems.Count > 0
+                    ? string.Join("; ", problems.Distinct(StringComparer.OrdinalIgnoreCase))
+                    : "";
+                if (problemText.Length > 0)
+                    _s.Log.Warn($"F129: «Заполнить из шаблонов» — {problemText}");
                 StatusText = added > 0
                     ? $"Объектов data-шаблонов добавлено: {added} (всего {DataTemplateVars.Count}). " +
-                      "Задайте колонку/шаблон или литерал и «Сохранить маппинг объектов»."
-                    : $"Новых объектов data-шаблонов не найдено (всего {DataTemplateVars.Count}).";
+                      "Задайте колонку/шаблон или литерал и «Сохранить маппинг объектов»." +
+                      (problemText.Length > 0 ? $" Внимание: {problemText}." : "")
+                    : $"Новых объектов data-шаблонов не найдено (всего {DataTemplateVars.Count})." +
+                      (problemText.Length > 0 ? $" Причина: {problemText}." : "");
+                if (added == 0 && problemText.Length > 0)
+                    System.Windows.MessageBox.Show(
+                        "Объекты из шаблонов не найдены:\r\n\r\n" +
+                        string.Join("\r\n", problems.Distinct(StringComparer.OrdinalIgnoreCase).Take(10)) +
+                        (problems.Count > 10 ? "\r\n…" : "") +
+                        "\r\n\r\nШаблон с ошибкой в БД не сохраняется. Откройте его («Код») и проверьте " +
+                        "недопустимые для XML символы (0x00–0x1F, кроме Tab/LF/CR) — при импорте " +
+                        "предлагается замена на \\b.",
+                        "Объекты data-шаблонов", System.Windows.MessageBoxButton.OK,
+                        System.Windows.MessageBoxImage.Warning);
             }
             catch (Exception ex)
             {
@@ -3194,6 +3404,17 @@ namespace IO_PJT.ViewModels
                 _s.Log.Error($"F33: ошибка заполнения объектов data-шаблонов: {msg}");
                 StatusText = $"Ошибка заполнения объектов data-шаблонов: {msg}";
             }
+        }
+
+        /// <summary>F129: объекты шаблона + причина, если разбор не дал ни одного объекта
+        /// (недопустимые символы XML, структурная ошибка). Причина копится в problems
+        /// и показывается в статусе/журнале — «молчаливого» пустого списка больше нет.</summary>
+        private List<ScadaDataOutXmlService.TemplateObject> TemplateObjectsOf(
+            string name, string? body, List<string> problems)
+        {
+            var objects = _dataOut.ParseTemplateObjects(body, out string error);
+            if (error.Length > 0) problems.Add($"{name}: {error}");
+            return objects;
         }
 
         /// <summary>F80: дефолты режима привязки для строк без режима — объект «Bit0..Bit15» →

@@ -145,6 +145,56 @@
         /// 1.35 = F127.1: pasted object settings are visible immediately — IoColumn/Literal
         /// of MbDataTemplateVarRow are now INPC and the objects view is refreshed after paste.
         /// smoke Test 26 (336 checks).
+        /// 1.36 = F128: right-click a data template or a master packet template ->
+        /// "Предпросмотр POU…" opens a read-only window rendering the template POU: blocks
+        /// (coords/names), links (PL) and [TEXT] captions, with POU selector and zoom;
+        /// TemplatePouLayout parses XML (error on broken/empty). smoke Test 27 (341 checks).
+        /// 1.37 = F129: an imported SCADA POU export (242134234234.xml) is parsed again.
+        /// XmlTextGuard decodes the file (BOM/UTF-8 with a per-byte Windows-1251 fallback for
+        /// mixed encodings — Russian text is preserved), finds characters invalid in XML 1.0
+        /// (0x08 backspace in KLPath, "&#8;" refs) with code/line/column/attribute/example and
+        /// replaces them with textual escapes (0x08 -> \b). Import shows TemplateXmlIssueWindow
+        /// ("Отменить импорт" / "Заменить на \b и продолжить"); templates with such characters
+        /// are NOT written to the DB (TemplateXmlException gate in SaveDataOutTemplate/
+        /// SaveDataInTemplate/SaveMasterTemplate/SaveInlineTemplate/SaveLogic/SaveDataTemplate).
+        /// Reading is tolerant but no longer silent: Parse/ParseTextObjects/BuildPages report
+        /// warnings, ParseTemplateObjects walks blocks 31/34 directly (a POU may hold several
+        /// independent chains) and has an out-error overload, "Заполнить из шаблона" shows the
+        /// reason when nothing is found. F128.1: the POU preview uses the same guard. Verified
+        /// on the real file: 3 x 0x08, 7 objects (_1000_Z_9000.Kvit, ...CAUSES_1_32, TRUE,
+        /// FALSE). smoke Test 28 (371 checks).
+        /// 1.38 = F130: all DataGrid columns stretch proportionally to their CURRENT widths.
+        /// Previously a table had one Width="*" column and fixed pixel columns, so resizing the
+        /// window widened only that one and the rest had to be dragged manually. The
+        /// GridColumnStretch behavior (attached property "Proportional", wired via the implicit
+        /// DataGrid style in Resources/Styles.xaml) converts every column to star units with the
+        /// weight equal to its actual width on first layout: columns then grow/shrink
+        /// proportionally on any resize, a manual drag is kept (star weight changes) and not
+        /// reset, and MinWidth = 65% of the original width keeps tables scrollable instead of
+        /// collapsing. smoke Test 29 (380 checks).
+        /// 1.39 = F131: interface fixes in the Modbus blocks window — the bindings table is
+        /// renamed "Таблица data привязок из IO List" (was "Привязки (DataOut) — M_BusBlock …")
+        /// and got an external horizontal scrollbar at the bottom (Views/GridScrollSync, synced
+        /// with the DataGrid's ScrollViewer like in the history window); that wide 14-column
+        /// table opts out of F130 proportional stretch (fixed widths + scrolling instead of
+        /// squeezing). Typo fixes: "ЗЗЗаписать"/"ЗЗаписать" -> "Записать привязки в IO_LIST",
+        /// "параллленно" -> "параллельно", "иИмя объекта" -> "имя объекта" (similar duplicated
+        /// letter artifacts were scanned across .cs/.xaml and fixed). smoke Test 30 (388 checks).
+        /// 1.40 = F132: the master unit of a template is *packet logic* — one master (normal
+        /// packet) or TWO masters connected by common logic (main + RESERVE of the SAME Modbus
+        /// packet: a redundant connection to the same data). Previously Write accepted only
+        /// components with exactly one master, so ModbusTCP_reserv_by_change_v0 (main and RESERVE
+        /// wired through shared AND/REQ logic in one component) failed with "в шаблоне нет блока
+        /// мастера, обвязанного только своими объектами" and no XML was produced at all. Now
+        /// AnalyzeUnits (shared by Parse and Write) splits blocks into components: 1-2 masters =
+        /// unit, 3+ = ambiguous (warning), no masters = common logic; the whole component is
+        /// cloned once per main packet, the RESERVE master gets its own name (twin plan name or
+        /// "{main}_reserve") and IV/CardId from the reserve connection (twin F68; without a twin
+        /// — main parameters + warning), twin packets no longer produce a second cluster,
+        /// TemplateInfo reports UnitCount/ReserveInUnit/Splittable and a clear error for
+        /// unsplittable templates; one unusable template no longer aborts the whole export —
+        /// WriteProtocolSplit skips the group, split export skips the pair/data file with a
+        /// warning. smoke Test 31 (413 checks, incl. the real DB template).
         /// 1.10 = F114: mask & is only a component boundary (no automatic '-'); default tag mask
         /// uses explicit '-' separators; smoke 225 checks.
         /// 1.9 = F113: fill M_Bit from combined M_Address (register+bit, e.g. 32.1);
@@ -157,6 +207,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.35";
+        public const string Version = "1.40";
     }
 }

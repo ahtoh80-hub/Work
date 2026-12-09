@@ -109,6 +109,8 @@ namespace IO_PJT.Services
         {
             string n = RequireName(name);
             RequireDb();
+            // F129: шаблон с недопустимыми символами XML / неразбираемым телом в БД не пишется
+            XmlTextGuard.EnsureSavable(body, $"логический шаблон «{n}»");
             for (int attempt = 1; ; attempt++)
             {
                 try { SaveLogicOnce(n, body ?? "", filePath ?? "", version); return; }
@@ -151,6 +153,8 @@ namespace IO_PJT.Services
                     nameof(table));
             string n = RequireName(name);
             RequireDb();
+            // F129: шаблон с недопустимыми символами XML / неразбираемым телом в БД не пишется
+            XmlTextGuard.EnsureSavable(body, $"шаблон «{n}»");
             for (int attempt = 1; ; attempt++)
             {
                 try { SaveDataTemplateOnce(table, n, body ?? "", filePath ?? "", version); return; }

@@ -13,7 +13,7 @@ namespace IO_PJT.Models
         /// <summary>Значения ячеек строки (по колонкам листа; null — пусто).</summary>
         public IReadOnlyList<string?> Cells { get; init; } = Array.Empty<string?>();
 
-        /// <summary>Признак зачёркивания ячейки (true — зачёркнута); параллленно Cells.</summary>
+        /// <summary>Признак зачёркивания ячейки (true — зачёркнута); параллельно Cells.</summary>
         public IReadOnlyList<bool> Struck { get; init; } = Array.Empty<bool>();
 
         /// <summary>Ячейка зачёркнута (безопасно по индексу).</summary>

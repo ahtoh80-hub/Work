@@ -558,7 +558,7 @@ namespace IO_PJT.Models
     /// (блок-константа 34 / тег 31, кроме источников .DataOut[/.DataIn[ и приёмника-тега)
     /// → колонка IO_LIST / строковый шаблон «{Кол}…» / литерал». Хранится в
     /// SCADA_TEMPLATE_VARS (Scope=dataout для чтения, datain для записи;
-    /// TemplateName — имя data-шаблона, Var — иИмя объекта).</summary>
+    /// TemplateName — имя data-шаблона, Var — имя объекта).</summary>
     public sealed class MbDataTemplateVarRow : INotifyPropertyChanged
     {
         // F85: INPC so the bit ComboBox reacts to BitMode changes live.

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -70,6 +70,11 @@ namespace IO_PJT.Smoke
             RunTest("24. F125: TCP/RTU-шаблоны по протоколу", Test24_F125MasterTemplateDefaults);
             RunTest("25. F126: минимальная достаточность данных", Test25_F126MissingFields);
             RunTest("26. F127: копирование настроек объектов", Test26_F127CopyProps);
+            RunTest("27. F128: предпросмотр POU шаблона", Test27_F128PouPreview);
+            RunTest("28. F129: недопустимые символы XML / экспорт POU", Test28_F129XmlGuard);
+            RunTest("29. F130: пропорциональное растягивание колонок таблиц", Test29_F130GridStretch);
+            RunTest("30. F131: таблица привязок — имя, ползунок, опечатки", Test30_F131BindingsTable);
+            RunTest("31. F132: main+RESERVE — один юнит мастера", Test31_F132MergedReserveUnit);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using IO_PJT.Services;
 
 namespace IO_PJT.Views
 {
@@ -19,6 +20,10 @@ namespace IO_PJT.Views
         public ScadaModbusBlocksWindow()
         {
             InitializeComponent();
+            // F131: ползунок под «Таблица data привязок из IO List» (F130 растягивает колонки,
+            // поэтому штатная полоса прокрутки появляется только при нехватке места).
+            // Экземпляр живёт на подписках событий грида/ползунка.
+            new GridScrollSync(BindingsGrid, BindingsHSlider);
             Loaded += OnLoadedFirst;
             // PreviewMouseWheel подписан в XAML окна (Window_PreviewMouseWheel)
         }
@@ -49,7 +54,7 @@ namespace IO_PJT.Views
         }
 
         /// <summary>F61: повторный клик по уже выбранной строке превью (по read-only
-        /// ячейке) снимает выбор — «Привязки DataOut» внизу показывают все привязки
+        /// ячейке) снимает выбор — «Таблица data привязок из IO List» внизу показывают все привязки
         /// пакетов превью. Клики по редактируемым ячейкам (IP:порт/SlaveId/…) не
         /// трогаются — они начинают правку значения пакета (F34).</summary>
         private void PreviewGrid_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -107,6 +112,35 @@ namespace IO_PJT.Views
                 System.Windows.Threading.DispatcherPriority.Background);
         }
 
+        /// <summary>F128: предпросмотр POU выбранного data-шаблона (блоки/связи/имена).</summary>
+        private void PreviewDataTemplate_Click(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is not ViewModels.ScadaModbusBlocksViewModel vm) return;
+            var row = vm.SelectedDataTemplate;
+            string? body = vm.TemplateBodyOf(row);
+            if (row == null || string.IsNullOrWhiteSpace(body))
+            {
+                MessageBox.Show("Выберите data-шаблон с загруженным телом.", "Предпросмотр POU",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            new TemplatePouPreviewWindow(row.Name, body!) { Owner = this }.ShowDialog();
+        }
+
+        /// <summary>F128: предпросмотр POU выбранного мастер-шаблона пакетов.</summary>
+        private void PreviewMasterTemplate_Click(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is not ViewModels.ScadaModbusBlocksViewModel vm) return;
+            var t = vm.SelectedMasterTemplate;
+            if (t == null || string.IsNullOrWhiteSpace(t.Body))
+            {
+                MessageBox.Show("Выберите мастер-шаблон пакетов.", "Предпросмотр POU",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            new TemplatePouPreviewWindow(t.Name, t.Body!) { Owner = this }.ShowDialog();
+        }
+
         /// <summary>F127: правая кнопка выделяет строку грида — команды контекстного меню
         /// «Копировать/Вставить свойства» работают с объектом/шаблоном под курсором.</summary>
         private void SelectRowOnRightClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -160,8 +194,18 @@ namespace IO_PJT.Views
             if (dlg.ShowDialog() != true) return;
             try
             {
-                string body = File.ReadAllText(dlg.FileName);
+                // F129: декодирование файла + проверка недопустимых символов XML (окно с отчётом);
+                // «Отменить импорт» — файл в редактор не попадает и в БД не пишется
+                string body = XmlTextGuard.ReadTextFile(dlg.FileName, out _);
                 string name = Path.GetFileNameWithoutExtension(dlg.FileName);
+                if (!TemplateXmlUi.ConfirmOrFix(name, ref body, out _))
+                {
+                    MessageBox.Show(
+                        $"Файл «{Path.GetFileName(dlg.FileName)}» не открыт: недопустимые для XML символы " +
+                        "или ошибка разбора. Подробный отчёт — в журнале и в окне ошибок.",
+                        "Из файла", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
                 var w = new TemplateCodeWindow(
                     $"Код мастер-шаблона «{name}» (из файла)", name, null, body) { Owner = this };
                 if (w.ShowDialog() == true)

@@ -1716,6 +1716,8 @@ namespace IO_PJT.Services
         public void SaveInlineTemplate(string rowName, string xml)
         {
             if (string.IsNullOrEmpty(_dbPath)) throw new InvalidOperationException("База данных не задана");
+            // F129: тело редактора с недопустимыми символами XML в БД не пишется
+            XmlTextGuard.EnsureSavable(xml, $"шаблон «{rowName}» (редактор)");
             EnsureTables();
             for (int attempt = 1; ; attempt++)
             {
@@ -1810,6 +1812,8 @@ namespace IO_PJT.Services
             string n = (name ?? "").Trim();
             if (n.Length == 0) throw new InvalidOperationException("Имя шаблона привязок не задано");
             if (string.IsNullOrEmpty(_dbPath)) throw new InvalidOperationException("База данных не задана");
+            // F129: недопустимые символы XML / неразбираемое тело в БД не пишутся
+            XmlTextGuard.EnsureSavable(body, $"шаблон «{n}»");
             EnsureTables();
             var kind = ScadaTemplateStore.Classify(body);
             if (kind == ScadaDataOutXmlService.TemplateKind.Logic)
@@ -1966,6 +1970,8 @@ namespace IO_PJT.Services
             string proto = string.IsNullOrWhiteSpace(protocol)
                 ? (n.Contains("RTU", StringComparison.OrdinalIgnoreCase) ? "RTU" : "TCP")
                 : NormalizeProtocol(protocol);
+            // F129: недопустимые символы XML / неразбираемое тело в БД не пишутся
+            XmlTextGuard.EnsureSavable(body, $"мастер-шаблон «{n}»");
             EnsureTables();
             for (int attempt = 1; ; attempt++)
             {
@@ -2086,6 +2092,8 @@ namespace IO_PJT.Services
             string n = (name ?? "").Trim();
             if (n.Length == 0) throw new InvalidOperationException("Имя шаблона DataIn не задано");
             if (string.IsNullOrEmpty(_dbPath)) throw new InvalidOperationException("База данных не задана");
+            // F129: недопустимые символы XML / неразбираемое тело в БД не пишутся
+            XmlTextGuard.EnsureSavable(body, $"шаблон DataIn «{n}»");
             EnsureTables();
             var kind = ScadaTemplateStore.Classify(body);
             if (kind != ScadaDataOutXmlService.TemplateKind.Write)

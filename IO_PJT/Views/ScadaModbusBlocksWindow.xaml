@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:sys="clr-namespace:System;assembly=mscorlib"
+        xmlns:ui="clr-namespace:IO_PJT.Views"
         Title="Генерация блоков Modbus (XML, F13)" Width="1560" Height="780"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         PreviewMouseWheel="Window_PreviewMouseWheel">
@@ -135,10 +136,15 @@
                         <StackPanel>
                             <!-- F81: перечень мастер-шаблонов в виде списка (как data-шаблоны):
                                  имя, протокол, источник, версия, дата сохранения -->
-                            <DataGrid ItemsSource="{Binding MasterTemplates}" SelectedItem="{Binding SelectedMasterTemplate}"
+                            <DataGrid ItemsSource="{Binding MasterTemplates}" PreviewMouseRightButtonDown="SelectRowOnRightClick" SelectedItem="{Binding SelectedMasterTemplate}"
                                       AutoGenerateColumns="False" IsReadOnly="True" MinHeight="60"
                                       HeadersVisibility="Column" Margin="0,2,0,4"
                                       ToolTip="F81/F22: все залитые мастер-шаблоны; Protocol определяется по имени («RTU» → RTU, иначе TCP)">
+                                <DataGrid.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Предпросмотр POU…" Click="PreviewMasterTemplate_Click" />
+                                    </ContextMenu>
+                                </DataGrid.ContextMenu>
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Имя" Binding="{Binding Name}" Width="*" />
                                     <DataGridTextColumn Header="Протокол" Binding="{Binding Protocol}" Width="65" />
@@ -384,6 +390,7 @@
                                       ToolTip="F31: все залитые data-шаблоны: чтение — цепочки «DataOut[] → тег», запись — «тег → DataIn[]» (генерация берёт эталон по типу/Typno); F119.9 — колонка «Режим» (Адрес/Tagname)">
                                 <DataGrid.ContextMenu>
                                     <ContextMenu>
+                                        <MenuItem Header="Предпросмотр POU…" Click="PreviewDataTemplate_Click" />
                                         <MenuItem Header="Копировать свойства шаблона"
                                                   Command="{Binding PlacementTarget.DataContext.CopyTemplatePropsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                   CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
@@ -802,7 +809,7 @@
 
                 <GroupBox Grid.Row="0" Header="Превью: пакеты отмеченных «Генерировать» станций (клик по строке — привязки пакета внизу)">
                     <!-- F61: строка превью = пакет (F58-грid тегов станции заменён);
-                         выбор строки фильтрует «Привязки DataOut» внизу, повторный клик
+                         выбор строки фильтрует «Таблица data привязок из IO List» внизу, повторный клик
                          по read-only ячейке выбранной строки снимает выбор -->
                     <DataGrid x:Name="PreviewGrid" ItemsSource="{Binding PreviewPackets}"
                               SelectedItem="{Binding SelectedPreviewPacket, Mode=TwoWay}"
@@ -847,39 +854,46 @@
                             <DataGridTextColumn Header="Тайм. мс" Binding="{Binding TimeoutMs, UpdateSourceTrigger=PropertyChanged}" Width="55"
                                                 ToolTipService.ToolTip="F34: редактируется — таймаут ответа, мс (вход TimeOut)" />
                             <DataGridTextColumn Header="Привязок" Binding="{Binding Bindings.Count}" Width="60" IsReadOnly="True"
-                                                ToolTipService.ToolTip="Число привязок точек пакета (детально — в таблице «Привязки DataOut» внизу)" />
+                                                ToolTipService.ToolTip="Число привязок точек пакета (детально — в таблице «Таблица data привязок из IO List» внизу)" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </GroupBox>
 
-                <GroupBox Grid.Row="2" Header="Привязки (DataOut) — M_BusBlock / M_BusDataOut и M_BusBlockRes / M_BusDataOutRes в IO_LIST">
-                    <DataGrid ItemsSource="{Binding BindingsPreview}" AutoGenerateColumns="False" IsReadOnly="True"
-                              HeadersVisibility="Column" EnableRowVirtualization="True"
-                              ToolTip="F61: выбран в превью пакет — привязки этого пакета; выбор снят — все привязки пакетов, отображённых в превью">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="Пакет" Binding="{Binding Packet.MasterName}" Width="140" />
-                            <DataGridTextColumn Header="Контроллер" Binding="{Binding Packet.Controller}" Width="90" />
-                            <DataGridTextColumn Header="Станция" Binding="{Binding Packet.Station}" Width="100" />
-                            <DataGridTextColumn Header="Тег IO_LIST" Binding="{Binding Tag}" Width="*" />
-                            <DataGridTextColumn Header="Typno" Binding="{Binding Typno}" Width="90"
-                                                ToolTipService.ToolTip="F14: типовой алгоритм — ключ выбора эталона шаблона привязок (SCADA_TYPNO_MAP)" />
-                            <DataGridTextColumn Header="Тип" Binding="{Binding DataType}" Width="100"
-                                                ToolTipService.ToolTip="M_DataType точки (напр. «32-Bit Floating»)" />
-                            <DataGridTextColumn Header="Ширина" Binding="{Binding Width}" Width="55"
-                                                ToolTipService.ToolTip="Ширина точки в регистрах (1/2)" />
-                            <DataGridTextColumn Header="Направление" Binding="{Binding Direction}" Width="75"
-                                                ToolTipService.ToolTip="F30: чтение → привязка DataOut[]; запись (FC05/06/15/16) → DataIn[]" />
-                            <DataGridTextColumn Header="Адрес" Binding="{Binding Address}" Width="70" />
-                            <DataGridTextColumn Header="Смещение" Binding="{Binding Offset}" Width="80"
-                                                ToolTipService.ToolTip="Индекс DataOut = адрес точки − Address пакета" />
-                            <DataGridTextColumn Header="Блок (M_BusBlock)" Binding="{Binding BlockName}" Width="180" />
-                            <DataGridTextColumn Header="Привязка (M_BusDataOut)" Binding="{Binding DataOutExpr}" Width="240" />
-                            <DataGridTextColumn Header="Reserve (M_BusBlockRes)" Binding="{Binding ReserveBlockName}" Width="180"
-                                                ToolTipService.ToolTip="F71: имя резервного блока пары main/reserve (пусто, если резерва нет)" />
-                            <DataGridTextColumn Header="Путь reserve (M_BusDataOutRes)" Binding="{Binding ReserveDataOutExpr}" Width="240"
-                                                ToolTipService.ToolTip="F71: путь резервного блока — тот же байтовый индекс, что у main (пусто, если резерва нет)" />
-                        </DataGrid.Columns>
-                    </DataGrid>
+                <GroupBox Grid.Row="2" Header="Таблица data привязок из IO List"
+                          ToolTip="M_BusBlock / M_BusDataOut и резервная пара M_BusBlockRes / M_BusDataOutRes в IO_LIST; ползунок внизу — горизонтальная прокрутка таблицы">
+                    <DockPanel>
+                        <Slider x:Name="BindingsHSlider" DockPanel.Dock="Bottom" Height="18" Margin="4,2,4,0"
+                                TickPlacement="BottomRight" AutoToolTipPlacement="BottomRight"
+                                ToolTip="Горизонтальная прокрутка таблицы привязок (дублирует прокрутку грида жестом/колесом)" />
+                        <DataGrid x:Name="BindingsGrid" ItemsSource="{Binding BindingsPreview}" AutoGenerateColumns="False" IsReadOnly="True"
+                                  HeadersVisibility="Column" EnableRowVirtualization="True"
+                                  ui:GridColumnStretch.Proportional="False"
+                                  ToolTip="F61: выбран в превью пакет — привязки этого пакета; выбор снят — все привязки пакетов, отображённых в превью. F130 отключено: таблица широкая (14 колонок) — ширины фиксированные, прокрутка ползунком внизу">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Пакет" Binding="{Binding Packet.MasterName}" Width="140" />
+                                <DataGridTextColumn Header="Контроллер" Binding="{Binding Packet.Controller}" Width="90" />
+                                <DataGridTextColumn Header="Станция" Binding="{Binding Packet.Station}" Width="100" />
+                                <DataGridTextColumn Header="Тег IO_LIST" Binding="{Binding Tag}" Width="220" />
+                                <DataGridTextColumn Header="Typno" Binding="{Binding Typno}" Width="90"
+                                                    ToolTipService.ToolTip="F14: типовой алгоритм — ключ выбора эталона шаблона привязок (SCADA_TYPNO_MAP)" />
+                                <DataGridTextColumn Header="Тип" Binding="{Binding DataType}" Width="100"
+                                                    ToolTipService.ToolTip="M_DataType точки (напр. «32-Bit Floating»)" />
+                                <DataGridTextColumn Header="Ширина" Binding="{Binding Width}" Width="55"
+                                                    ToolTipService.ToolTip="Ширина точки в регистрах (1/2)" />
+                                <DataGridTextColumn Header="Направление" Binding="{Binding Direction}" Width="75"
+                                                    ToolTipService.ToolTip="F30: чтение → привязка DataOut[]; запись (FC05/06/15/16) → DataIn[]" />
+                                <DataGridTextColumn Header="Адрес" Binding="{Binding Address}" Width="70" />
+                                <DataGridTextColumn Header="Смещение" Binding="{Binding Offset}" Width="80"
+                                                    ToolTipService.ToolTip="Индекс DataOut = адрес точки − Address пакета" />
+                                <DataGridTextColumn Header="Блок (M_BusBlock)" Binding="{Binding BlockName}" Width="180" />
+                                <DataGridTextColumn Header="Привязка (M_BusDataOut)" Binding="{Binding DataOutExpr}" Width="240" />
+                                <DataGridTextColumn Header="Reserve (M_BusBlockRes)" Binding="{Binding ReserveBlockName}" Width="180"
+                                                    ToolTipService.ToolTip="F71: имя резервного блока пары main/reserve (пусто, если резерва нет)" />
+                                <DataGridTextColumn Header="Путь reserve (M_BusDataOutRes)" Binding="{Binding ReserveDataOutExpr}" Width="240"
+                                                    ToolTipService.ToolTip="F71: путь резервного блока — тот же байтовый индекс, что у main (пусто, если резерва нет)" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
                 </GroupBox>
             </Grid>
         </Grid>

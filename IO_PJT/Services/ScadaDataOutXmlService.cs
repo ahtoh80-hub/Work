@@ -35,6 +35,10 @@ namespace IO_PJT.Services
             /// <summary>Текст ошибки валидации (пуст, если Valid).</summary>
             public string Error = "";
 
+            /// <summary>F129: предупреждения разбора — недопустимые символы заменены (0x08 → \b),
+            /// кодировка файла и т.п. Показываются в статусе и журнале.</summary>
+            public List<string> Warnings { get; } = new();
+
             /// <summary>Эталоны по типам (BOOL/INT/DINT/REAL, ключ — Disc/NAME OnePOU).</summary>
             public Dictionary<string, Exemplar> Exemplars { get; } =
                 new(StringComparer.OrdinalIgnoreCase);
@@ -110,9 +114,11 @@ namespace IO_PJT.Services
         {
             var r = new DataOutTemplateInfo();
             if (string.IsNullOrWhiteSpace(templateXml)) { r.Error = "шаблон пуст"; return r; }
-            XDocument doc;
-            try { doc = XDocument.Parse(templateXml!); }
-            catch (Exception ex) { r.Error = $"XML не разбирается: {ex.Message}"; return r; }
+            // F129: разбор через XmlTextGuard — недопустимые символы (0x08 и др.) заменяются
+            // текстовыми escape с предупреждением, а структурная ошибка возвращается текстом
+            // (раньше исключение XDocument.Parse глоталось выше по стеку и объектов не находилось)
+            XDocument? doc = LoadBody(templateXml!, r);
+            if (doc == null) return r;
             if (doc.Root == null || doc.Root.Name != "BufScadaPOUS")
             { r.Error = "корень — не BufScadaPOUS"; return r; }
 
@@ -214,6 +220,24 @@ namespace IO_PJT.Services
             return r;
         }
 
+        /// <summary>F129: разобрать тело шаблона с диагностикой: недопустимые символы XML
+        /// заменяются escape (примечание — в Warnings), структурная ошибка — в Error.
+        /// null — тело не разобрано.</summary>
+        private static XDocument? LoadBody(string? body, DataOutTemplateInfo? info)
+        {
+            if (string.IsNullOrWhiteSpace(body)) return null;
+            bool ok = XmlTextGuard.TryParse(body, out var doc, out var report);
+            if (info != null)
+            {
+                info.Warnings.AddRange(report.Notes);
+                if (report.HasIssues) info.Warnings.Add(report.IssueSummary);
+                if (!ok) info.Error = report.Error.Length > 0
+                    ? "XML не разбирается: " + report.Error
+                    : report.IssueSummary;
+            }
+            return ok ? doc : null;
+        }
+
         /// <summary>F33 (этап 6): авто-размер переменной data-шаблона по числу источников
         /// первого эталона: 4 → 32bit (4 байта), 2 → 16bit, 8 → 64bit, 1 → bit (bool-like
         /// ключ Disc/NAME: BOOL/COIL/DI/DO/DISCRETE/BIT) либо 8bit; иначе "" — не определить.
@@ -273,32 +297,63 @@ namespace IO_PJT.Services
         /// (DCSTAG_IN в MB_DI_TO_LOOP) тоже включаются — раньше исключались как SourceTpl
         /// и не были видны в гриде «Объекты data-шаблонов»; у read-эталонов SourceTpl —
         /// блок .DataOut[…], он и так отсекается проверкой IsSourceBlock.</summary>
-        public List<TemplateObject> ParseTemplateObjects(string? body)
+        public List<TemplateObject> ParseTemplateObjects(string? body) =>
+            ParseTemplateObjects(body, out _);
+
+        /// <summary>F129: перечислить объекты-переменные шаблона ПРЯМЫМ обходом блоков
+        /// (GROBJTYPE 31/34, кроме «.DataOut[»/«.DataIn[»), без проверки «одна цепочка на
+        /// эталон». Экспорт POU из SCADA (например 242134234234.xml, Disc=1000-Z-9000)
+        /// содержит несколько независимых цепочек в одном OnePOU: Parse считал такой шаблон
+        /// невалидным («приёмник не в цепочке источника») и объектов не возвращал, хотя
+        /// «Заполнить из шаблона» должен видеть все переменные. Ошибка разбора теперь
+        /// возвращается текстом (<paramref name="error"/>), а не молча пустым списком.</summary>
+        public List<TemplateObject> ParseTemplateObjects(string? body, out string error)
         {
             var list = new List<TemplateObject>();
-            if (string.IsNullOrWhiteSpace(body)) return list;
-            DataOutTemplateInfo inf;
-            try { inf = Parse(body); }
-            catch (Exception) { return list; }
-            foreach (var kv in inf.Exemplars)
+            error = "";
+            if (string.IsNullOrWhiteSpace(body)) { error = "шаблон пуст"; return list; }
+            if (!XmlTextGuard.TryParse(body, out var doc, out var report))
             {
-                var ex = kv.Value;
-                foreach (var blk in ex.Blocks)
+                error = report.Message.Length > 0 ? report.Message : "XML не разбирается";
+                return list;
+            }
+            var root = doc!.Root;
+            if (root == null) { error = "XML без корневого элемента"; return list; }
+            var pous = root.Name.LocalName == "OnePOU"
+                ? new List<XElement> { root }
+                : root.Descendants().Where(e => e.Name.LocalName == "OnePOU").ToList();
+            if (pous.Count == 0) { error = "в шаблоне нет POUS/OnePOU"; return list; }
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int pouNo = 0;
+            foreach (var pou in pous)
+            {
+                pouNo++;
+                string key = ((string?)pou.Attribute("Disc") ?? "").Trim();
+                if (key.Length == 0) key = ((string?)pou.Attribute("NAME") ?? "").Trim();
+                if (key.Length == 0) key = ((string?)pou.Attribute("ID") ?? "").Trim();
+                if (key.Length == 0) key = "POU" + pouNo;
+                key = key.ToUpperInvariant();
+                var blocks = pou.Element("ISAGraf")?.Element("Blocks")?.Elements("Block")?.ToList()
+                             ?? pou.Descendants().Where(e => e.Name.LocalName == "Block").ToList();
+                foreach (var blk in blocks)
                 {
                     string gt = blk.Attribute("GROBJTYPE")?.Value ?? "";
                     if (gt != "31" && gt != "34") continue;
                     if (Exemplar.IsSourceBlock(blk) || Exemplar.IsDataInBlock(blk)) continue;
                     string name = (blk.Attribute("Info")?.Value ?? "").Trim();
                     if (name.Length == 0) continue;
+                    if (!seen.Add(key + "|" + name)) continue;
                     list.Add(new TemplateObject
                     {
-                        ExemplarKey = kv.Key,
+                        ExemplarKey = key,
                         Name = name,
                         GrobjType = int.Parse(gt),
                         DefaultValue = gt == "34" ? name : ""
                     });
                 }
             }
+            if (list.Count == 0) error = "в эталонах нет блоков-переменных (GROBJTYPE 31/34)";
             return list;
         }
 
@@ -314,9 +369,8 @@ namespace IO_PJT.Services
         {
             var list = new List<string>();
             if (string.IsNullOrWhiteSpace(templateXml)) return list;
-            XDocument doc;
-            try { doc = XDocument.Parse(templateXml!); }
-            catch (Exception) { return list; }
+            // F129: недопустимые символы в тексте подписей не должны «съедать» весь разбор
+            if (!XmlTextGuard.TryParse(templateXml, out var doc, out _) || doc == null) return list;
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var pou in doc.Root?.Element("POUS")?.Elements("OnePOU") ??
                          Enumerable.Empty<XElement>())
@@ -466,7 +520,9 @@ namespace IO_PJT.Services
                     !simpleTemplates.Contains(mainSimpleKey, StringComparer.OrdinalIgnoreCase))
                     simpleTemplates.Add(mainSimpleKey);
             }
-            var tplRoot = XDocument.Parse(templateXml!).Root!;
+            var tplRoot = XmlTextGuard.TryParse(templateXml, out var tplDoc, out _) && tplDoc?.Root != null
+                ? tplDoc.Root
+                : throw new InvalidOperationException("Шаблон привязок: XML не разбирается");
 
             // счётчики уникальности клонов (продолжение после шаблонных ID)
             int maxTplT11 = info.Exemplars.Values.SelectMany(e => e.Blocks)
