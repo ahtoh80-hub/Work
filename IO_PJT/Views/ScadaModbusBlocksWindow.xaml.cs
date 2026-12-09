@@ -139,6 +139,68 @@ namespace IO_PJT.Views
             new TemplatePouPreviewWindow(t.Name, t.Body!) { Owner = this }.ShowDialog();
         }
 
+        /// <summary>F137: предпросмотр POU сгенерированного МАСТЕР-БЛОКА выбранного пакета —
+        /// ровно то, что уходит в файл BufScadaPOUS (входы из строки плана, Typno-шаблон F123).</summary>
+        private void PreviewPacketMaster_Click(object sender, RoutedEventArgs e) =>
+            ShowPacketPreview(Models.MbPreviewKind.Master);
+
+        /// <summary>F137: предпросмотр data-цепочек выбранного пакета (как сводный файл привязок).</summary>
+        private void PreviewPacketData_Click(object sender, RoutedEventArgs e) =>
+            ShowPacketPreview(Models.MbPreviewKind.Data);
+
+        /// <summary>F137: мастер-блок + data-цепочки одним документом.</summary>
+        private void PreviewPacketBoth_Click(object sender, RoutedEventArgs e) =>
+            ShowPacketPreview(Models.MbPreviewKind.Both);
+
+        /// <summary>F137: предпросмотр цепочки выбранного поля data (пакет заужается до привязки).</summary>
+        private void PreviewBindingData_Click(object sender, RoutedEventArgs e) =>
+            ShowBindingPreview(Models.MbPreviewKind.Data);
+
+        /// <summary>F137: из таблицы привязок — мастер-блок пакета выбранного сигнала.</summary>
+        private void PreviewBindingMaster_Click(object sender, RoutedEventArgs e) =>
+            ShowBindingPreview(Models.MbPreviewKind.Master);
+
+        /// <summary>F137: генерация предпросмотра по выбранному пакету (read-only: ни БД,
+        /// ни файлы не меняются) — open окна с тем же отрисовщиком, что F128/F136.</summary>
+        private void ShowPacketPreview(Models.MbPreviewKind kind)
+        {
+            if (DataContext is not ViewModels.ScadaModbusBlocksViewModel vm) return;
+            if (PreviewGrid.SelectedItem is not Models.MbPacketPlan packet)
+            {
+                MessageBox.Show("Выберите пакет в таблице превью (правая кнопка выделяет строку).",
+                    "Предпросмотр POU", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            ShowPreview(vm.BuildPreview(kind, packet));
+        }
+
+        /// <summary>F137: генерация предпросмотра по выбранной data-привязке.</summary>
+        private void ShowBindingPreview(Models.MbPreviewKind kind)
+        {
+            if (DataContext is not ViewModels.ScadaModbusBlocksViewModel vm) return;
+            if (BindingsGrid.SelectedItem is not Models.MbBinding binding)
+            {
+                MessageBox.Show("Выберите строку в таблице data привязок (правая кнопка выделяет строку).",
+                    "Предпросмотр POU", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            ShowPreview(vm.BuildPreview(kind, binding.Packet, binding));
+        }
+
+        /// <summary>F137: показать результат (XML + «что показано» + предупреждения) либо
+        /// причину отказа в MessageBox (нет плана/шаблона, ошибка генерации).</summary>
+        private void ShowPreview(Models.MbPreviewResult result)
+        {
+            if (!result.Ok)
+            {
+                MessageBox.Show(result.Error, "Предпросмотр POU — " + result.Title,
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            new TemplatePouPreviewWindow($"Предпросмотр POU — {result.Title}",
+                result.Xml, result.Summary, result.Warnings) { Owner = this }.ShowDialog();
+        }
+
         /// <summary>F127: правая кнопка выделяет строку грида — команды контекстного меню
         /// «Копировать/Вставить свойства» работают с объектом/шаблоном под курсором.</summary>
         private void SelectRowOnRightClick(object sender, System.Windows.Input.MouseButtonEventArgs e)

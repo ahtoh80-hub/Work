@@ -1408,11 +1408,7 @@ namespace IO_PJT.ViewModels
                 // F22: пакеты разделяются по протоколу станции (SCADA_MB_SLAVE_RULES.Protocol):
                 // RTU-пакеты генерируются по шаблону SCADA_MASTER_TEMPLATES (MasterRtuTemplateName),
                 // без него — пропускаются с предупреждением (все warnings — в журнал ниже)
-                string? rtuText = null;
-                if (!string.IsNullOrWhiteSpace(Settings.MasterRtuTemplateName))
-                    rtuText = MasterTemplates.FirstOrDefault(t =>
-                        string.Equals(t.Name, Settings.MasterRtuTemplateName.Trim(),
-                            StringComparison.OrdinalIgnoreCase))?.Body;
+                string? rtuText = ResolveRtuTemplateText(); // F22/F137: единый источник тела RTU-шаблона
                 // F133: F29 отменён — мастер-шаблон больше НЕ выбирается по станции
                 // (SCADA_MB_SLAVE_RULES.MasterTemplate): он задаётся по Typno (F123, M_Typno),
                 // иначе по протоколу станции (F125). Колонка осталась в БД (данные не теряем),
@@ -1519,6 +1515,162 @@ namespace IO_PJT.ViewModels
                 _s.Log.Error($"F13: ошибка экспорта XML: {ex.Message}");
                 StatusText = $"Ошибка экспорта: {ex.Message}";
             }
+        }
+
+        // ================== F137: предпросмотр POU по строке превью ==================
+
+        /// <summary>F137: «Предпросмотр POU» из контекстного меню таблицы пакетов и таблицы
+        /// data-привязок — генерация ПО КЛИКУ, без записи в БД/файлы: тот же XML, что уйдёт
+        /// в файл при экспорте (мастер — WriteProtocolSplit, data — WriteMulti по правилам
+        /// Typno, allowDefaultTemplate: false). Значения подставлены: входы мастера — из
+        /// строки плана; объекты data-шаблона — из колонок IO_LIST привязки (F35); имена
+        /// POU/блоков — по настройкам (F17/F69/F70). Снимок в БД не нужен: все входы
+        /// (шаблоны, правила Typno, маппинги, настройки, строка плана) — актуальные.</summary>
+        public MbPreviewResult BuildPreview(MbPreviewKind kind, MbPacketPlan? packet, MbBinding? binding = null)
+        {
+            string title = binding != null
+                ? MbPreviewScope.TitleForBinding(binding)
+                : packet != null ? MbPreviewScope.TitleForPacket(packet) : "строка не выбрана";
+            if (_built == null)
+                return MbPreviewResult.Fail(kind, title, "План не построен — нажмите «Построить превью».");
+            if (binding == null && packet == null)
+                return MbPreviewResult.Fail(kind, title, "Не выбрана строка превью (пакет или привязка).");
+            try
+            {
+                CheckMasterTemplate(); // F134: тело активного шаблона — всегда из БД
+                if (_templateText == null || _template == null || !_template.Valid)
+                    return MbPreviewResult.Fail(kind, title,
+                        "Мастер-шаблон не загружен: " + (_template?.Error ?? "не выбран"));
+
+                var allPackets = _built.Packets;
+                var selectedPacket = packet ?? binding!.Packet;
+                var mainPacket = MbPreviewScope.MainPacketOf(selectedPacket, allPackets) ?? selectedPacket;
+                // мастер-блок показываем для ВЫБРАННОГО пакета (reserve — тоже: у него свой
+                // IP/имя); data-цепочки — всегда от main-пакета (F68), для привязки — от
+                // пакета, зауженного до одной этой привязки
+                var masterTarget = selectedPacket ?? mainPacket;
+                if (masterTarget == null)
+                    return MbPreviewResult.Fail(kind, title, "У строки нет пакета плана — постройте превью заново.");
+                var dataPacket = binding != null
+                    ? MbPreviewScope.ScopeToBinding(binding, allPackets)
+                    : mainPacket;
+
+                var (typnoMap, namedTemplates, dataInTemplates, dataVars) = BuildDataMaps();
+                var masterObjMap = BuildMasterObjMap(); // F101
+                var byStation = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                string? rtuText = ResolveRtuTemplateText(); // F22
+                var tplWarns = new List<string>();
+                var bodies = MasterTemplates
+                    .Where(t => !string.IsNullOrWhiteSpace(t.Name) && !string.IsNullOrWhiteSpace(t.Body))
+                    .GroupBy(t => t.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().Body, StringComparer.OrdinalIgnoreCase);
+                var bodyByTypno = MasterTemplateByTypno(TypnoRules, bodies, tplWarns); // F123
+
+                var oneMaster = new List<MbPacketPlan> { masterTarget };
+                var byPacketMaster = MasterTemplateByPacket(oneMaster, bodyByTypno, tplWarns);
+                var masterGen = _s.ModbusBlocksXml.WriteProtocolSplit(oneMaster, byStation,
+                    _templateText!, rtuText, Settings, dataVars, "", masterObjMap, byPacketMaster);
+
+                string tplName = TemplateNameForBody(
+                    byPacketMaster.TryGetValue(masterTarget, out var masterBody) ? masterBody : null);
+                title = binding != null
+                    ? MbPreviewScope.TitleForBinding(binding, tplName)
+                    : MbPreviewScope.TitleForPacket(masterTarget, tplName);
+                string summary = binding != null
+                    ? MbPreviewScope.SummaryForBinding(binding, tplName)
+                    : MbPreviewScope.SummaryForPacket(masterTarget, tplName);
+                var warns = new List<string>(masterGen.Warnings);
+                warns.AddRange(tplWarns);
+
+                // —— data-цепочки: по правилам Typno (allowDefaultTemplate: false, F135) ——
+                string dataXml = "";
+                if (kind != MbPreviewKind.Master)
+                {
+                    var oneData = new List<MbPacketPlan> { dataPacket! };
+                    // мастер-часть нужна ради MasterMeta (cardId/IV мастеров) и простых
+                    // привязок; для зауженного пакета привязки — отдельный проход
+                    ScadaTemplateXmlService.GeneratedXml dataGen;
+                    if (ReferenceEquals(dataPacket, masterTarget)) dataGen = masterGen;
+                    else
+                    {
+                        var byPacketData = MasterTemplateByPacket(oneData, bodyByTypno, tplWarns);
+                        dataGen = _s.ModbusBlocksXml.WriteProtocolSplit(oneData, byStation,
+                            _templateText!, rtuText, Settings, dataVars, "", masterObjMap, byPacketData);
+                        warns.AddRange(dataGen.Warnings);
+                    }
+                    string? ruleTplText = FirstRuleTemplateText(namedTemplates);
+                    if (ruleTplText != null)
+                        dataXml = _dataOut.WriteMulti(oneData, ruleTplText, dataGen.MasterMeta, Settings,
+                            warns, ModbusOnlyTypnoMap(typnoMap), namedTemplates, dataInTemplates, dataVars,
+                            "",                                 // F135: основного data-шаблона нет
+                            _template?.MasterNameBase,          // F69: main-токен имён объектов
+                            _template?.ReserveTokenBase,        // F70: резервный токен (2-й мастер)
+                            allowDefaultTemplate: false);       // F135: правило без шаблона — без цепочки
+                    else
+                    {
+                        // F135: нет ни одного правила «Typno → шаблон привязок» — привязки простые
+                        dataXml = dataGen.BindingsXml;
+                        warns.Add("F135: нет ни одного правила «Typno → шаблон привязок» — " +
+                                  "привязки построены простыми (без шаблона)");
+                    }
+                }
+
+                string xml;
+                switch (kind)
+                {
+                    case MbPreviewKind.Master:
+                        xml = masterGen.PousXml;
+                        break;
+                    case MbPreviewKind.Data:
+                        xml = dataXml;
+                        break;
+                    default:
+                        // «мастер + data»: один документ — как после импорта обоих файлов
+                        xml = string.Equals(dataXml, masterGen.PousXml, StringComparison.Ordinal)
+                            ? masterGen.PousXml
+                            : _s.ModbusBlocksXml.Merge(masterGen,
+                                new ScadaTemplateXmlService.GeneratedXml { PousXml = dataXml }).PousXml;
+                        break;
+                }
+                if (xml.Length == 0)
+                    return MbPreviewResult.Fail(kind, title,
+                        "Генерация вернула пустой XML — проверьте мастер-шаблон и правила Typno.");
+
+                if (kind != MbPreviewKind.Master && binding == null)
+                    summary += " · data-цепочки всего пакета (как сводный файл привязок)";
+                summary += $" · ID условные (Base T11 {Settings.BaseT11Id}, card {Settings.BaseCardId})";
+
+                var result = new MbPreviewResult { Kind = kind, Title = title, Xml = xml, Summary = summary };
+                result.AddWarnings(warns.Distinct(StringComparer.Ordinal));
+                _s.Log.Info($"F137: предпросмотр {MbPreviewResult.KindLabel(kind)} — {title}: " +
+                            $"XML {xml.Length} симв., предупреждений {result.Warnings.Count}");
+                StatusText = $"Предпросмотр POU ({MbPreviewResult.KindLabel(kind)}): {title}";
+                return result;
+            }
+            catch (Exception ex)
+            {
+                _s.Log.Error($"F137: ошибка предпросмотра POU ({title}): {ex.Message}");
+                return MbPreviewResult.Fail(kind, title, ex.Message);
+            }
+        }
+
+        /// <summary>F137: имя мастер-шаблона по телу (для заголовка/сводки предпросмотра);
+        /// нет совпадения — пусто (значит, действует шаблон протокола по настройке).</summary>
+        private string TemplateNameForBody(string? body)
+        {
+            if (string.IsNullOrWhiteSpace(body)) return "";
+            var t = MasterTemplates.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.Body) &&
+                string.Equals(x.Body.Trim(), body!.Trim(), StringComparison.Ordinal));
+            return t == null ? "" : (t.Name ?? "").Trim();
+        }
+
+        /// <summary>F137: тело RTU-мастер-шаблона из настройки MasterRtuTemplateName (F22) —
+        /// единая точка для экспорта и предпросмотра (RTU-пакет без Typno-шаблона).</summary>
+        private string? ResolveRtuTemplateText()
+        {
+            if (string.IsNullOrWhiteSpace(Settings.MasterRtuTemplateName)) return null;
+            return MasterTemplates.FirstOrDefault(t => string.Equals(
+                t.Name, Settings.MasterRtuTemplateName.Trim(), StringComparison.OrdinalIgnoreCase))?.Body;
         }
 
         /// <summary>F37: раздельный экспорт — на каждую пару (Controller, Station) файл блоков

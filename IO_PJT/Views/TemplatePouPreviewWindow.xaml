@@ -24,6 +24,20 @@
                 <Button Content="Обновить" Click="Refresh_Click" Width="90" Margin="12,0,0,0" />
             </StackPanel>
         </Border>
+        <!-- F137: строка «что показано» — пакет/привязка, шаблон, счётчики, оговорка об ID -->
+        <Border DockPanel.Dock="Top" x:Name="SummaryPanel" Visibility="Collapsed"
+                Background="#EEF3F9" BorderBrush="#B8CCE4" BorderThickness="1" CornerRadius="2"
+                Padding="6,3" Margin="0,0,0,4">
+            <TextBlock x:Name="SummaryText" TextWrapping="Wrap" Foreground="#1F4E79" />
+        </Border>
+        <!-- F137: предупреждения генерации (F33/F84/F135/F18/F105) — красная панель -->
+        <Border DockPanel.Dock="Bottom" x:Name="WarningsPanel" Visibility="Collapsed"
+                Background="#FDE7E9" BorderBrush="#E0A0A6" BorderThickness="1" CornerRadius="2"
+                Padding="6,3" Margin="0,4,0,0" MaxHeight="140">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <TextBlock x:Name="WarningsText" TextWrapping="Wrap" Foreground="#8B0000" />
+            </ScrollViewer>
+        </Border>
         <TextBlock DockPanel.Dock="Bottom" x:Name="StatusText" Margin="2,4,2,0" TextWrapping="Wrap" Foreground="#444444" />
         <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="#FAFAFA">
             <Canvas x:Name="Surface" Background="White">

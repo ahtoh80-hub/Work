@@ -2173,6 +2173,26 @@ namespace IO_PJT.Services
             return false;
         }
 
+        /// <summary>F137: публичная склейка двух результатов генерации (мастер-блок + data-цепочки
+        /// одним документом для предпросмотра «что будет в проекте SCADA»): T11 второго
+        /// сдвигаются выше максимума первого, конфликтующие cardId получают новые rec
+        /// ISACARDSINFO, NAME/Info блоков дедуплицируются, ISAOBJSINFO объединяется.
+        /// Пустой BindingsXml заменяется пустым каркасом &lt;BufScada/&gt; — иначе
+        /// MergeSplitResults не сможет его разобрать (у data-стороны привязок нет).</summary>
+        public GeneratedXml Merge(GeneratedXml first, GeneratedXml second)
+        {
+            if (first == null) throw new ArgumentNullException(nameof(first));
+            if (second == null || string.IsNullOrWhiteSpace(second.PousXml)) return first;
+            if (string.IsNullOrWhiteSpace(first.PousXml)) return second;
+            if (string.IsNullOrWhiteSpace(first.BindingsXml))
+                first.BindingsXml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><BufScada></BufScada>";
+            if (string.IsNullOrWhiteSpace(second.BindingsXml))
+                second.BindingsXml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><BufScada></BufScada>";
+            // MergeSplitResults собирает НОВЫЙ результат (PousXml/BindingsXml/Warnings/MasterMeta) —
+            // возвращаем именно его (иначе data-часть склейки потерялась бы)
+            return MergeSplitResults(first, second);
+        }
+
         /// <summary>F22: склеить результат второго прохода (RTU) в документ первого (TCP):
         /// сдвиг T11 RTU-части вверх, конфликтующие cardId → новые (rec ISACARDSINFO
         /// копируются), NAME POU и Info блоков дедуплицируются, ISAOBJSINFO объединяется

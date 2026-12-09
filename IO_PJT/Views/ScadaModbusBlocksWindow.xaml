@@ -771,7 +771,17 @@
                               SelectionMode="Single" SelectionUnit="FullRow"
                               CellEditEnding="PreviewGrid_CellEditEnding"
                               PreviewMouseLeftButtonDown="PreviewGrid_PreviewMouseLeftButtonDown"
+                              PreviewMouseRightButtonDown="SelectRowOnRightClick"
                               ToolTip="F61/F34: по строке на пакет станций с галочкой «Генерировать»; SlaveId/FuncCode/Address/Count/Тайм. мс/IP:порт — редактируются (значения применяются при экспорте XML и записи привязок); клик по read-only ячейке уже выбранной строки снимает выбор (внизу — все привязки превью)">
+                        <!-- F137: предпросмотр POU сгенерированного кода выбранного пакета — та же
+                             генерация, что экспорт (мастер-блок / data-цепочки / оба файла) -->
+                        <DataGrid.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Предпросмотр POU: мастер-блок пакета…" Click="PreviewPacketMaster_Click" />
+                                <MenuItem Header="Предпросмотр POU: data-цепочки пакета…" Click="PreviewPacketData_Click" />
+                                <MenuItem Header="Предпросмотр POU: мастер-блок + data…" Click="PreviewPacketBoth_Click" />
+                            </ContextMenu>
+                        </DataGrid.ContextMenu>
                         <!-- F72: красная подсветка строк/ячеек с автозаменённым именем (F69) убрана —
                              сообщения «ИМЯ:» выводятся только в нижнем красном блоке окна и в журнале событий -->
                         <DataGrid.RowStyle>
@@ -818,7 +828,16 @@
                                   HeadersVisibility="Column" EnableRowVirtualization="True"
                                   HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                                   ui:GridColumnStretch.Proportional="False"
-                                  ToolTip="F61: выбран в превью пакет — привязки этого пакета; выбор снят — все привязки пакетов, отображённых в превью. F130 отключено: таблица широкая (14 колонок) — ширины фиксированные, прокрутка ползунком таблицы">
+                                  PreviewMouseRightButtonDown="SelectRowOnRightClick"
+                                  ToolTip="F61: выбран в превью пакет — привязки этого пакета; выбор снят — все привязки пакетов, отображённых в превью. F130 отключено: таблица широкая (14 колонок) — ширины фиксированные, прокрутка ползунком таблицы. F137: правый клик → «Предпросмотр POU» цепочки выбранного сигнала (значения подставлены по его Typno/колонкам IO_LIST)">
+                            <!-- F137: предпросмотр POU по выбранному полю data — пакет заужается
+                                 до этой привязки, цепочка строится по правилам её Typno -->
+                            <DataGrid.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Предпросмотр POU: цепочка сигнала…" Click="PreviewBindingData_Click" />
+                                    <MenuItem Header="Предпросмотр POU: мастер-блок пакета…" Click="PreviewBindingMaster_Click" />
+                                </ContextMenu>
+                            </DataGrid.ContextMenu>
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Пакет" Binding="{Binding Packet.MasterName}" Width="140" />
                                 <DataGridTextColumn Header="Контроллер" Binding="{Binding Packet.Controller}" Width="90" />

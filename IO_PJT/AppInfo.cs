@@ -207,6 +207,20 @@
         /// the previous one (F68 twin). The bindings table lost the extra thin slider added in
         /// F131: it keeps only the native horizontal scrollbar of the grid (GridScrollSync removed).
         /// smoke Test 32 (429 checks).
+        /// 1.45 = F137: right-click "Предпросмотр POU" on a row of the packets table and of the
+        /// data-bindings table of the Modbus blocks window shows the code GENERATED for that row.
+        /// The XML is rebuilt on every click by the very same services as the export
+        /// (WriteProtocolSplit for the master block, WriteMulti with allowDefaultTemplate: false
+        /// for the data chains) — nothing is stored in the DB and no file is written: every input
+        /// (templates, Typno rules, variable maps, settings, plan row) is already in the DB, so a
+        /// snapshot would be a second source of truth with a stale state. MbPreviewScope picks the
+        /// preview scope: a packet, or the packet narrowed to ONE binding (ScopeToBinding) so the
+        /// chain of exactly that data field is shown with its own Typno/columns; reserve packets
+        /// are previewed through their main twin (F68) because WriteMulti drops reserve rows.
+        /// Master/data/both variants (Merge is now public — it returns the merged document, which
+        /// fixes a lost data part). The window got a "what is shown" line (packet/binding, template,
+        /// addressing, "ID условные (Base T11/card)") and a red warnings panel (F33/F84/F135/…),
+        /// so a chain that differs from the template is explained. Test 35 (553 checks).
         /// 1.44 = F136: the POU preview window shows the input/output pin names of the functional
         /// blocks and draws the text comments with the text settings taken from the template.
         /// A pin name is the THIRD field of the link ends (FirstPoint FP = output of the source
@@ -278,6 +292,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.44";
+        public const string Version = "1.45";
     }
 }

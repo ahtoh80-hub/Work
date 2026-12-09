@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -14,13 +16,26 @@ namespace IO_PJT.Views
     {
         private readonly PouPreviewDocument _doc;
 
+        /// <summary>F128: предпросмотр ТЕЛА шаблона (без подстановок значений).</summary>
         public TemplatePouPreviewWindow(string templateName, string body)
+            : this(string.IsNullOrWhiteSpace(templateName)
+                       ? "Предпросмотр POU"
+                       : "Предпросмотр POU — " + templateName,
+                   body, null, null)
+        {
+        }
+
+        /// <summary>F137: предпросмотр СГЕНЕРИРОВАННОГО кода по строке превью — полный
+        /// заголовок, строка «что показано» (summary) и предупреждения генерации
+        /// (F33/F84/F135/…) красной панелью. Окно только читает: БД не изменяется.</summary>
+        public TemplatePouPreviewWindow(string title, string body, string? summary,
+            IEnumerable<string>? warnings)
         {
             InitializeComponent();
-            Title = string.IsNullOrWhiteSpace(templateName)
-                ? "Предпросмотр POU"
-                : "Предпросмотр POU — " + templateName;
+            Title = string.IsNullOrWhiteSpace(title) ? "Предпросмотр POU" : title;
             _doc = TemplatePouLayout.BuildPages(body);
+            SetSummary(summary);
+            SetWarnings(warnings);
             if (_doc.Error.Length > 0)
             {
                 StatusText.Text = "Ошибка: " + _doc.Error;
@@ -41,6 +56,37 @@ namespace IO_PJT.Views
                 if (i > 5) i = 5;
                 ZoomCombo.SelectedIndex = i;
             };
+        }
+
+        /// <summary>F137: строка «что показано» (пакет/привязка, шаблон, адресация, оговорка
+        /// об условных ID). Пусто — панель скрыта (F128-вызовы выглядят как раньше).</summary>
+        private void SetSummary(string? summary)
+        {
+            if (string.IsNullOrWhiteSpace(summary))
+            {
+                SummaryPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            SummaryText.Text = summary!;
+            SummaryPanel.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>F137: предупреждения генерации (F33 «Typno не сопоставлен», F84/F135 «правило
+        /// без шаблона», F18/F105 «источник/карточка»): без них непонятно, почему цепочка
+        /// отличается от шаблона. Пусто — панель скрыта и не отнимает место у холста.</summary>
+        private void SetWarnings(IEnumerable<string>? warnings)
+        {
+            var list = warnings == null
+                ? new List<string>()
+                : warnings.Where(w => !string.IsNullOrWhiteSpace(w)).ToList();
+            if (list.Count == 0)
+            {
+                WarningsPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            WarningsText.Text = $"Предупреждения генерации ({list.Count}):\n" +
+                                string.Join("\n", list.Select(w => "• " + w.Trim()));
+            WarningsPanel.Visibility = Visibility.Visible;
         }
 
         private PouPreviewPage? Current =>
