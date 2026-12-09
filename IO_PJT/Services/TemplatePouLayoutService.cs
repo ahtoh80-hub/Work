@@ -23,6 +23,35 @@ namespace IO_PJT.Services
         public bool IsMaster => GroBjType == "37";
         public bool IsSource => Info.IndexOf(".DataOut[", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                  Info.IndexOf(".DataIn[", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>F136: число входов/выходов из <c>Params CI/CO</c> (пины без имён).</summary>
+        public int Ci { get; set; }
+        public int Co { get; set; }
+
+        /// <summary>F136: функциональный блок FBD (оператор/функция/мастер) — 35/36/37.</summary>
+        public bool IsFunctional => GroBjType == "35" || GroBjType == "36" || GroBjType == "37";
+
+        /// <summary>F136: именованные ВХОДЫ блока (имя пина из <c>LastPoint LP</c>, координаты — конец связи).</summary>
+        public List<PouPreviewPort> Inputs { get; } = new();
+
+        /// <summary>F136: именованные ВЫХОДЫ блока (имя пина из <c>FirstPoint FP</c>, координаты — начало связи).</summary>
+        public List<PouPreviewPort> Outputs { get; } = new();
+    }
+
+    /// <summary>F136: именованный вход/выход блока — подпись у пина, координаты берутся из якоря
+    /// связи (<c>PointList/PL</c>), т.е. подпись ставится точно на пин, без угадывания геометрии.</summary>
+    public sealed class PouPreviewPort
+    {
+        public string Name { get; set; } = "";
+
+        /// <summary>Координата пина по X (абсолютная, до смещения области).</summary>
+        public int X { get; set; }
+
+        /// <summary>Координата пина по Y (абсолютная, до смещения области).</summary>
+        public int Y { get; set; }
+
+        /// <summary>Имя пина — числовой индекс ISaGRAF («0», «1»…), такие подписи скрываются.</summary>
+        public bool IsNumeric { get; set; }
     }
 
     /// <summary>F128: связь POU (точки ломаной + T11ID концов).</summary>
@@ -31,16 +60,54 @@ namespace IO_PJT.Services
         public List<(int X, int Y)> Points { get; } = new();
         public string FromId { get; set; } = "";
         public string ToId { get; set; } = "";
+
+        /// <summary>F136: имя ВЫХОДА блока-источника (3-е поле <c>FirstPoint FP</c>).</summary>
+        public string FromPort { get; set; } = "";
+
+        /// <summary>F136: имя ВХОДА блока-приёмника (3-е поле <c>LastPoint LP</c>).</summary>
+        public string ToPort { get; set; } = "";
     }
 
-    /// <summary>F128: текстовая подпись [TEXT] POU.</summary>
+    /// <summary>F128/F136: текстовая подпись [TEXT] POU вместе с настройками текста из PARAMS.</summary>
     public sealed class PouPreviewPrim
     {
         public int X { get; set; }
         public int Y { get; set; }
         public int W { get; set; }
         public int H { get; set; }
+
+        /// <summary>Только значение <c>[TEXT]</c> (без <c>[FONTID]/[USERFONT]/…</c>).</summary>
         public string Text { get; set; } = "";
+
+        /// <summary>F136: <c>[HINT]</c> — подсказка ISaGRAF.</summary>
+        public string Hint { get; set; } = "";
+
+        /// <summary>F136: гарнитура из <c>[USERFONT]</c>.</summary>
+        public string FontFamily { get; set; } = PouTextStyle.DefaultFontFamily;
+
+        /// <summary>F136: размер шрифта в пунктах (как в шаблоне).</summary>
+        public double FontSizePt { get; set; } = PouTextStyle.DefaultSizePt;
+
+        /// <summary>F136: размер шрифта в пикселях WPF (пункты × 96 / 72).</summary>
+        public double FontSize { get; set; } = PouTextStyle.PtToPx(PouTextStyle.DefaultSizePt);
+
+        /// <summary>F136: жирный (флаг 1 в <c>[USERFONT]</c>).</summary>
+        public bool Bold { get; set; }
+
+        /// <summary>F136: курсив (флаг 2 в <c>[USERFONT]</c>).</summary>
+        public bool Italic { get; set; }
+
+        /// <summary>F136: цвет текста <c>#AARRGGBB</c> (COLORREF шаблона).</summary>
+        public string ColorHex { get; set; } = "#FF000000";
+
+        /// <summary>F136: <c>[LINEHEIGHT]</c> — высота строки в пикселях, 0 = авто.</summary>
+        public double LineHeight { get; set; }
+
+        /// <summary>F136: <c>[DELTAST]</c> — межсимвольный интервал ISaGRAF.</summary>
+        public int CharSpacing { get; set; }
+
+        /// <summary>F136: исходные PARAMS примитива (для подсказки в окне).</summary>
+        public string RawParams { get; set; } = "";
     }
 
     /// <summary>F128: страница предпросмотра — один OnePOU (эталон/страница).</summary>
@@ -57,6 +124,12 @@ namespace IO_PJT.Services
         public int MaxY { get; set; }
         public int Width => Math.Max(1, MaxX - MinX);
         public int Height => Math.Max(1, MaxY - MinY);
+
+        /// <summary>F136: показанные (именованные) входы/выходы страницы.</summary>
+        public int PortCount => Blocks.Sum(b => b.Inputs.Count + b.Outputs.Count);
+
+        /// <summary>F136: скрытые числовые пины («0», «1»…) — не рисуются, чтобы не шуметь.</summary>
+        public int NumericPortCount { get; set; }
     }
 
     /// <summary>F128: документ предпросмотра (страницы + ошибка разбора).</summary>
@@ -70,6 +143,12 @@ namespace IO_PJT.Services
 
         public int BlockCount => Pages.Sum(p => p.Blocks.Count);
         public int LinkCount => Pages.Sum(p => p.Links.Count);
+
+        /// <summary>F136: всего показанных портов (именованных) по всем страницам.</summary>
+        public int PortCount => Pages.Sum(p => p.PortCount);
+
+        /// <summary>F136: всего скрытых числовых пинов по всем страницам.</summary>
+        public int NumericPortCount => Pages.Sum(p => p.NumericPortCount);
     }
 
     /// <summary>F128: разбор XML-шаблона (data/мастер/логика) в страницы POU для окна превью:
@@ -108,6 +187,7 @@ namespace IO_PJT.Services
                 ReadBlocks(pou, page);
                 ReadLinks(pou, page);
                 ReadPrims(pou, page);
+                BuildPorts(page);
                 ComputeBounds(page);
                 doc.Pages.Add(page);
             }
@@ -129,7 +209,9 @@ namespace IO_PJT.Services
                     X = IntOf(g, "X"), Y = IntOf(g, "Y"),
                     W = IntOf(g, "WIDTH"), H = IntOf(g, "HEIGHT"),
                     CardId = ((string?)prm?.Attribute("cardId") ?? "").Trim(),
-                    Iv = ((string?)prm?.Element("IV") ?? "").Trim()
+                    Iv = ((string?)prm?.Element("IV") ?? "").Trim(),
+                    Ci = IntOf(prm, "CI"),
+                    Co = IntOf(prm, "CO")
                 });
             }
         }
@@ -141,7 +223,9 @@ namespace IO_PJT.Services
                 var link = new PouPreviewLink
                 {
                     FromId = FirstId((string?)l.Element("FirstPoint")?.Attribute("FP")),
-                    ToId = FirstId((string?)l.Element("LastPoint")?.Attribute("LP"))
+                    ToId = FirstId((string?)l.Element("LastPoint")?.Attribute("LP")),
+                    FromPort = PinName((string?)l.Element("FirstPoint")?.Attribute("FP")),
+                    ToPort = PinName((string?)l.Element("LastPoint")?.Attribute("LP"))
                 };
                 string pl = (string?)l.Element("PointList")?.Attribute("PL") ?? "";
                 foreach (Match m in PointRe.Matches(pl))
@@ -155,15 +239,83 @@ namespace IO_PJT.Services
         {
             foreach (var p in pou.Element("GrObj")?.Elements("OnePrim") ?? Enumerable.Empty<XElement>())
             {
-                string txt = (string?)p.Element("PARAMS") ?? "";
-                txt = txt.Replace("[TEXT]=", "").Replace("\r", " ").Replace("\n", " ").Trim();
+                // F136: из PARAMS берётся только [TEXT], остальные ключи — настройки текста
+                // ([FONTID], [USERFONT], [HINT], [DELTAST], [LINEHEIGHT]), они больше не «липнут»
+                // к подписи, а применяются к её отрисовке в окне предпросмотра
+                string raw = (string?)p.Element("PARAMS") ?? "";
+                var style = PouPreviewTextStyle.Parse(raw);
                 page.Prims.Add(new PouPreviewPrim
                 {
                     X = IntOf(p, "X"), Y = IntOf(p, "Y"), W = IntOf(p, "WIDTH"), H = IntOf(p, "HEIGHT"),
-                    Text = txt.Length > 200 ? txt.Substring(0, 200) : txt
+                    Text = style.Text,
+                    Hint = style.Hint,
+                    FontFamily = style.FontFamily,
+                    FontSizePt = style.FontSizePt,
+                    FontSize = style.FontSize,
+                    Bold = style.Bold,
+                    Italic = style.Italic,
+                    ColorHex = style.ColorHex,
+                    LineHeight = style.LineHeight,
+                    CharSpacing = style.CharSpacing,
+                    RawParams = raw
                 });
             }
         }
+
+        /// <summary>F136: собрать именованные входы/выходы блоков из связей. Имя выхода — 3-е поле
+        /// <c>FirstPoint FP</c> (якорь — первая точка <c>PL</c>, правый край источника), имя входа —
+        /// 3-е поле <c>LastPoint LP</c> (якорь — последняя точка <c>PL</c>, левый край приёмника).
+        /// Числовые имена («0», «1» — безымянные пины ISaGRAF) пропускаются.</summary>
+        private static void BuildPorts(PouPreviewPage page)
+        {
+            if (page.Links.Count == 0 || page.Blocks.Count == 0) return;
+            var byId = new Dictionary<string, PouPreviewBlock>(StringComparer.Ordinal);
+            foreach (var b in page.Blocks)
+                if (b.T11Id.Length > 0 && !byId.ContainsKey(b.T11Id)) byId[b.T11Id] = b;
+            var numeric = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var link in page.Links)
+            {
+                if (byId.TryGetValue(link.FromId, out var src))
+                {
+                    var at = link.Points.Count > 0 ? link.Points[0] : OutAnchor(src);
+                    AddPort(src.Outputs, link.FromPort, at, src.T11Id, numeric);
+                }
+                if (byId.TryGetValue(link.ToId, out var dst))
+                {
+                    var at = link.Points.Count > 0 ? link.Points[link.Points.Count - 1] : InAnchor(dst);
+                    AddPort(dst.Inputs, link.ToPort, at, dst.T11Id, numeric);
+                }
+            }
+            foreach (var b in page.Blocks)
+            {
+                b.Outputs.Sort((x, y) => x.Y != y.Y ? x.Y.CompareTo(y.Y) : string.CompareOrdinal(x.Name, y.Name));
+                b.Inputs.Sort((x, y) => x.Y != y.Y ? x.Y.CompareTo(y.Y) : string.CompareOrdinal(x.Name, y.Name));
+            }
+            page.NumericPortCount = numeric.Count;
+        }
+
+        private static void AddPort(List<PouPreviewPort> ports, string name, (int X, int Y) at,
+            string blockId, HashSet<string> numeric)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length == 0) return; // пин без имени — подписывать нечем
+            bool isNumeric = name.All(char.IsDigit);
+            if (isNumeric)
+            {
+                numeric.Add(blockId + "|" + name); // «0», «1»… — скрыты, но посчитаны для статуса
+                return;
+            }
+            foreach (var p in ports)
+                if (string.Equals(p.Name, name, StringComparison.Ordinal)) return; // один пин — одна подпись
+            ports.Add(new PouPreviewPort { Name = name, X = at.X, Y = at.Y, IsNumeric = false });
+        }
+
+        /// <summary>Якорь выхода, если у связи нет точек: середина правого ребра блока.</summary>
+        private static (int X, int Y) OutAnchor(PouPreviewBlock b) => (b.X + Math.Max(1, b.W), b.Y + Math.Max(1, b.H) / 2);
+
+        /// <summary>Якорь входа, если у связи нет точек: середина левого ребра блока.</summary>
+        private static (int X, int Y) InAnchor(PouPreviewBlock b) => (b.X, b.Y + Math.Max(1, b.H) / 2);
 
         private static void ComputeBounds(PouPreviewPage page)
         {
@@ -176,16 +328,59 @@ namespace IO_PJT.Services
                 if (y + Math.Max(1, h) > maxY) maxY = y + Math.Max(1, h);
             }
             foreach (var b in page.Blocks) Add(b.X, b.Y, b.W, b.H);
-            foreach (var p in page.Prims) Add(p.X, p.Y, p.W, p.H);
+            foreach (var p in page.Prims)
+            {
+                // F136: подпись может быть шире/выше объявленного WIDTH/HEIGHT (шрифт из [USERFONT])
+                int w = Math.Max(p.W, (int)PouPreviewTextStyle.EstimateWidth(p.Text, p.FontSize));
+                int h = Math.Max(p.H, (int)Math.Ceiling(p.LineHeight > 0 ? p.LineHeight : p.FontSize * 1.35));
+                Add(p.X, p.Y, w, h);
+            }
             foreach (var l in page.Links) foreach (var pt in l.Points) Add(pt.X, pt.Y, 0, 0);
+            // F136: подписи пинов выходят за габариты блока (выходы — вправо, входы — влево)
+            foreach (var b in page.Blocks)
+            {
+                foreach (var port in b.Outputs)
+                {
+                    int w = PortLabelWidth(port.Name);
+                    Add(port.X, port.Y - PortLabelHalfHeight, w + PortLabelGap, PortLabelHeight);
+                }
+                foreach (var port in b.Inputs)
+                {
+                    int w = PortLabelWidth(port.Name);
+                    Add(port.X - w - PortLabelGap, port.Y - PortLabelHalfHeight, w + PortLabelGap, PortLabelHeight);
+                }
+            }
             if (minX == int.MaxValue) { minX = minY = 0; maxX = maxY = 1; }
             page.MinX = minX; page.MinY = minY; page.MaxX = maxX; page.MaxY = maxY;
         }
+
+        /// <summary>F136: размер шрифта подписей пинов в окне предпросмотра (px).</summary>
+        public const double PortLabelFontSize = 8;
+
+        /// <summary>F136: отступ подписи пина от ребра блока (px).</summary>
+        public const int PortLabelGap = 3;
+
+        /// <summary>F136: высота строки подписи пина (px).</summary>
+        public const int PortLabelHeight = 12;
+
+        private const int PortLabelHalfHeight = PortLabelHeight / 2;
+
+        /// <summary>F136: оценка ширины подписи пина (px).</summary>
+        public static int PortLabelWidth(string? name) =>
+            (int)PouPreviewTextStyle.EstimateWidth(name, PortLabelFontSize);
 
         private static int IntOf(XElement? el, string attr) =>
             int.TryParse((string?)el?.Attribute(attr), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;
 
         private static string FirstId(string? point) =>
             string.IsNullOrWhiteSpace(point) ? "" : point!.Split(new[] { (char)124 })[0].Trim();
+
+        /// <summary>F136: имя пина — 3-е поле <c>FP/LP</c> (формат «T11ID|IsInput|Пин|0,0,W,H»).</summary>
+        private static string PinName(string? point)
+        {
+            if (string.IsNullOrWhiteSpace(point)) return "";
+            string[] parts = point!.Split(new[] { (char)124 });
+            return parts.Length > 2 ? parts[2].Trim() : "";
+        }
     }
 }

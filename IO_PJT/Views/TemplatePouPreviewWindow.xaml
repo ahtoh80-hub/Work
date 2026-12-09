@@ -19,6 +19,7 @@
                 </ComboBox>
                 <CheckBox x:Name="LinksCheck" Content="Связи" IsChecked="True" Click="RenderOption_Click" Margin="12,0,0,0" VerticalAlignment="Center" />
                 <CheckBox x:Name="PrimsCheck" Content="Подписи" IsChecked="True" Click="RenderOption_Click" Margin="8,0,0,0" VerticalAlignment="Center" />
+                <CheckBox x:Name="PortsCheck" Content="Порты" IsChecked="True" Click="RenderOption_Click" Margin="8,0,0,0" VerticalAlignment="Center" />
                 <CheckBox x:Name="ParamsCheck" Content="Параметры" IsChecked="False" Click="RenderOption_Click" Margin="8,0,0,0" VerticalAlignment="Center" />
                 <Button Content="Обновить" Click="Refresh_Click" Width="90" Margin="12,0,0,0" />
             </StackPanel>

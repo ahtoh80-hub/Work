@@ -207,6 +207,24 @@
         /// the previous one (F68 twin). The bindings table lost the extra thin slider added in
         /// F131: it keeps only the native horizontal scrollbar of the grid (GridScrollSync removed).
         /// smoke Test 32 (429 checks).
+        /// 1.44 = F136: the POU preview window shows the input/output pin names of the functional
+        /// blocks and draws the text comments with the text settings taken from the template.
+        /// A pin name is the THIRD field of the link ends (FirstPoint FP = output of the source
+        /// block, LastPoint LP = input of the target block) and the label sits on the link anchor
+        /// (PointList PL: first point for an output, last point for an input; a link without points
+        /// falls back to the middle of the block edge). Blocks got Inputs/Outputs lists, CI/CO
+        /// counts from Params and the IsFunctional flag (GROBJTYPE 35/36/37). Only NAMED pins are
+        /// drawn (Result, bytes_order, Byte_0…); numeric ISaGRAF indices ("0", "1") are hidden but
+        /// counted (NumericPortCount shown in the status line) and repeated links of one pin do not
+        /// duplicate the label. The primitive PARAMS are parsed by the new PouPreviewTextStyle:
+        /// only [TEXT] becomes the caption, while [USERFONT] = size;face;flags;color (points → px
+        /// ×96/72, flag 1 = bold, flag 2 = italic, COLORREF 0x00BBGGRR → #AARRGGBB), [LINEHEIGHT]
+        /// and [HINT] are applied when drawing; [FONTID] and [DELTAST] are kept in the model and in
+        /// the tooltip (WPF has no letter spacing — documented limitation). The preview bounds take
+        /// the pin label width and the real text width/height into account, so edge labels are not
+        /// clipped. UI: new "Порты" checkbox (on by default), the block tooltip lists the pins with
+        /// their CI/CO counts, the status line shows "портов: N (числовых скрыто: M)". smoke
+        /// Test 34 (505 checks, incl. the real templates of Work\_Шаблоны).
         /// 1.43 = F135: the "main data template" mechanism is removed — the binding template is
         /// chosen ONLY by the Typno rule ("Сопоставление Typno → шаблон привязок", SCADA_TYPNO_MAP):
         /// the group "Основной data-шаблон" (name box, captions), the "Сделать основным" button for
@@ -257,6 +275,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.43";
+        public const string Version = "1.44";
     }
 }

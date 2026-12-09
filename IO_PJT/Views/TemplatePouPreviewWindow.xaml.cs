@@ -72,13 +72,24 @@ namespace IO_PJT.Views
             bool showLinks = LinksCheck.IsChecked == true;
             bool showPrims = PrimsCheck.IsChecked == true;
             bool showParams = ParamsCheck.IsChecked == true;
+            bool showPorts = PortsCheck.IsChecked == true;
             if (showLinks)
                 foreach (var l in p.Links) AddLink(l, ox, oy);
             foreach (var b in p.Blocks) AddBlock(b, ox, oy, showParams);
+            // F136: порты подписываются ПОВЕРХ блоков — имена входов/выходов из FP/LP шаблона
+            if (showPorts)
+            {
+                foreach (var b in p.Blocks)
+                {
+                    foreach (var port in b.Outputs) AddPort(port, true, ox, oy);
+                    foreach (var port in b.Inputs) AddPort(port, false, ox, oy);
+                }
+            }
             if (showPrims)
                 foreach (var pr in p.Prims) AddPrim(pr, ox, oy);
             StatusText.Text = $"Блоков: {p.Blocks.Count}; связей: {p.Links.Count}; подписей: {p.Prims.Count}; " +
-                $"область: {p.Width}×{p.Height}" +
+                $"портов: {p.PortCount}" + (p.NumericPortCount > 0 ? $" (числовых скрыто: {p.NumericPortCount})" : "") +
+                $"; область: {p.Width}×{p.Height}" +
                 (_doc.Warning.Length > 0 ? $" | F129: {_doc.Warning}" : "");
             ApplyZoom();
         }
@@ -112,15 +123,79 @@ namespace IO_PJT.Views
             Surface.Children.Add(pl);
         }
 
+        /// <summary>F136: подпись пина у ребра блока — выход справа (якорь FP), вход слева (якорь LP).</summary>
+        private void AddPort(PouPreviewPort port, bool isOutput, int ox, int oy)
+        {
+            var tb = new TextBlock
+            {
+                Text = port.Name,
+                FontFamily = new FontFamily(PouTextStyle.DefaultFontFamily),
+                FontSize = TemplatePouLayout.PortLabelFontSize,
+                Foreground = MakeBrush(isOutput ? "#1F6B33" : "#1F4E79"),
+                ToolTip = (isOutput ? "Выход (FP): " : "Вход (LP): ") + port.Name
+            };
+            if (port.IsNumeric)
+            {
+                tb.FontStyle = FontStyles.Italic;
+                tb.Foreground = MakeBrush("#8A8A8A");
+            }
+            tb.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double w = tb.DesiredSize.Width;
+            Canvas.SetLeft(tb, isOutput
+                ? port.X - ox + TemplatePouLayout.PortLabelGap
+                : port.X - ox - TemplatePouLayout.PortLabelGap - w);
+            Canvas.SetTop(tb, port.Y - oy - tb.DesiredSize.Height / 2.0);
+            Surface.Children.Add(tb);
+        }
+
+        /// <summary>F136: подпись POU рисуется с настройками из PARAMS шаблона — размер/гарнитура/
+        /// начертание/цвет из <c>[USERFONT]</c>, высота строки из <c>[LINEHEIGHT]</c>
+        /// (пункты → пиксели: ×96/72).</summary>
         private void AddPrim(PouPreviewPrim p, int ox, int oy)
         {
             var tb = new TextBlock
             {
-                Text = p.Text, FontSize = 9, Foreground = MakeBrush("#333333"), ToolTip = p.Text
+                Text = p.Text,
+                FontFamily = MakeFontFamily(p.FontFamily),
+                FontSize = Math.Max(6.0, p.FontSize),
+                Foreground = MakeBrush(p.ColorHex),
+                TextWrapping = TextWrapping.NoWrap,
+                ToolTip = PrimTooltip(p)
             };
+            if (p.Bold) tb.FontWeight = FontWeights.Bold;
+            if (p.Italic) tb.FontStyle = FontStyles.Italic;
+            if (p.LineHeight > 0)
+            {
+                tb.LineHeight = p.LineHeight;
+                tb.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            }
             Canvas.SetLeft(tb, p.X - ox);
             Canvas.SetTop(tb, p.Y - oy);
             Surface.Children.Add(tb);
+        }
+
+        /// <summary>F136: гарнитура из шаблона; неизвестная/пустая — гарнитура по умолчанию.</summary>
+        private static FontFamily MakeFontFamily(string? name)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(name)) return new FontFamily(name!.Trim());
+            }
+            catch (ArgumentException) { /* некорректное имя гарнитуры в шаблоне */ }
+            return new FontFamily(PouTextStyle.DefaultFontFamily);
+        }
+
+        /// <summary>F136: подсказка подписи — HINT шаблона + фактически применённые настройки текста.</summary>
+        private static string PrimTooltip(PouPreviewPrim p)
+        {
+            var sb = new System.Text.StringBuilder(p.Hint.Length > 0 ? p.Hint : p.Text);
+            sb.Append($"\nШрифт: {p.FontFamily} {p.FontSizePt:0.#}pt");
+            if (p.Bold) sb.Append(" жирный");
+            if (p.Italic) sb.Append(" курсив");
+            if (p.LineHeight > 0) sb.Append($", высота строки {p.LineHeight:0.#}");
+            if (p.CharSpacing > 0)
+                sb.Append($"\n[DELTAST]={p.CharSpacing}: межсимвольный интервал ISaGRAF (в WPF не применяется)");
+            return sb.ToString();
         }
 
         private static Brush FillFor(PouPreviewBlock b) =>
@@ -132,8 +207,27 @@ namespace IO_PJT.Views
         private static Brush MakeBrush(string hex) =>
             (Brush)new BrushConverter().ConvertFromString(hex)!;
 
-        private static string TooltipFor(PouPreviewBlock b) =>
-            $"T11ID: {b.T11Id}\nInfo: {b.Info}\nT11Text: {b.T11Text}\nGROBJTYPE: {b.GroBjType}\ncardId: {b.CardId}\nIV: {b.Iv}";
+        private static string TooltipFor(PouPreviewBlock b)
+        {
+            var sb = new System.Text.StringBuilder(
+                $"T11ID: {b.T11Id}\nInfo: {b.Info}\nT11Text: {b.T11Text}\nGROBJTYPE: {b.GroBjType}\ncardId: {b.CardId}\nIV: {b.Iv}");
+            if (b.Ci > 0 || b.Co > 0) sb.Append($"\nПинов: входов {b.Ci}, выходов {b.Co}");
+            // F136: имена пинов, собранные из связей шаблона
+            if (b.Inputs.Count > 0) sb.Append("\nВходы: " + PortNames(b.Inputs));
+            if (b.Outputs.Count > 0) sb.Append("\nВыходы: " + PortNames(b.Outputs));
+            return sb.ToString();
+        }
+
+        private static string PortNames(System.Collections.Generic.List<PouPreviewPort> ports)
+        {
+            var names = new System.Text.StringBuilder();
+            foreach (var p in ports)
+            {
+                if (names.Length > 0) names.Append(", ");
+                names.Append(p.Name);
+            }
+            return names.ToString();
+        }
 
         private void ApplyZoom()
         {

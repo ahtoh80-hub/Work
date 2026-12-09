@@ -77,6 +77,7 @@ namespace IO_PJT.Smoke
             RunTest("31. F132: main+RESERVE — один юнит мастера", Test31_F132MergedReserveUnit);
             RunTest("32. F133: резервирование станции вместо мастер-шаблона", Test32_F133StationReserveFlag);
             RunTest("33. F134: активные шаблоны в перечнях, легаси-миграция", Test33_F134TemplateLibrary);
+            RunTest("34. F136: порты предпросмотра POU и шрифт подписей", Test34_F136PouPreviewPorts);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }
