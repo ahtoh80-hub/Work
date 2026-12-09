@@ -82,7 +82,46 @@ namespace IO_PJT.Smoke
 
             StyleParserChecks();
             PreviewWindowChecks();
+            PortLabelAboveLineChecks();
         }
+
+        /// <summary>F136: подпись пина стоит НАД линией связи — линия не перечёркивает имя
+        /// входа/выхода (низ текста выше пина на `PortLabelLineGap`).</summary>
+        private static void PortLabelAboveLineChecks()
+        {
+            Check(TemplatePouLayout.PortLabelLineGap == 2,
+                $"F136: зазор «подпись над линией» = {TemplatePouLayout.PortLabelLineGap}px");
+            var doc = TemplatePouLayout.BuildPages(AboveLineTemplateXml());
+            Check(doc.Error.Length == 0 && doc.Pages.Count == 1,
+                $"F136: шаблон для проверки «над линией» разобран (ошибка: «{doc.Error}»)");
+            if (doc.Error.Length > 0) return;
+            var page = doc.Pages[0];
+            // линия на y=20, блоки начинаются с y=100: подпись (12px + зазор 2) уходит выше линии
+            Check(page.MinY == 20 - TemplatePouLayout.PortLabelHeight - TemplatePouLayout.PortLabelLineGap,
+                $"F136: область предпросмотра учитывает подпись ВЫШЕ линии (MinY={page.MinY})");
+            var src = page.Blocks.FirstOrDefault(b => b.T11Id == "910001");
+            Check(src != null && src.Outputs.Count == 1 && src.Outputs[0].Y == 20 &&
+                  page.MinY + TemplatePouLayout.PortLabelHeight + TemplatePouLayout.PortLabelLineGap == 20,
+                "F136: низ подписи выхода ровно на 2px выше линии (нет пересечения имени)");
+            string code = ReadRepoFile(@"IO_PJT\Views\TemplatePouPreviewWindow.xaml.cs");
+            Check(code.Contains("port.Y - oy - tb.DesiredSize.Height - TemplatePouLayout.PortLabelLineGap"),
+                "F136: окно ставит подпись над линией (SetTop = Y − высота текста − зазор)");
+        }
+
+        /// <summary>F136: минимальный шаблон, где якорь связи выше всех блоков.</summary>
+        private static string AboveLineTemplateXml() => (
+            "<?xml version='1.0' encoding='UTF-8'?><BufScadaPOUS><Common/>" +
+            "<POUS><OnePOU ID='3101' NAME='ABOVE_LINE'><PARAMS WIDTH='800' HEIGHT='600'/>" +
+            "<ISAGraf><Blocks>" +
+            "<Block T11ID='910001' GROBJTYPE='36' Info='SRC'><Graphics X='100' Y='100' WIDTH='100' HEIGHT='60'/>" +
+            "<Params T11Text='' CI='1' CO='1' IsaObjId='1' cardId='0'/></Block>" +
+            "<Block T11ID='910002' GROBJTYPE='36' Info='DST'><Graphics X='300' Y='100' WIDTH='100' HEIGHT='60'/>" +
+            "<Params T11Text='' CI='1' CO='1' IsaObjId='1' cardId='0'/></Block>" +
+            "</Blocks><Links>" +
+            "<Link><PointList PL='(200,20);(300,20);'/><FirstPoint FP='910001|False|Result|0,0,100,20'/>" +
+            "<LastPoint LP='910002|True|IN1|0,0,100,20'/></Link>" +
+            "</Links></ISAGraf><GrObj/></OnePOU></POUS><ISAOBJSINFO/><ISACARDSINFO/></BufScadaPOUS>")
+            .Replace('\'', '"');
 
         /// <summary>F136: шаблон с функциональными блоками (мастер 36, оператор 35), именованными
         /// пинами в FP/LP, связью без PointList и подписями с разными [USERFONT].</summary>

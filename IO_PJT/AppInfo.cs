@@ -223,8 +223,11 @@
         /// the tooltip (WPF has no letter spacing — documented limitation). The preview bounds take
         /// the pin label width and the real text width/height into account, so edge labels are not
         /// clipped. UI: new "Порты" checkbox (on by default), the block tooltip lists the pins with
-        /// their CI/CO counts, the status line shows "портов: N (числовых скрыто: M)". smoke
-        /// Test 34 (505 checks, incl. the real templates of Work\_Шаблоны).
+        /// their CI/CO counts, the status line shows "портов: N (числовых скрыто: M)". Pin labels sit
+        /// ABOVE the connection line (bottom of the text `PortLabelLineGap` = 2px over the pin),
+        /// otherwise the line crossed the middle of the input/output name; the same geometry is used
+        /// by ComputeBounds, so a label above the top edge is not clipped.
+        /// Test 34 (510 checks, incl. the real templates of Work\_Шаблоны).
         /// 1.43 = F135: the "main data template" mechanism is removed — the binding template is
         /// chosen ONLY by the Typno rule ("Сопоставление Typno → шаблон привязок", SCADA_TYPNO_MAP):
         /// the group "Основной data-шаблон" (name box, captions), the "Сделать основным" button for

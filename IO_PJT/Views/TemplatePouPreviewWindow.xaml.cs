@@ -144,7 +144,9 @@ namespace IO_PJT.Views
             Canvas.SetLeft(tb, isOutput
                 ? port.X - ox + TemplatePouLayout.PortLabelGap
                 : port.X - ox - TemplatePouLayout.PortLabelGap - w);
-            Canvas.SetTop(tb, port.Y - oy - tb.DesiredSize.Height / 2.0);
+            // F136: подпись ставится НАД линией связи (низ текста выше пина), иначе линия
+            // проходит через середину имени входа/выхода
+            Canvas.SetTop(tb, port.Y - oy - tb.DesiredSize.Height - TemplatePouLayout.PortLabelLineGap);
             Surface.Children.Add(tb);
         }
 

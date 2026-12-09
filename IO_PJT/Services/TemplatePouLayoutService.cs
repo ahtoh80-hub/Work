@@ -337,17 +337,20 @@ namespace IO_PJT.Services
             }
             foreach (var l in page.Links) foreach (var pt in l.Points) Add(pt.X, pt.Y, 0, 0);
             // F136: подписи пинов выходят за габариты блока (выходы — вправо, входы — влево)
+            // и стоят НАД линией связи, чтобы линия не перечёркивала имя пина
             foreach (var b in page.Blocks)
             {
                 foreach (var port in b.Outputs)
                 {
                     int w = PortLabelWidth(port.Name);
-                    Add(port.X, port.Y - PortLabelHalfHeight, w + PortLabelGap, PortLabelHeight);
+                    Add(port.X, port.Y - PortLabelHeight - PortLabelLineGap, w + PortLabelGap,
+                        PortLabelHeight + PortLabelLineGap);
                 }
                 foreach (var port in b.Inputs)
                 {
                     int w = PortLabelWidth(port.Name);
-                    Add(port.X - w - PortLabelGap, port.Y - PortLabelHalfHeight, w + PortLabelGap, PortLabelHeight);
+                    Add(port.X - w - PortLabelGap, port.Y - PortLabelHeight - PortLabelLineGap,
+                        w + PortLabelGap, PortLabelHeight + PortLabelLineGap);
                 }
             }
             if (minX == int.MaxValue) { minX = minY = 0; maxX = maxY = 1; }
@@ -363,7 +366,9 @@ namespace IO_PJT.Services
         /// <summary>F136: высота строки подписи пина (px).</summary>
         public const int PortLabelHeight = 12;
 
-        private const int PortLabelHalfHeight = PortLabelHeight / 2;
+        /// <summary>F136: зазор между подписью пина и линией связи — подпись стоит НАД линией,
+        /// иначе линия проходит через середину имени входа/выхода.</summary>
+        public const int PortLabelLineGap = 2;
 
         /// <summary>F136: оценка ширины подписи пина (px).</summary>
         public static int PortLabelWidth(string? name) =>
