@@ -224,7 +224,15 @@
         /// SelectedData(In|Out)Template, SaveMasterTemplateAs, LoadMasterTemplate(In)toEditor,
         /// SaveDataOutTemplateAs, LoadDataOutTemplate(IntoEditor), DeleteData(In|Out)Template,
         /// AddDataInFromFile, PromptTemplateName and the unwired
-        /// OpenMasterTemplateFromFile_Click. smoke Test 33 (461 checks).
+        /// OpenMasterTemplateFromFile_Click. Audit follow-up: the "Проверить" outcome goes to the
+        /// dedicated captions (MasterCheckText/DataCheckText), so TemplateStatus/DataOutTemplateStatus
+        /// keep describing the ACTIVE template; the legacy migration no longer switches an already
+        /// chosen primary TCP template (hadPrimary is taken before LoadMasterTemplateList, because
+        /// F125 fills the first TCP template and the migrated body never became primary); the
+        /// migration message is appended to the window status line (TemplateMigrationNote);
+        /// deleting the active master template recomputes the choice (F125), saves it and re-checks
+        /// the body; manual edits of the template names (Settings.PropertyChanged) refresh the
+        /// captions and drop the parsed body cache. smoke Test 33 (470 checks).
         /// 1.10 = F114: mask & is only a component boundary (no automatic '-'); default tag mask
         /// uses explicit '-' separators; smoke 225 checks.
         /// 1.9 = F113: fill M_Bit from combined M_Address (register+bit, e.g. 32.1);

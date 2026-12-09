@@ -154,6 +154,10 @@
                             <TextBlock Text="{Binding ActiveMasterTemplatesText}" TextWrapping="Wrap" Margin="0,0,0,2"
                                        ToolTip="F125/F134: мастер-шаблоны, которые берутся по умолчанию (TCP/RTU). Правила Typno (F123) могут назначать шаблон отдельным пакетам" />
                             <TextBlock Text="{Binding TemplateStatus}" TextWrapping="Wrap" Foreground="#555555" />
+                            <!-- F134: результат «Проверить» по ВЫБРАННОЙ строке — не подменяет
+                                 статус активного шаблона строкой выше -->
+                            <TextBlock Text="{Binding MasterCheckText}" TextWrapping="Wrap" Foreground="#0B6FA4"
+                                       ToolTip="F134: результат разбора выбранной строки перечня («Проверить»); активный шаблон при этом не меняется" />
 
                         <!-- F101: перечень объектов мастер-шаблона (окончание имени + привязки).
                              F106: вынесен из Grid выше — раньше лежал в ячейке (0,0) без
@@ -327,6 +331,10 @@
                             </DockPanel>
                             <TextBlock Text="{Binding ActiveDataTemplateText}" TextWrapping="Wrap" Margin="0,0,0,2" />
                             <TextBlock Text="{Binding DataOutTemplateStatus}" TextWrapping="Wrap" Foreground="#555555" />
+                            <!-- F134: результат «Проверить» по ВЫБРАННОЙ строке — не подменяет
+                                 статус основного data-шаблона строкой выше -->
+                            <TextBlock Text="{Binding DataCheckText}" TextWrapping="Wrap" Foreground="#0B6FA4"
+                                       ToolTip="F134: результат разбора выбранной строки перечня («Проверить»); основной шаблон при этом не меняется" />
                         </StackPanel>
                     </GroupBox>
 
@@ -388,7 +396,7 @@
                                 <Button Content="Из файла…" Command="{Binding OpenDataTemplateCommand}" Width="90" Margin="0,0,6,0"
                                         ToolTip="F31: открыть XML-файл — тип определяется автоматически (есть «.DataIn[» → запись), шаблон сохраняется в БД и появляется в перечне" />
                                 <Button Content="Проверить" Command="{Binding CheckSelectedDataTemplateCommand}" Width="90" Margin="0,0,6,0"
-                                        ToolTip="F134: разобрать тело ВЫБРАННОГО шаблона (чтение/логика/запись) — сводка или ошибка в строке статуса; активный шаблон не меняется" />
+                                        ToolTip="F134: разобрать тело ВЫБРАННОГО шаблона (чтение/логика/запись) — сводка или ошибка в подписи под перечнем; активный шаблон не меняется" />
                                 <Button Content="Сделать основным" Command="{Binding MakePrimaryDataTemplateCommand}" Width="150" Margin="0,0,6,0"
                                         ToolTip="F134: выбранный шаблон чтения/логики становится основным для генерации привязок (шаблон записи основным быть не может — он применяется правилом Typno F119.4); настройки сохраняются сразу" />
                                 <Button Content="Удалить" Command="{Binding DeleteDataTemplateCommand}" Width="80" Margin="0,0,6,0"

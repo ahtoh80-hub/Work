@@ -220,6 +220,25 @@ namespace IO_PJT.ViewModels
             set => Set(ref _activeMasterTemplatesText, value, nameof(ActiveMasterTemplatesText));
         }
 
+        private string _masterCheckText = "";
+        /// <summary>F134: результат «Проверить» по ВЫБРАННОЙ строке перечня мастер-шаблонов.
+        /// Отдельная подпись: <see cref="TemplateStatus"/> продолжает описывать активный шаблон
+        /// (проверка другой строки не должна подменять состояние основного шаблона).</summary>
+        public string MasterCheckText
+        {
+            get => _masterCheckText;
+            set => Set(ref _masterCheckText, value, nameof(MasterCheckText));
+        }
+
+        private string _templateMigrationNote = "";
+        /// <summary>F134: сообщение о переносе легаси-кода редактора в именованные шаблоны —
+        /// дописывается к строке состояния после загрузки окна (иначе терялось).</summary>
+        public string TemplateMigrationNote
+        {
+            get => _templateMigrationNote;
+            set => Set(ref _templateMigrationNote, value, nameof(TemplateMigrationNote));
+        }
+
         // —— F108: режимов «Файл/Код» больше нет — источник шаблона всегда БД/редактор ——
 
         // —— F13.1: шаблон привязок Data_Out ——
@@ -238,6 +257,15 @@ namespace IO_PJT.ViewModels
         {
             get => _activeDataTemplateText;
             set => Set(ref _activeDataTemplateText, value, nameof(ActiveDataTemplateText));
+        }
+
+        private string _dataCheckText = "";
+        /// <summary>F134: результат «Проверить» по ВЫБРАННОЙ строке перечня «Data-шаблоны»;
+        /// <see cref="DataOutTemplateStatus"/> остаётся статусом основного шаблона.</summary>
+        public string DataCheckText
+        {
+            get => _dataCheckText;
+            set => Set(ref _dataCheckText, value, nameof(DataCheckText));
         }
 
         /// <summary>Последний построенный результат (для экспорта/записи привязок).</summary>
@@ -353,6 +381,10 @@ namespace IO_PJT.ViewModels
                     StringComparison.OrdinalIgnoreCase));
             Settings = _s.ModbusBlocks.LoadSettings();
             _policyIndex = (int)Settings.Policy;
+            // F134: имена активных шаблонов правятся и вручную (TextBox «Имя шаблона»,
+            // настройки) — подписи и разобранное тело обновляются сразу, а не только по
+            // «Сохранить настройки» (иначе подпись показывала прежний шаблон).
+            Settings.PropertyChanged += OnSettingsPropertyChanged;
             BuildCommand = new RelayCommand(Build);
             ExportCommand = new RelayCommand(Export, () => Preview.Count > 0);
             WriteBindingsCommand = new RelayCommand(WriteBindingsToDb, () => Preview.Count > 0);
@@ -432,7 +464,21 @@ namespace IO_PJT.ViewModels
             RefreshActiveTemplateText();
             _s.Log.Info($"F45 PERF: конструктор F13 (итого) — {swPerf.ElapsedMilliseconds} мс");
             StatusText = $"Настройки загружены. Правил «станция → SlaveId»: {SlaveRules.Count}. " +
-                         "Постройте превью для просмотра пакетов.";
+                         "Постройте превью для просмотра пакетов." +
+                         (TemplateMigrationNote.Length > 0 ? " F134: " + TemplateMigrationNote : "");
+        }
+
+        /// <summary>F134: активные шаблоны задаются и вручную (имена в настройках окна) —
+        /// смена имени сбрасывает разобранное тело и обновляет подписи перечней.</summary>
+        private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is nameof(ScadaMbGenSettings.MasterTcpTemplateName)
+                or nameof(ScadaMbGenSettings.MasterRtuTemplateName)
+                or nameof(ScadaMbGenSettings.DataOutTemplateName))
+            {
+                InvalidateTemplateCache();
+                RefreshActiveTemplateText();
+            }
         }
 
         /// <summary>Прочитать правила SlaveId из SCADA_MB_SLAVE_RULES.</summary>
@@ -540,8 +586,8 @@ namespace IO_PJT.ViewModels
                 return;
             }
             string status = ValidateMasterTemplateText(t.Body ?? "");
-            TemplateStatus = $"Проверка «{t.Name}» ({t.Protocol}): {status}";
-            StatusText = TemplateStatus;
+            MasterCheckText = $"Проверка «{t.Name}» ({t.Protocol}): {status}";
+            StatusText = MasterCheckText;
             _s.Log.Info($"F134: проверка мастер-шаблона «{t.Name}»: {status}");
         }
 
@@ -686,8 +732,8 @@ namespace IO_PJT.ViewModels
             }
             string body = TemplateBodyOf(r) ?? "";
             string status = ValidateDataTemplateText(body);
-            DataOutTemplateStatus = $"Проверка «{r.Name}» ({r.Kind}): {status}";
-            StatusText = DataOutTemplateStatus;
+            DataCheckText = $"Проверка «{r.Name}» ({r.Kind}): {status}";
+            StatusText = DataCheckText;
             _s.Log.Info($"F134: проверка data-шаблона «{r.Name}» ({r.Kind}): {status}");
         }
 
@@ -823,25 +869,33 @@ namespace IO_PJT.ViewModels
                 ClearInlineRow(ModbusBlockPlannerService.InlineTemplateName);
                 _s.Log.Info($"F134: код редактора мастера совпал с шаблоном «{same.Name}» — " +
                             "легаси-строка очищена");
+                TemplateMigrationNote = AppendNote(
+                    TemplateMigrationNote.Length > 0 ? TemplateMigrationNote : null,
+                    $"код мастер-шаблона уже есть в БД («{same.Name}») — легаси-строка очищена");
                 return;
             }
             string name = UniqueTemplateName($"Из_редактора_{DateTime.Now:yyyyMMdd_HHmmss}",
                 n => MasterTemplates.Any(t => string.Equals(t.Name, n, StringComparison.OrdinalIgnoreCase)));
+            // F134: «активного TCP-шаблона не было» проверяем ДО сохранения и перечитывания
+            // перечня: LoadMasterTemplateList → F125 уже подставил бы первый TCP-шаблон,
+            // и перенесённый код никогда не стал бы основным.
+            bool hadPrimary = MasterNameExists(Settings.MasterTcpTemplateName, "TCP");
             try
             {
                 _s.ModbusBlocks.SaveMasterTemplate(name, body, "TCP", null);
                 LoadMasterTemplateList();
                 ClearInlineRow(ModbusBlockPlannerService.InlineTemplateName);
-                string primary = (Settings.MasterTcpTemplateName ?? "").Trim();
-                if (primary.Length == 0 || !MasterTemplates.Any(t =>
-                        string.Equals(t.Name, primary, StringComparison.OrdinalIgnoreCase)))
+                if (!hadPrimary)
                 {
                     Settings.MasterTcpTemplateName = name;
                     _s.ModbusBlocks.SaveSettings(Settings);
                 }
                 _s.Log.Info($"F134: код редактора мастера перенесён в шаблон «{name}» " +
                             "(SCADA_MASTER_TEMPLATES); SCADA_MB_TEMPLATE «current» очищена");
-                StatusText = $"Код мастер-шаблона из редактора перенесён в шаблон «{name}».";
+                TemplateMigrationNote = AppendNote(
+                    TemplateMigrationNote.Length > 0 ? TemplateMigrationNote : null,
+                    $"код мастер-шаблона из редактора перенесён в «{name}»" +
+                    (hadPrimary ? " (основной TCP-шаблон не менялся)" : " и назначен основным (TCP)"));
             }
             catch (Exception ex)
             {
@@ -866,6 +920,9 @@ namespace IO_PJT.ViewModels
                 ClearInlineRow(ModbusBlockPlannerService.InlineDataOutTemplateName);
                 _s.Log.Info($"F134: код редактора data совпал с шаблоном «{sameName}» — " +
                             "легаси-строка очищена");
+                TemplateMigrationNote = AppendNote(
+                    TemplateMigrationNote.Length > 0 ? TemplateMigrationNote : null,
+                    $"код data-шаблона уже есть в БД («{sameName}») — легаси-строка очищена");
                 return;
             }
             bool NameTaken(string n) =>
@@ -888,7 +945,12 @@ namespace IO_PJT.ViewModels
                 }
                 _s.Log.Info($"F134: код редактора data перенесён в шаблон «{name}» ({kind}); " +
                             "SCADA_MB_TEMPLATE «dataout» очищена");
-                StatusText = $"Код data-шаблона из редактора перенесён в шаблон «{name}» ({kind}).";
+                TemplateMigrationNote = AppendNote(
+                    TemplateMigrationNote.Length > 0 ? TemplateMigrationNote : null,
+                    $"код data-шаблона из редактора перенесён в «{name}» ({kind})" +
+                    ((Settings.DataOutTemplateName ?? "").Trim().Length > 0 &&
+                     string.Equals(Settings.DataOutTemplateName, name, StringComparison.OrdinalIgnoreCase)
+                        ? " и назначен основным" : " (основной data-шаблон не менялся)"));
             }
             catch (Exception ex)
             {
@@ -3032,15 +3094,44 @@ namespace IO_PJT.ViewModels
             try
             {
                 bool removed = _s.ModbusBlocks.DeleteMasterTemplate(t.Name);
+                bool wasActive = false;
                 if (string.Equals(Settings.MasterTcpTemplateName, t.Name, StringComparison.OrdinalIgnoreCase))
+                {
                     Settings.MasterTcpTemplateName = "";
+                    wasActive = true;
+                }
                 if (string.Equals(Settings.MasterRtuTemplateName, t.Name, StringComparison.OrdinalIgnoreCase))
+                {
                     Settings.MasterRtuTemplateName = "";
-                LoadMasterTemplateList();
-                StatusText = removed
+                    wasActive = true;
+                }
+                LoadMasterTemplateList(); // F134: перечитывает перечень + сбрасывает кэш/подписи
+                if (wasActive)
+                {
+                    // F134: удалённый шаблон мог быть активным — очистку (или подстановку F125)
+                    // сохраняем сразу, иначе в SCADA_MB_SETTINGS останется имя удалённого шаблона,
+                    // а TemplateStatus описывал бы его до следующего «Построить превью».
+                    try { _s.ModbusBlocks.SaveSettings(Settings); }
+                    catch (Exception exSave)
+                    {
+                        _s.Log.Warn($"F134: выбор основного шаблона после удаления не сохранён: " +
+                                    DbProbe.ClassifyMessage(exSave.Message));
+                    }
+                    CheckMasterTemplate();
+                }
+                string activeNote = "";
+                if (wasActive)
+                {
+                    string tcpNow = (Settings.MasterTcpTemplateName ?? "").Trim();
+                    string rtuNow = (Settings.MasterRtuTemplateName ?? "").Trim();
+                    activeNote = " Основной: TCP — " + (tcpNow.Length > 0 ? $"«{tcpNow}»" : "нет") +
+                                 "; RTU — " + (rtuNow.Length > 0 ? $"«{rtuNow}»" : "нет") + ".";
+                }
+                StatusText = (removed
                     ? $"Мастер-шаблон «{t.Name}» удалён."
-                    : $"Шаблон «{t.Name}» не найден в SCADA_MASTER_TEMPLATES.";
-                _s.Log.Info($"F22: мастер-шаблон удалён «{t.Name}» (найден: {removed})");
+                    : $"Шаблон «{t.Name}» не найден в SCADA_MASTER_TEMPLATES.") + activeNote;
+                _s.Log.Info($"F22: мастер-шаблон удалён «{t.Name}» (найден: {removed})" +
+                            (wasActive ? "; выбор основного пересчитан" : ""));
             }
             catch (Exception ex)
             {

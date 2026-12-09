@@ -119,7 +119,48 @@ namespace IO_PJT.Smoke
                 Check(ctx == null || ctx.Value.Source.Contains("логика") || ctx.Value.Source.Contains("чтение"),
                     $"F134: контекст генерации — только логика/чтение ({ctx?.Source})");
 
-                // 8) интерфейс: инлайн-редакторов XML нет, управление — в перечнях
+                // 8) F134: «Проверить» не подменяет статус активного шаблона (отдельная подпись)
+                string statusBefore = vm.TemplateStatus ?? "";
+                string dataStatusBefore = vm.DataOutTemplateStatus ?? "";
+                vm.SelectedMasterTemplate = vm.MasterTemplates.First(t => t.Name == "TPL_CACHE");
+                vm.CheckSelectedMasterTemplateCommand.Execute(null);
+                Check((vm.MasterCheckText ?? "").Contains("Проверка «TPL_CACHE»") &&
+                      string.Equals(vm.TemplateStatus, statusBefore, StringComparison.Ordinal),
+                    $"F134: «Проверить» мастера — отдельная подпись, статус активного не подменён ({vm.MasterCheckText})");
+                vm.SelectedDataTemplate = vm.DataTemplates.First(r => !r.IsWrite && r.Name == "TPL_READ_1");
+                vm.CheckSelectedDataTemplateCommand.Execute(null);
+                Check((vm.DataCheckText ?? "").Contains("Проверка «TPL_READ_1»") &&
+                      string.Equals(vm.DataOutTemplateStatus, dataStatusBefore, StringComparison.Ordinal),
+                    $"F134: «Проверить» data — отдельная подпись, статус основного не подменён ({vm.DataCheckText})");
+
+                // 9) F134: перенос легаси НЕ переключает уже выбранный основной TCP-шаблон
+                var s9 = app.ModbusBlocks.LoadSettings();
+                app.ModbusBlocks.SaveMasterTemplate("TPL_TCP_MAIN", masterBody, "TCP", "");
+                s9.MasterTcpTemplateName = "TPL_TCP_MAIN";
+                app.ModbusBlocks.SaveSettings(s9);
+                string legacyBody = masterBody.Replace("NAME_PACK_TCP_MAINE", "NAME_PACK_TCP_LEGACY");
+                app.ModbusBlocks.SaveInlineTemplate(legacyBody);
+                var vm9 = new ScadaModbusBlocksViewModel(app);
+                Check(string.Equals(vm9.Settings.MasterTcpTemplateName, "TPL_TCP_MAIN",
+                          StringComparison.OrdinalIgnoreCase),
+                    $"F134: перенос легаси не переключает основной TCP-шаблон ({vm9.Settings.MasterTcpTemplateName})");
+                Check(vm9.MasterTemplates.Any(t => t.Name.StartsWith("Из_редактора_", StringComparison.Ordinal) &&
+                                                   t.Body.Contains("NAME_PACK_TCP_LEGACY")),
+                    "F134: тело редактора всё равно сохранено отдельным мастер-шаблоном");
+                Check(string.IsNullOrWhiteSpace(app.ModbusBlocks.LoadInlineTemplate()),
+                    "F134: легаси-строка очищена и при наличии основного шаблона");
+                Check((vm9.TemplateMigrationNote ?? "").Contains("не менялся"),
+                    $"F134: перенос отражён в строке состояния окна ({vm9.TemplateMigrationNote})");
+
+                // 10) F134: ручная правка имени в настройках сразу обновляет подпись основного
+                vm9.Settings.DataOutTemplateName = "TPL_READ_1";
+                Check((vm9.ActiveDataTemplateText ?? "").Contains("TPL_READ_1"),
+                    $"F134: подпись основного data-шаблона реагирует на ручной ввод имени ({vm9.ActiveDataTemplateText})");
+                vm9.Settings.MasterTcpTemplateName = "TPL_TCP_MAIN";
+                Check((vm9.ActiveMasterTemplatesText ?? "").Contains("TPL_TCP_MAIN"),
+                    $"F134: подпись активных мастер-шаблонов реагирует на ручной ввод имени ({vm9.ActiveMasterTemplatesText})");
+
+                // 11) интерфейс: инлайн-редакторов XML нет, управление — в перечнях
                 string xaml = ReadRepoFile(@"IO_PJT\Views\ScadaModbusBlocksWindow.xaml");
                 Check(xaml.Length > 0, "F134: XAML окна генерации блоков Modbus найден");
                 Check(!xaml.Contains("InlineTemplateText") && !xaml.Contains("InlineDataOutText"),
@@ -136,11 +177,13 @@ namespace IO_PJT.Smoke
                 Check(!xaml.Contains("LoadMasterTemplateCommand") && !xaml.Contains("LoadDataTemplateCommand") &&
                       !xaml.Contains("SaveMasterTemplateAsCommand") && !xaml.Contains("SaveDataOutTemplateAsCommand"),
                     "F134: кнопки «В редактор»/«Сохранить под именем…» убраны");
+                Check(xaml.Contains("{Binding MasterCheckText}") && xaml.Contains("{Binding DataCheckText}"),
+                    "F134: подписи результатов «Проверить» показаны отдельно от статуса активных шаблонов");
                 Check(xaml.Contains("{Binding ActiveMasterTemplatesText}") &&
                       xaml.Contains("{Binding ActiveDataTemplateText}"),
                     "F134: подписи активных шаблонов показаны под перечнями");
 
-                // 9) окно «Код» — единственное место правки: есть «Проверить» с валидатором
+                // 12) окно «Код» — единственное место правки: есть «Проверить» с валидатором
                 string codeXaml = ReadRepoFile(@"IO_PJT\Views\TemplateCodeWindow.xaml");
                 string codeCs = ReadRepoFile(@"IO_PJT\Views\TemplateCodeWindow.xaml.cs");
                 Check(codeXaml.Contains("Check_Click") && codeCs.Contains("_validator"),
