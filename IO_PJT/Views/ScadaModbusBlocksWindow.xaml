@@ -664,18 +664,11 @@
                                     <DataGridTextColumn Header="Max&#10;len"
                                                         Binding="{Binding MaxLength, UpdateSourceTrigger=PropertyChanged}" Width="70"
                                                         ToolTipService.ToolTip="F21: maximum length пакета — ручное" />
-                                    <DataGridTemplateColumn Header="Tpl&#10;packet" Width="150"
-                                                            ToolTipService.ToolTip="F29: имя шаблона пакетов SCADA_MASTER_TEMPLATES для станции (выбор при экспорте); пусто — мастер-шаблон по Protocol (TCP/RTU из настроек)">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <ComboBox IsEditable="True" Margin="1"
-                                                          ItemsSource="{Binding DataContext.MasterTemplates, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                          DisplayMemberPath="Name"
-                                                          Text="{Binding MasterTemplate, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}"
-                                                          ToolTipService.ToolTip="Имя шаблона из списка «Мастер-шаблоны» (или введите вручную)" />
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
+                                    <!-- F133: вместо «Мастер шаблона» (F29) — признак резервирования:
+                                         мастер-шаблон выбирается по Typno (F123) или протоколу (F125) -->
+                                    <DataGridCheckBoxColumn Header="Резерв.&#10;master"
+                                                            Binding="{Binding Reserve, UpdateSourceTrigger=PropertyChanged}" Width="90"
+                                                            ToolTipService.ToolTip="F133: резервирование мастер-блока — для каждого основного пакета станции создаётся пара main + RESERVE (резервный IP из правила/точек, F68); выкл — только основной мастер. Мастер-шаблон задаётся по Typno (SCADA_TYPNO_MAP, F123) либо по протоколу (TCP/RTU)" />
                                 </DataGrid.Columns>
                             </DataGrid>
                         </DockPanel>
@@ -770,7 +763,7 @@
                                                 <ComboBox IsEditable="True"
                                                           ItemsSource="{Binding DataContext.MasterTemplateNames, RelativeSource={RelativeSource AncestorType=Window}}"
                                                           Text="{Binding MasterTemplate, UpdateSourceTrigger=PropertyChanged}"
-                                                          ToolTipService.ToolTip="F123: имя мастер-шаблона из SCADA_MASTER_TEMPLATES для блоков Modbus этого Typno; пусто — шаблон станции (SCADA_MB_SLAVE_RULES) или шаблон по протоколу (TCP/RTU)" />
+                                                          ToolTipService.ToolTip="F123: имя мастер-шаблона из SCADA_MASTER_TEMPLATES для блоков Modbus этого Typno; пусто — мастер-шаблон по протоколу станции (TCP/RTU, F125). Шаблон по станции (F29) отменён — F133" />
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
@@ -860,15 +853,12 @@
                 </GroupBox>
 
                 <GroupBox Grid.Row="2" Header="Таблица data привязок из IO List"
-                          ToolTip="M_BusBlock / M_BusDataOut и резервная пара M_BusBlockRes / M_BusDataOutRes в IO_LIST; ползунок внизу — горизонтальная прокрутка таблицы">
-                    <DockPanel>
-                        <Slider x:Name="BindingsHSlider" DockPanel.Dock="Bottom" Height="18" Margin="4,2,4,0"
-                                TickPlacement="BottomRight" AutoToolTipPlacement="BottomRight"
-                                ToolTip="Горизонтальная прокрутка таблицы привязок (дублирует прокрутку грида жестом/колесом)" />
-                        <DataGrid x:Name="BindingsGrid" ItemsSource="{Binding BindingsPreview}" AutoGenerateColumns="False" IsReadOnly="True"
+                          ToolTip="M_BusBlock / M_BusDataOut и резервная пара M_BusBlockRes / M_BusDataOutRes в IO_LIST; прокрутка — ползунком самой таблицы (горизонтальный) и колесом">
+                    <DataGrid x:Name="BindingsGrid" ItemsSource="{Binding BindingsPreview}" AutoGenerateColumns="False" IsReadOnly="True"
                                   HeadersVisibility="Column" EnableRowVirtualization="True"
+                                  HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                                   ui:GridColumnStretch.Proportional="False"
-                                  ToolTip="F61: выбран в превью пакет — привязки этого пакета; выбор снят — все привязки пакетов, отображённых в превью. F130 отключено: таблица широкая (14 колонок) — ширины фиксированные, прокрутка ползунком внизу">
+                                  ToolTip="F61: выбран в превью пакет — привязки этого пакета; выбор снят — все привязки пакетов, отображённых в превью. F130 отключено: таблица широкая (14 колонок) — ширины фиксированные, прокрутка ползунком таблицы">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Пакет" Binding="{Binding Packet.MasterName}" Width="140" />
                                 <DataGridTextColumn Header="Контроллер" Binding="{Binding Packet.Controller}" Width="90" />
@@ -893,7 +883,6 @@
                                                     ToolTipService.ToolTip="F71: путь резервного блока — тот же байтовый индекс, что у main (пусто, если резерва нет)" />
                             </DataGrid.Columns>
                         </DataGrid>
-                    </DockPanel>
                 </GroupBox>
             </Grid>
         </Grid>

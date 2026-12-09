@@ -1318,47 +1318,24 @@ namespace IO_PJT.ViewModels
                     rtuText = MasterTemplates.FirstOrDefault(t =>
                         string.Equals(t.Name, Settings.MasterRtuTemplateName.Trim(),
                             StringComparison.OrdinalIgnoreCase))?.Body;
-                // F29 + F37: «станция → тело пакетного шаблона» (SCADA_MB_SLAVE_RULES.MasterTemplate);
-                // ключ правила (Controller|Station) приоритетнее универсального «станция»;
-                // станция без правила/имя не найдено — fallback по протоколу (TCP/RTU-шаблоны ниже)
-                var ruleByCsF37 = new Dictionary<string, MbSlaveIdRule>(StringComparer.OrdinalIgnoreCase);
-                var ruleByStF37 = new Dictionary<string, MbSlaveIdRule>(StringComparer.OrdinalIgnoreCase);
-                foreach (var r in SlaveRules)
-                {
-                    string stR = (r.Station ?? "").Trim();
-                    string ctR = (r.Controller ?? "").Trim();
-                    if (stR.Length == 0) continue;
-                    string keyR = ctR + "|" + stR;
-                    if (!ruleByCsF37.ContainsKey(keyR)) ruleByCsF37[keyR] = r;
-                    if (ctR.Length == 0 && !ruleByStF37.ContainsKey(stR)) ruleByStF37[stR] = r;
-                }
+                // F133: F29 отменён — мастер-шаблон больше НЕ выбирается по станции
+                // (SCADA_MB_SLAVE_RULES.MasterTemplate): он задаётся по Typno (F123, M_Typno),
+                // иначе по протоколу станции (F125). Колонка осталась в БД (данные не теряем),
+                // но на генерацию не влияет — предупреждение, если значения ещё заполнены.
+                var legacyStationTpl = SlaveRules
+                    .Where(r => !string.IsNullOrWhiteSpace(r.MasterTemplate))
+                    .Select(r => (r.Station ?? "").Trim())
+                    .Where(s => s.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (legacyStationTpl.Count > 0)
+                    _s.Log.Warn("F133: мастер-шаблон по станции больше не используется " +
+                        $"(станции: {string.Join(", ", legacyStationTpl)}) — шаблон берётся по Typno " +
+                        "(SCADA_TYPNO_MAP.MasterTemplate) или по протоколу станции");
                 var templateByStation = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var grp in packets.GroupBy(p => new
-                {
-                    Ctrl = (p.Controller ?? "").Trim(),
-                    St = (p.Station ?? "").Trim()
-                }))
-                {
-                    if (grp.Key.St.Length == 0) continue;
-                    MbSlaveIdRule? rule;
-                    if (!(grp.Key.Ctrl.Length > 0 &&
-                          ruleByCsF37.TryGetValue(grp.Key.Ctrl + "|" + grp.Key.St, out rule)))
-                        ruleByStF37.TryGetValue(grp.Key.St, out rule);
-                    string mt = (rule?.MasterTemplate ?? "").Trim();
-                    if (mt.Length == 0) continue;
-                    string body = MasterTemplates.FirstOrDefault(t =>
-                        string.Equals(t.Name, mt, StringComparison.OrdinalIgnoreCase))?.Body ?? "";
-                    if (!string.IsNullOrWhiteSpace(body))
-                    {
-                        if (!templateByStation.ContainsKey(grp.Key.St))
-                            templateByStation[grp.Key.St] = body;
-                    }
-                    else
-                        _s.Log.Warn($"F29: станция «{grp.Key.St}» ссылается на шаблон «{mt}» — не найден в SCADA_MASTER_TEMPLATES (fallback по протоколу)");
-                }
 
                 // F123: мастер-шаблон Modbus-блока по Typno (SCADA_TYPNO_MAP.MasterTemplate):
-                // у пакета — по Typno его привязок; приоритетнее шаблона станции (F29)
+                // у пакета — по Typno его привязок; иначе шаблон протокола TCP/RTU (F125)
                 var masterTplWarns123 = new List<string>();
                 var masterBodies123 = MasterTemplates
                     .Where(t => !string.IsNullOrWhiteSpace(t.Name) && !string.IsNullOrWhiteSpace(t.Body))
@@ -1829,7 +1806,7 @@ namespace IO_PJT.ViewModels
                 if (!templateBodies.TryGetValue(mt, out var body) || string.IsNullOrWhiteSpace(body))
                 {
                     warnings?.Add($"F123: Typno «{tn}»: мастер-шаблон «{mt}» не найден в " +
-                        "SCADA_MASTER_TEMPLATES — взят шаблон станции/протокола");
+                        "SCADA_MASTER_TEMPLATES — взят шаблон по протоколу станции (TCP/RTU)");
                     continue;
                 }
                 // F132: шаблон должен содержать юнит мастера (компонента с 1–2 мастерами:
@@ -1839,7 +1816,7 @@ namespace IO_PJT.ViewModels
                 if (!tplInfo132.Valid || !tplInfo132.Splittable)
                 {
                     warnings?.Add($"F123: Typno «{tn}»: мастер-шаблон «{mt}» непригоден " +
-                        $"({tplInfo132.Error}) — взят шаблон станции/протокола");
+                        $"({tplInfo132.Error}) — взят шаблон по протоколу станции (TCP/RTU)");
                     continue;
                 }
                 if (map.TryGetValue(tn, out var old) && !string.Equals(old, body, StringComparison.Ordinal))
@@ -1874,7 +1851,7 @@ namespace IO_PJT.ViewModels
                 }
                 if (bodies.Count == 1) map[p] = bodies[0];
                 else if (bodies.Count > 1)
-                    warnings?.Add($"F123: пакет «{p.MasterName}» ({p.Station}): разные мастер-шаблоны по Typno — взят шаблон станции/протокола");
+                    warnings?.Add($"F123: пакет «{p.MasterName}» ({p.Station}): разные мастер-шаблоны по Typno — взят шаблон по протоколу станции (TCP/RTU)");
             }
             return map;
         }

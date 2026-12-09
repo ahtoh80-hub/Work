@@ -224,6 +224,7 @@ CREATE TABLE [{ScadaMbSlaveRulesTable}] (
   [Timeout] LONG,
   [MaxLength] LONG,
   [MasterTemplate] TEXT(255),
+  [Reserve] YESNO,
   [Generate] YESNO
 )";
 

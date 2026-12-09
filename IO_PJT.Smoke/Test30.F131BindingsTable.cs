@@ -6,11 +6,11 @@ namespace IO_PJT.Smoke
 {
     public static partial class Program
     {
-        // ============ 30. F131: таблица привязок — имя, ползунок, опечатки ============
+        // ============ 30. F131: таблица привязок — имя и опечатки ============
 
         private static void Test30_F131BindingsTable()
         {
-            Log("=== Тест 30: F131 — «Таблица data привязок из IO List», ползунок, опечатки ===");
+            Log("=== Тест 30: F131 — «Таблица data привязок из IO List», опечатки ===");
 
             string xaml = ReadRepoFile(@"IO_PJT\Views\ScadaModbusBlocksWindow.xaml");
             Check(xaml.Length > 0, "F131: XAML окна генерации блоков Modbus найден");
@@ -20,8 +20,9 @@ namespace IO_PJT.Smoke
                 "F131: группа переименована в «Таблица data привязок из IO List»");
             Check(!xaml.Contains("Header=\"Привязки (DataOut)"),
                 "F131: старый заголовок «Привязки (DataOut) — M_BusBlock…» убран");
-            Check(xaml.Contains("x:Name=\"BindingsHSlider\"") && xaml.Contains("x:Name=\"BindingsGrid\""),
-                "F131: у таблицы привязок есть имя и внешний ползунок BindingsHSlider");
+            // F133: внешний ползунок убран (осталась штатная прокрутка таблицы) — см. тест 32
+            Check(xaml.Contains("x:Name=\"BindingsGrid\""),
+                "F131: у таблицы привязок есть имя BindingsGrid");
             Check(xaml.Contains("ui:GridColumnStretch.Proportional=\"False\""),
                 "F131: широкая таблица привязок исключена из F130 (фиксированные ширины + прокрутка)");
             Check(xaml.Contains("Width=\"220\"") && !xaml.Contains("Header=\"Тег IO_LIST\" Binding=\"{Binding Tag}\" Width=\"*\""),

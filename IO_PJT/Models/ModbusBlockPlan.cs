@@ -468,9 +468,28 @@ namespace IO_PJT.Models
         /// <summary>Максимальная длина пакета (maximum length) — ручное.</summary>
         public int MaxLength { get; set; }
 
-        /// <summary>F29: имя шаблона пакетов SCADA_MASTER_TEMPLATES для станции (выбор при
-        /// экспорте); пусто — fallback на MasterTcpTemplateName/MasterRtuTemplateName по Protocol
-        /// (обратная совместимость F22).</summary>
+        /// <summary>F133: <b>признак резервирования мастер-блока</b> — станция имеет резервное
+        /// подключение: при генерации для каждого основного пакета создаётся пара main + RESERVE
+        /// (twin-пакет с резервным IP из правила/точек, F68). false — только основной мастер
+        /// (резервные блоки не создаются даже при заполненных резервных IP); NULL в старых БД
+        /// читается как true (историческое поведение). Заменил колонку «Мастер шаблона» (F29):
+        /// мастер-шаблон теперь выбирается по Typno (F123, M_Typno), затем по протоколу (F125).</summary>
+        public bool Reserve
+        {
+            get => _reserve;
+            set
+            {
+                if (_reserve == value) return;
+                _reserve = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Reserve)));
+            }
+        }
+        private bool _reserve = true;
+
+        /// <summary>F29 (устарело, F133): имя шаблона пакетов SCADA_MASTER_TEMPLATES для станции.
+        /// Для выбора мастер-шаблона НЕ используется — шаблон берётся по Typno (SCADA_TYPNO_MAP,
+        /// F123) либо по протоколу станции (F125). Колонка сохранена в БД, чтобы не терять
+        /// данные старых баз; в интерфейсе не показывается.</summary>
         public string MasterTemplate { get; set; } = "";
     }
 

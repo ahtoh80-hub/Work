@@ -210,11 +210,18 @@ namespace IO_PJT.Services
                     ("Speed", "TEXT(50)"), ("Parity", "YESNO"), ("StopBit", "LONG"),
                     ("DataBit", "LONG"), ("Reverse", "YESNO"), ("Timeout", "LONG"),
                     ("MaxLength", "LONG"),
-                    ("MasterTemplate", "TEXT(255)"), // F29
+                    ("MasterTemplate", "TEXT(255)"), // F29 (устарело, см. F133)
                     ("Generate", "YESNO") // F53: галочка «Генерировать» (NULL → true при чтении): шаблон пакетов станции
                 })
                     if (!srCols.Contains(col))
                         Execute($"ALTER TABLE [{Schema.ScadaMbSlaveRulesTable}] ADD COLUMN [{col}] {type}");
+                if (!srCols.Contains("Reserve"))
+                {
+                    Execute($"ALTER TABLE [{Schema.ScadaMbSlaveRulesTable}] ADD COLUMN [Reserve] YESNO");
+                    // F133: у существующих станций резервирование включено — историческое
+                    // поведение (пара main+RESERVE создавалась при заполненном резервном IP)
+                    Execute($"UPDATE [{Schema.ScadaMbSlaveRulesTable}] SET [Reserve] = True");
+                }
             }
             if (!tables.Contains(Schema.ScadaMbTemplateTable))
                 Execute(Schema.CreateScadaMbTemplateTable);
@@ -337,6 +344,10 @@ namespace IO_PJT.Services
             cn.Open();
             return cn;
         }
+
+        /// <summary>F133: миграция/обслуживание БД — выполнить SQL (нужен тестам миграции
+        /// колонок; боевые операции идут через Ensure* -методы).</summary>
+        public void ExecuteSql(string sql) => Execute(sql);
 
         private void Execute(string sql)
         {

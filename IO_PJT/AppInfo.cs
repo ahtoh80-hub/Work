@@ -195,6 +195,18 @@
         /// unsplittable templates; one unusable template no longer aborts the whole export —
         /// WriteProtocolSplit skips the group, split export skips the pair/data file with a
         /// warning. smoke Test 31 (413 checks, incl. the real DB template).
+        /// 1.41 = F133: station-level master template is retired — in the slave stations table
+        /// (SCADA_MB_SLAVE_RULES) the "Tpl packet" column is gone, because the master template is
+        /// chosen per Typno (SCADA_TYPNO_MAP.MasterTemplate over M_Typno, F123) and otherwise by the
+        /// station protocol (F125); the legacy MasterTemplate column stays in the DB (no data loss,
+        /// not used for generation, an export warning lists stations still referencing it). In its
+        /// place the table got the reservation flag "Резерв. master" (new SCADA_MB_SLAVE_RULES
+        /// column Reserve YESNO, idempotent ALTER migration with backfill True for existing rows):
+        /// it controls the main+RESERVE pair — with the flag off no reserve twin packet/master is
+        /// built even when a reserve IP is filled (warning F133), with the flag on the behaviour is
+        /// the previous one (F68 twin). The bindings table lost the extra thin slider added in
+        /// F131: it keeps only the native horizontal scrollbar of the grid (GridScrollSync removed).
+        /// smoke Test 32 (429 checks).
         /// 1.10 = F114: mask & is only a component boundary (no automatic '-'); default tag mask
         /// uses explicit '-' separators; smoke 225 checks.
         /// 1.9 = F113: fill M_Bit from combined M_Address (register+bit, e.g. 32.1);
@@ -207,6 +219,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.40";
+        public const string Version = "1.41";
     }
 }

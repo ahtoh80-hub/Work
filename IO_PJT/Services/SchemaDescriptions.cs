@@ -228,7 +228,8 @@ namespace IO_PJT.Services
                     ["Reverse"] = "Обратный порядок байт/слов",
                     ["Timeout"] = "Таймаут ответа, мс",
                     ["MaxLength"] = "Максимальная длина пакета Modbus",
-                    ["MasterTemplate"] = "Мастер-шаблон блоков для станции",
+                    ["MasterTemplate"] = "Устарело (F133): мастер-шаблон станции больше не используется — шаблон задаётся по Typno (SCADA_TYPNO_MAP)",
+                    ["Reserve"] = "F133: резервирование мастер-блока — пара main + RESERVE на каждый пакет станции",
                     ["Generate"] = "Генерировать пакеты станции",
                 },
                 [Schema.ScadaTypnoMapTable] = new(StringComparer.OrdinalIgnoreCase)

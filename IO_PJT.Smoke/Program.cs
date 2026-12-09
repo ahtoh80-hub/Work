@@ -75,6 +75,7 @@ namespace IO_PJT.Smoke
             RunTest("29. F130: пропорциональное растягивание колонок таблиц", Test29_F130GridStretch);
             RunTest("30. F131: таблица привязок — имя, ползунок, опечатки", Test30_F131BindingsTable);
             RunTest("31. F132: main+RESERVE — один юнит мастера", Test31_F132MergedReserveUnit);
+            RunTest("32. F133: резервирование станции вместо мастер-шаблона", Test32_F133StationReserveFlag);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

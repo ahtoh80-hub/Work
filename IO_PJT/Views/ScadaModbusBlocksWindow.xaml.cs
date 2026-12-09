@@ -20,10 +20,8 @@ namespace IO_PJT.Views
         public ScadaModbusBlocksWindow()
         {
             InitializeComponent();
-            // F131: ползунок под «Таблица data привязок из IO List» (F130 растягивает колонки,
-            // поэтому штатная полоса прокрутки появляется только при нехватке места).
-            // Экземпляр живёт на подписках событий грида/ползунка.
-            new GridScrollSync(BindingsGrid, BindingsHSlider);
+            // F133: внешний ползунок под таблицей привязок убран (был добавлен в F131) —
+            // прокрутка выполняется штатной горизонтальной полосой самой таблицы.
             Loaded += OnLoadedFirst;
             // PreviewMouseWheel подписан в XAML окна (Window_PreviewMouseWheel)
         }

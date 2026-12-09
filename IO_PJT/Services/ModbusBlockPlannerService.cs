@@ -520,6 +520,22 @@ namespace IO_PJT.Services
                 var rp = group.FirstOrDefault(r => r.HasRes);
                 if (!rp.HasRes) return;
 
+                // F133: признак резервирования станции (SCADA_MB_SLAVE_RULES.Reserve) —
+                // резервные IP есть, но резервирование отключено: пара main+RESERVE не создаётся
+                string ctrlKey = mainPkt.Controller ?? "";
+                MbSlaveIdRule? rrule;
+                bool hasRule133 = (ctrlKey.Length > 0 &&
+                                   ruleByCs.TryGetValue(ctrlKey + "|" + mainPkt.Station, out rrule)) ||
+                                  ruleByStation.TryGetValue(mainPkt.Station, out rrule);
+                if (hasRule133 && !rrule!.Reserve)
+                {
+                    if (reserveIpWarned.Add("off|" + ctrlKey + "|" + mainPkt.Station))
+                        result.Warnings.Add($"F133: {mainPkt.Station}: резервирование отключено " +
+                            "(признак «Резерв. master» в SCADA_MB_SLAVE_RULES) — резервный " +
+                            "мастер-блок не создаётся, хотя резервный IP заполнен");
+                    return;
+                }
+
                 // консистентность резервных IP точек группы (станция должна иметь один
                 // reserve IP) — предупреждение один раз на группу, берётся первый
                 foreach (var r in group)
@@ -552,7 +568,7 @@ namespace IO_PJT.Services
                 {
                     No = no,
                     Station = mainPkt.Station,
-                    Controller = mainPkt.Controller,
+                    Controller = ctrlKey, // F133: тот же контроллер (см. проверку резервирования выше)
                     Ip1 = rp.ResIp1, Ip2 = rp.ResIp2, Ip3 = rp.ResIp3, Ip4 = rp.ResIp4,
                     Port = rp.ResPort,
                     SlaveId = mainPkt.SlaveId,
@@ -957,7 +973,7 @@ namespace IO_PJT.Services
                                    [M_IP_Main], [M_IP_Reserve], [M_IP_Mask_Main], [M_IP_Mask_Reserve],
                                    [M_IP_Port_Main], [M_IP_Port_Reserve], [Protocol], [Speed],
                                    [Parity], [StopBit], [DataBit], [Reverse], [Timeout], [MaxLength],
-                                   [MasterTemplate], [Generate]
+                                   [MasterTemplate], [Generate], [Reserve]
                             FROM [{Schema.ScadaMbSlaveRulesTable}] ORDER BY ID", cn);
                     cmd.CommandTimeout = DbProbe.TimeoutSeconds;
                     using var rd = cmd.ExecuteReader();
@@ -986,7 +1002,9 @@ namespace IO_PJT.Services
                             Timeout = rd.IsDBNull(18) ? 0 : Convert.ToInt32(rd.GetValue(18)),
                             MaxLength = rd.IsDBNull(19) ? 0 : Convert.ToInt32(rd.GetValue(19)),
                             MasterTemplate = rd.IsDBNull(20) ? "" : rd.GetString(20),
-                            Generate = rd.IsDBNull(21) || Convert.ToBoolean(rd.GetValue(21))
+                            Generate = rd.IsDBNull(21) || Convert.ToBoolean(rd.GetValue(21)),
+                            // F133: NULL (старые БД) — резервирование включено (историческое поведение)
+                            Reserve = rd.IsDBNull(22) || Convert.ToBoolean(rd.GetValue(22))
                         };
                         var pm = ResolveEndpointParts(r.IpMain, r.IpMaskMain, r.IpPortMain, r.LegacyIpMain);
                         r.IpMain = pm.Ip; r.IpMaskMain = pm.Mask; r.IpPortMain = pm.Port;
@@ -1033,6 +1051,7 @@ namespace IO_PJT.Services
                     Timeout = r.Timeout,
                     MaxLength = r.MaxLength,
                     MasterTemplate = (r.MasterTemplate ?? "").Trim(),
+                    Reserve = r.Reserve, // F133
                     Generate = r.Generate
                 })
                 .ToList();
@@ -1065,8 +1084,9 @@ namespace IO_PJT.Services
                        ([Controller], [Station], [SlaveId], [IpMain], [IpReserve],
                         [M_IP_Main], [M_IP_Reserve], [M_IP_Mask_Main], [M_IP_Mask_Reserve],
                         [M_IP_Port_Main], [M_IP_Port_Reserve], [Protocol], [Speed],
-                        [Parity], [StopBit], [DataBit], [Reverse], [Timeout], [MaxLength], [MasterTemplate], [Generate])
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", cn, tr);
+                        [Parity], [StopBit], [DataBit], [Reverse], [Timeout], [MaxLength],
+                        [MasterTemplate], [Generate], [Reserve])
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", cn, tr);
                 ins.CommandTimeout = DbProbe.TimeoutSeconds;
                 foreach (var r in list)
                 {
@@ -1092,6 +1112,7 @@ namespace IO_PJT.Services
                     OleDbArgs.Add(ins, r.MaxLength);
                     OleDbArgs.Add(ins, r.MasterTemplate);
                     OleDbArgs.Add(ins, r.Generate);
+                    OleDbArgs.Add(ins, r.Reserve); // F133
                     ins.ExecuteNonQuery();
                 }
                 tr.Commit();
@@ -1240,6 +1261,10 @@ namespace IO_PJT.Services
                     byKey[kv.Key] = rule;
                     if (a.Ctrl.Length == 0) byStation[a.St] = rule;
                 }
+                // F133: у новой станции признак резервирования — по наличию резервного IP
+                // (существующие правила сохраняют выбор пользователя)
+                if (rule.Id == 0 && string.IsNullOrEmpty(rule.IpReserve))
+                    rule.Reserve = a.IpReserve.Length > 0;
                 rule.IpMain = a.IpMain;
                 rule.IpReserve = a.IpReserve;
                 rule.IpMaskMain = a.MaskMain;
