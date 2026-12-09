@@ -30,7 +30,10 @@ namespace IO_PJT.Models
         /// <summary>F9.8: ошибка связывания/обновления адресации Modbus — связь отклонена
         /// (не Modbus-сигнал), DCSTAG не Modbus сигнала. NewValue — текст сообщения
         /// (как в журнале событий). Отображается красным.</summary>
-        ModbusError
+        ModbusError,
+        /// <summary>F140: строка восстановлена из архива IO_LIST_DEL обратно в таблицу (обратный
+        /// перенос F138). NewValue — таблица, OldValue — «ID n» строки архива. Отображается синим.</summary>
+        Restore
     }
 
     /// <summary>
@@ -86,6 +89,7 @@ namespace IO_PJT.Models
             AuditAction.Duplicate => $"задвоение тега: документ «{OldValue ?? "NULL"}» → «{NewValue ?? "NULL"}» (F9.1)",
             AuditAction.ModbusWarning => $"предупреждение связывания Modbus: {NewValue ?? "NULL"} (F9.8)",
             AuditAction.ModbusError => $"ошибка связывания Modbus: {NewValue ?? "NULL"} (F9.8)",
+            AuditAction.Restore => $"восстановлен из IO_LIST_DEL ({OldValue ?? "NULL"}) в {NewValue ?? "NULL"} (F140)",
             _ => $"{OldValue ?? "NULL"} → {NewValue ?? "NULL"}"
         };
     }
@@ -137,6 +141,9 @@ namespace IO_PJT.Models
         public int ModbusWarningCount { get; set; }
         /// <summary>F9.8: ошибки связывания/обновления адресации Modbus (ModbusError).</summary>
         public int ModbusErrorCount { get; set; }
+
+        /// <summary>F140: восстановления строк из архива IO_LIST_DEL (Restore).</summary>
+        public int RestoreCount { get; set; }
 
         /// <summary>Суммарное количество изменений по строке.</summary>
         public int Total { get; set; }

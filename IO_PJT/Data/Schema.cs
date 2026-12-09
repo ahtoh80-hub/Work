@@ -22,6 +22,24 @@
         /// TableCreator.EnsureDeletedTable; старые данные после импорта остаются здесь.</summary>
         public const string DeletedTable = "IO_LIST_DEL";
 
+        /// <summary>F140: служебная колонка архива IO_LIST_DEL — имя таблицы-источника строки
+        /// (в БД может быть несколько таблиц IO_LIST-структуры). Заполняется при любом переносе
+        /// (замена документов, режим «Заменить»); при восстановлении строка возвращается только
+        /// в свою таблицу. Не входит в набор колонок данных IO_LIST (FieldRegistry).</summary>
+        public const string DeletedSourceColumn = "SRC_Table";
+
+        /// <summary>F140: DDL служебной колонки архива (миграция старых БД через ALTER TABLE ADD).</summary>
+        public const string DeletedSourceColumnDdl = DeletedSourceColumn + " TEXT(64)";
+
+        /// <summary>F140: служебная колонка архива — ИСХОДНЫЙ ID строки в таблице-источнике.
+        /// ID самого архива — собственный счётчик Access: строки разных таблиц могут иметь
+        /// одинаковые ID (PRIMARY KEY архива не должен конфликтовать), а восстановление
+        /// возвращает исходный ID, если он свободен в целевой таблице.</summary>
+        public const string DeletedSourceIdColumn = "SRC_ID";
+
+        /// <summary>F140: DDL колонки исходного ID архива.</summary>
+        public const string DeletedSourceIdColumnDdl = DeletedSourceIdColumn + " LONG";
+
         /// <summary>F9: таблица карты адресации Modbus (Register Table Function 02/03/06 +
         /// Interface parameters из файлов IMCS TO DCS Register Table Modbus).</summary>
         public const string ModbusMapTable = "MODBUS_MAP";

@@ -1,0 +1,73 @@
+<Window x:Class="IO_PJT.Views.DeletedArchiveWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Архив удалённых сигналов — IO_LIST_DEL" Width="1150" Height="650"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+
+    <!-- F140: архив перенесённых сигналов (F138) — просмотр, поиск и ОБРАТНЫЙ перенос строк
+         в текущую таблицу. Строки с тегом, который уже есть в таблице, остаются в архиве. -->
+    <DockPanel Margin="8">
+
+        <!-- Верхняя строка: команды слева + фильтры (прокрутка при нехватке ширины) -->
+        <Border DockPanel.Dock="Top" Padding="4" Margin="0,0,0,6">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <Button Content="Показать" Command="{Binding RefreshCommand}" Margin="0,0,6,0" MinWidth="90" />
+                    <Button Content="Восстановить выбранные" Command="{Binding RestoreSelectedCommand}" Margin="0,0,6,0"
+                            ToolTip="Вернуть выбранные строки из IO_LIST_DEL в текущую таблицу (полная копия строки; исходный ID сохраняется, если свободен)" />
+                    <Button Content="Восстановить все по фильтру" Command="{Binding RestoreAllCommand}" Margin="0,0,6,0"
+                            ToolTip="Вернуть все строки, попавшие под текущий фильтр (с подтверждением)" />
+                    <Button Content="Выгрузить в Excel..." Command="{Binding ExportCommand}" Margin="0,0,10,0" />
+                </StackPanel>
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                              ToolTip="При нехватке ширины окна фильтры прокручиваются по горизонтали">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Tag:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <TextBox Width="150" Text="{Binding FilterTag, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="Файл:" VerticalAlignment="Center" Margin="12,0,4,0"
+                                   ToolTip="Подстрока имени файла-источника (REV_FileName)" />
+                        <TextBox Width="150" Text="{Binding FilterFileName, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="Вкладка:" VerticalAlignment="Center" Margin="12,0,4,0"
+                                   ToolTip="Подстрока вкладки-источника (REV_Sheet)" />
+                        <TextBox Width="100" Text="{Binding FilterSheet, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="Система:" VerticalAlignment="Center" Margin="12,0,4,0"
+                                   ToolTip="Подстрока системы (System)" />
+                        <TextBox Width="90" Text="{Binding FilterSystem, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Text="С:" VerticalAlignment="Center" Margin="12,0,4,0" />
+                        <DatePicker Width="120" SelectedDate="{Binding From}" />
+                        <TextBlock Text="По:" VerticalAlignment="Center" Margin="12,0,4,0" />
+                        <DatePicker Width="120" SelectedDate="{Binding To}" />
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Статус: всего в архиве / по фильтру / показано -->
+        <Border DockPanel.Dock="Bottom" Padding="4,6">
+            <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+        </Border>
+
+        <DataGrid x:Name="grid" ItemsSource="{Binding Rows}" IsReadOnly="True" AutoGenerateColumns="False"
+                  CanUserAddRows="False" SelectionMode="Extended" SelectionUnit="FullRow"
+                  HeadersVisibility="Column"
+                  SelectionChanged="Grid_SelectionChanged">
+            <DataGrid.RowStyle>
+                <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                    <Setter Property="ToolTip" Value="{Binding Reason}" />
+                </Style>
+            </DataGrid.RowStyle>
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="ID (архив)" Binding="{Binding Id}" Width="75" />
+                <DataGridTextColumn Header="Tag" Binding="{Binding Tag}" Width="170" />
+                <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" />
+                <DataGridTextColumn Header="Система" Binding="{Binding System}" Width="90" />
+                <DataGridTextColumn Header="Тип" Binding="{Binding IoType}" Width="95" />
+                <DataGridTextColumn Header="Документ (файл :: вкладка)" Binding="{Binding Document}" Width="270" />
+                <DataGridTextColumn Header="Причина переноса (REV_Description)" Binding="{Binding Reason}" Width="230" />
+                <DataGridTextColumn Header="Изменён"
+                                    Binding="{Binding DateModified, StringFormat=dd.MM.yyyy HH:mm}" Width="115" />
+                <DataGridTextColumn Header="Таблица-источник (SRC_Table)" Binding="{Binding SourceTable}" Width="170" />
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</Window>

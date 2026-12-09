@@ -101,8 +101,9 @@ namespace IO_PJT.Services
 
         /// <summary>F138: гарантия таблицы перенесённых удаляемых сигналов IO_LIST_DEL — структура =
         /// IO_LIST (все колонки + ID), без уникального индекса Tag (история переносов: тег может
-        /// попасть повторно). Идемпотентно; вызывается перед импортом и при открытии базы, чтобы
-        /// перенос удаляемых строк (замена документов / режим «Заменить») не падал без таблицы.</summary>
+        /// попасть повторно). F140: плюс служебная колонка SRC_Table (таблица-источник строки).
+        /// Идемпотентно; вызывается перед импортом и при открытии базы, чтобы перенос удаляемых
+        /// строк (замена документов / режим «Заменить») не падал без таблицы.</summary>
         public void EnsureDeletedTable()
         {
             if (!DatabaseExists()) return;
@@ -112,6 +113,13 @@ namespace IO_PJT.Services
             }
             else
                 EnsureColumns(Schema.DeletedTable); // миграция: недостающие колонки (как у IO_LIST)
+
+            // F140: служебные колонки источника — миграция архивов, созданных в F138
+            var cols = new HashSet<string>(GetColumns(Schema.DeletedTable), StringComparer.OrdinalIgnoreCase);
+            if (!cols.Contains(Schema.DeletedSourceColumn))
+                Execute($"ALTER TABLE [{Schema.DeletedTable}] ADD COLUMN {Schema.DeletedSourceColumnDdl}");
+            if (!cols.Contains(Schema.DeletedSourceIdColumn))
+                Execute($"ALTER TABLE [{Schema.DeletedTable}] ADD COLUMN {Schema.DeletedSourceIdColumnDdl}");
         }
 
         /// <summary>Колонки таблицы в порядке следования.</summary>
@@ -152,12 +160,11 @@ namespace IO_PJT.Services
             }
             if (!tables.Contains("MappingTemplates"))
                 Execute(Schema.CreateMappingTemplatesTable);
-            // F138: таблица перенесённых удаляемых сигналов (полная копия строк IO_LIST) —
-            // гарантия, чтобы перенос при импорте не зависел от того, открывали ли окно импорта
-            if (!tables.Contains(Schema.DeletedTable))
-                Execute(Schema.CreateTable(Schema.DeletedTable));
-            else
-                EnsureColumns(Schema.DeletedTable); // миграция новых колонок IO_LIST
+            // F138/F140: таблица перенесённых удаляемых сигналов (полная копия строк IO_LIST +
+            // служебная SRC_Table) — гарантия, чтобы перенос при импорте и восстановление не
+            // зависели от того, открывали ли окно импорта. EnsureDeletedTable идемпотентен и
+            // добавляет колонки в архив, созданный в F138.
+            EnsureDeletedTable();
             if (!tables.Contains(Schema.ModbusMapTable))
             {
                 Execute(Schema.CreateModbusMapTable);

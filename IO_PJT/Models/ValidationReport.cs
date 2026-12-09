@@ -45,7 +45,12 @@ namespace IO_PJT.Models
         W007_DuplicateTagRecorded = 107,
         /// <summary>F9.1: задвоение тега между документами — тег уже существует в БД из другого
         /// документа (файл + вкладка); в аудит записана равноправная запись Duplicate (жёлтым).</summary>
-        W008_DuplicateTagOtherDoc = 108
+        W008_DuplicateTagOtherDoc = 108,
+        /// <summary>F139: выбраны заменяемые документы, но в таблице не нашлось ни одной строки этих
+        /// документов — замена ничего не пометила и не перенесла (обычно несовпадение имени файла/
+        /// вкладки). Диагностическое предупреждение вместо «тихого нуля»: новые строки импортированы,
+        /// старые остались в IO_LIST как есть.</summary>
+        W009_ReplaceDocumentNotFound = 109
     }
 
     /// <summary>Одна ошибка/предупреждение валидации с указанием Tag и поля.</summary>
@@ -132,6 +137,13 @@ namespace IO_PJT.Models
         /// при замене документов + все строки режима «Заменить». Старые данные остаются в архиве.</summary>
         public int MovedToDeleted { get; set; }
 
+        /// <summary>F139: строк документов-заменителей сверено с новой версией файла (кандидаты на
+        /// перенос/перелиновку). 0 при выбранных документах — замена не нашла записи (W009).</summary>
+        public int ReplaceScanned { get; set; }
+
+        /// <summary>F139: строк перелиновано на новый документ (выжившие теги, F2.16).</summary>
+        public int Relined { get; set; }
+
         /// <summary>F2.17: записано копий повторяющихся тегов в IO_LIST_DublicateTag
         /// (все строки с повторяющимся тегом, включая первую).</summary>
         public int DuplicateCopies { get; set; }
@@ -151,6 +163,8 @@ namespace IO_PJT.Models
             $"Считано: {RowsRead}; добавлено: {Inserted}; обновлено: {Updated}; " +
             $"без изменений: {Unchanged}; конфликтов: {Conflicts}; " +
             (MovedToDeleted > 0 ? $"перенесено в {Data.Schema.DeletedTable}: {MovedToDeleted}; " : "") +
+            (ReplaceScanned > 0 || Relined > 0
+                ? $"сверено с документами: {ReplaceScanned}; перелиновано: {Relined}; " : "") +
             (DuplicateCopies > 0 ? $"копий в {Data.Schema.DuplicateTable}: {DuplicateCopies}; " : "") +
             (DuplicatesOtherDoc > 0 ? $"задвоений между документами: {DuplicatesOtherDoc}; " : "") +
             (MassMarkersSkipped > 0 ? $"массовых маркеров пропущено: {MassMarkersSkipped}; " : "") +

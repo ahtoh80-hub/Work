@@ -34,6 +34,11 @@ namespace IO_PJT.Services
         private static string ColList =>
             "ID, " + string.Join(", ", FieldRegistry.Columns.Select(c => $"[{c}]"));
 
+        /// <summary>F140: список колонок данных без ID (ID архива — собственный счётчик, исходный
+        /// ID хранится в SRC_ID): для копирования строк в IO_LIST_DEL и обратно.</summary>
+        private static string DataColList =>
+            string.Join(", ", FieldRegistry.Columns.Select(c => $"[{c}]"));
+
         private static string ParamList => string.Join(", ", FieldRegistry.Columns.Select(_ => "?"));
 
         private OleDbConnection Open()
@@ -524,19 +529,25 @@ namespace IO_PJT.Services
 
         // ===== F138: перенос удаляемых сигналов в IO_LIST_DEL =====
 
-        /// <summary>F138: SQL копирования строк в IO_LIST_DEL — все колонки + ID (полная копия строки
-        /// IO_LIST: архив старых данных после импорта). where — условие отбора (null — все строки).</summary>
+        /// <summary>F138/F140: SQL копирования строк в IO_LIST_DEL — все колонки данных (без ID) +
+        /// исходный ID (SRC_ID) + таблица-источник (SRC_Table). where — условие отбора (null — все
+        /// строки). ID архива — собственный счётчик: строки разных таблиц с одинаковыми ID
+        /// не конфликтуют (PRIMARY KEY архива). Параметр — первое «?» в тексте запроса (SRC_Table).</summary>
         private string CopyToDeletedSql(string? where) =>
-            $"INSERT INTO [{Schema.DeletedTable}] ({ColList}) SELECT {ColList} FROM [{TableName}]" +
+            $"INSERT INTO [{Schema.DeletedTable}] ({DataColList}, [{Schema.DeletedSourceIdColumn}], " +
+            $"[{Schema.DeletedSourceColumn}]) " +
+            $"SELECT {DataColList}, [ID], ? FROM [{TableName}]" +
             (string.IsNullOrWhiteSpace(where) ? "" : " WHERE " + where);
 
         /// <summary>F138: копия строки [id] в IO_LIST_DEL + DELETE из целевой таблицы в переданной
-        /// транзакции. false — строки уже нет (перенесена/удалена ранее).</summary>
+        /// транзакции. false — строки уже нет (перенесена/удалена ранее).
+        /// F140: в архив пишется таблица-источник (SRC_Table).</summary>
         private bool CopyAndDeleteRow(OleDbConnection cn, OleDbTransaction tr, long id)
         {
             using (var copy = new OleDbCommand(CopyToDeletedSql("[ID] = ?"), cn, tr))
             {
                 copy.CommandTimeout = DbProbe.TimeoutSeconds;
+                OleDbArgs.Add(copy, TableName); // F140: первое «?» — SRC_Table
                 OleDbArgs.Add(copy, id);
                 if (copy.ExecuteNonQuery() == 0) return false;
             }
@@ -570,6 +581,7 @@ namespace IO_PJT.Services
                 using (var copy = new OleDbCommand(CopyToDeletedSql(null), cn, tr))
                 {
                     copy.CommandTimeout = DbProbe.TimeoutSeconds;
+                    OleDbArgs.Add(copy, TableName); // F140: SRC_Table — таблица-источник
                     copy.ExecuteNonQuery();
                 }
                 using (var del = new OleDbCommand($"DELETE FROM [{TableName}]", cn, tr))
@@ -641,61 +653,279 @@ namespace IO_PJT.Services
             return moved;
         }
 
+        // ===== F140: архив IO_LIST_DEL — просмотр и восстановление строк =====
+
+        /// <summary>F140: WHERE по фильтру архива — подстроки (LIKE, «%» + Esc) и период по
+        /// REV_DateModified. Параметры добавляются в args в порядке появления «?».</summary>
+        private static string DeletedWhere(DeletedFilter filter, List<object> args)
+        {
+            var parts = new List<string>();
+            void Like(string column, string? value)
+            {
+                if (string.IsNullOrWhiteSpace(value)) return;
+                parts.Add($"[{column}] LIKE ?");
+                args.Add("%" + Esc(value.Trim()) + "%");
+            }
+            Like("Tag", filter.Tag);
+            Like("REV_FileName", filter.FileName);
+            Like("REV_Sheet", filter.Sheet);
+            Like("System", filter.System);
+            if (filter.From.HasValue)
+            {
+                parts.Add("[REV_DateModified] >= ?");
+                args.Add(filter.From.Value.Date);
+            }
+            if (filter.To.HasValue)
+            {
+                parts.Add("[REV_DateModified] < ?"); // включительно по день «По»
+                args.Add(filter.To.Value.Date.AddDays(1));
+            }
+            return parts.Count == 0 ? "" : " WHERE " + string.Join(" AND ", parts);
+        }
+
+        /// <summary>F140: строки архива для окна «Архив удалённых сигналов» (новые первыми).
+        /// Возвращаются только поля отображения; полная копия строки остаётся в IO_LIST_DEL.</summary>
+        public List<DeletedPointRow> GetDeleted(DeletedFilter? filter = null)
+        {
+            filter ??= new DeletedFilter();
+            var args = new List<object>();
+            string where = DeletedWhere(filter, args);
+            string top = filter.Limit > 0 ? $"TOP {filter.Limit} " : "";
+            string sql = $"SELECT {top}[ID], [Tag], [Title], [System], [IoType], [REV_FileName], [REV_Sheet], " +
+                         $"[REV_Description], [REV_DateModified], [{Schema.DeletedSourceColumn}], " +
+                         $"[{Schema.DeletedSourceIdColumn}] " +
+                         $"FROM [{Schema.DeletedTable}]{where} ORDER BY [ID] DESC";
+            var list = new List<DeletedPointRow>();
+            using var scope = Scope(); var cn = scope.Cn;
+            using var cmd = Cmd(sql, cn);
+            foreach (var a in args) OleDbArgs.Add(cmd, a);
+            using var rd = cmd.ExecuteReader();
+            while (rd.Read())
+            {
+                list.Add(new DeletedPointRow
+                {
+                    Id = Convert.ToInt64(rd[0]),
+                    Tag = rd[1]?.ToString() ?? "",
+                    Title = rd.IsDBNull(2) ? null : rd[2]?.ToString(),
+                    System = rd.IsDBNull(3) ? null : rd[3]?.ToString(),
+                    IoType = rd.IsDBNull(4) ? null : rd[4]?.ToString(),
+                    FileName = rd.IsDBNull(5) ? null : rd[5]?.ToString(),
+                    Sheet = rd.IsDBNull(6) ? null : rd[6]?.ToString(),
+                    Description = rd.IsDBNull(7) ? null : rd[7]?.ToString(),
+                    DateModified = rd.IsDBNull(8) ? null : Convert.ToDateTime(rd[8]),
+                    SourceTable = rd.IsDBNull(9) ? null : rd[9]?.ToString(),
+                    SourceId = rd.IsDBNull(10) ? null : Convert.ToInt64(rd[10])
+                });
+            }
+            return list;
+        }
+
+        /// <summary>F140: количество строк архива по фильтру (для статуса «всего/показано»).</summary>
+        public int CountDeleted(DeletedFilter? filter = null)
+        {
+            filter ??= new DeletedFilter();
+            var args = new List<object>();
+            string where = DeletedWhere(filter, args);
+            using var scope = Scope(); var cn = scope.Cn;
+            using var cmd = Cmd($"SELECT COUNT(*) FROM [{Schema.DeletedTable}]{where}", cn);
+            foreach (var a in args) OleDbArgs.Add(cmd, a);
+            return Convert.ToInt32(cmd.ExecuteScalar());
+        }
+
+        /// <summary>F140: есть ли в таблице строка с таким значением колонки (в транзакции).</summary>
+        private static bool ValueExists(OleDbConnection cn, OleDbTransaction tr, string table,
+            string column, object value)
+        {
+            using var cmd = new OleDbCommand($"SELECT COUNT(*) FROM [{table}] WHERE [{column}] = ?", cn, tr);
+            cmd.CommandTimeout = DbProbe.TimeoutSeconds;
+            OleDbArgs.Add(cmd, value);
+            return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+        }
+
+        /// <summary>F140: копирование строки архива в целевую таблицу (обратный перенос F138).
+        /// withId = true — восстанавливается исходный ID (SRC_ID), false — ID выдаёт счётчик Access
+        /// (исходный ID занят другой записью или не сохранён в старых записях архива).</summary>
+        private bool InsertFromDeleted(OleDbConnection cn, OleDbTransaction tr, long id, bool withId)
+        {
+            string cols = withId ? $"ID, {DataColList}" : DataColList;
+            string select = withId
+                ? $"[{Schema.DeletedSourceIdColumn}], {DataColList}"
+                : DataColList;
+            using var cmd = new OleDbCommand(
+                $"INSERT INTO [{TableName}] ({cols}) SELECT {select} FROM [{Schema.DeletedTable}] WHERE [ID] = ?",
+                cn, tr);
+            cmd.CommandTimeout = DbProbe.TimeoutSeconds;
+            OleDbArgs.Add(cmd, id);
+            return cmd.ExecuteNonQuery() > 0;
+        }
+
+
+        /// <summary>F140: восстановление строк архива обратно в таблицу — обратный перенос F138:
+        /// INSERT в целевую таблицу + DELETE из IO_LIST_DEL в одной транзакции. Правила:
+        /// (1) строка из другой таблицы (SRC_Table) не восстанавливается; (2) тег, уже существующий
+        /// в таблице, не дублируется (уникальный индекс UX_..._Tag) — строка остаётся в архиве;
+        /// (3) исходный ID сохраняется, если он свободен, иначе строка получает новый ID.
+        /// Аудит: действие Restore («восстановлен из IO_LIST_DEL»). Работает в сессии импорта (F2.9).</summary>
+        public RestoreResult RestoreIdsFromDeleted(IReadOnlyCollection<long> ids)
+        {
+            var result = new RestoreResult();
+            if (ids == null || ids.Count == 0) return result;
+
+            using var scope = Scope(); var cn = scope.Cn;
+            bool ownTr = _sessionTr == null;
+            using var trOwn = ownTr ? cn.BeginTransaction() : null;
+            var tr = trOwn ?? _sessionTr!;
+            try
+            {
+                foreach (var id in ids.Distinct())
+                {
+                    string tag = "";
+                    string? srcTable = null, fileName = null, sheet = null, system = null;
+                    long? srcId = null;
+                    bool found = false;
+                    using (var sel = new OleDbCommand(
+                        $"SELECT [Tag], [{Schema.DeletedSourceColumn}], [REV_FileName], [REV_Sheet], [System], " +
+                        $"[{Schema.DeletedSourceIdColumn}] " +
+                        $"FROM [{Schema.DeletedTable}] WHERE [ID] = ?", cn, tr))
+                    {
+                        sel.CommandTimeout = DbProbe.TimeoutSeconds;
+                        OleDbArgs.Add(sel, id);
+                        using var rd = sel.ExecuteReader();
+                        if (rd.Read())
+                        {
+                            found = true;
+                            tag = rd[0]?.ToString() ?? "";
+                            srcTable = rd.IsDBNull(1) ? null : rd[1]?.ToString();
+                            fileName = rd.IsDBNull(2) ? null : rd[2]?.ToString();
+                            sheet = rd.IsDBNull(3) ? null : rd[3]?.ToString();
+                            system = rd.IsDBNull(4) ? null : rd[4]?.ToString();
+                            srcId = rd.IsDBNull(5) ? null : Convert.ToInt64(rd[5]); // F140: исходный ID
+                        }
+                    }
+                    if (!found)
+                    {
+                        result.SkippedMissing++;
+                        result.Details.Add(($"(ID {id})", "строки уже нет в архиве"));
+                        continue;
+                    }
+                    // F140: чужая таблица — восстанавливать в текущую нельзя (данные другой таблицы)
+                    if (!string.IsNullOrWhiteSpace(srcTable) &&
+                        !string.Equals(srcTable.Trim(), TableName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        result.SkippedForeignTable++;
+                        result.Details.Add((tag, $"строка перенесена из таблицы [{srcTable}]"));
+                        continue;
+                    }
+                    // F140: уникальный индекс Tag — существующий тег не дублируем
+                    if (tag.Length > 0 && ValueExists(cn, tr, TableName, "Tag", tag))
+                    {
+                        result.SkippedExistingTag++;
+                        result.Details.Add((tag, "тег уже есть в таблице — строка оставлена в архиве"));
+                        continue;
+                    }
+                    bool keepId = srcId.HasValue && !ValueExists(cn, tr, TableName, "ID", srcId.Value);
+                    if (!InsertFromDeleted(cn, tr, id, keepId))
+                    {
+                        result.SkippedMissing++;
+                        result.Details.Add((tag, "не удалось скопировать строку из архива"));
+                        continue;
+                    }
+                    if (!keepId) result.IdRegenerated++;
+                    using (var del = new OleDbCommand(
+                        $"DELETE FROM [{Schema.DeletedTable}] WHERE [ID] = ?", cn, tr))
+                    {
+                        del.CommandTimeout = DbProbe.TimeoutSeconds;
+                        OleDbArgs.Add(del, id);
+                        del.ExecuteNonQuery();
+                    }
+                    if (WriteAudit)
+                        _audit.Record(TableName, tag, AuditAction.Restore, Schema.DeletedTable,
+                            srcId.HasValue ? $"ID архива {id}, исходный ID {srcId}" : $"ID архива {id}",
+                            TableName, fileName, system, sheet);
+                    result.Restored++;
+                }
+                if (ownTr) tr.Commit();
+            }
+            catch (Exception ex)
+            {
+                if (ownTr) tr.Rollback();
+                _log.Error($"Ошибка восстановления строк из [{Schema.DeletedTable}] в [{TableName}]: {ex.Message}");
+                throw;
+            }
+
+            if (result.Restored > 0)
+                _log.Warn($"[{TableName}]: восстановлено из [{Schema.DeletedTable}] строк: {result.Restored}" +
+                          (result.IdRegenerated > 0 ? $" (с новым ID: {result.IdRegenerated})" : "") +
+                          $"; пропущено: {result.Skipped}");
+            else
+                _log.Info($"[{TableName}]: восстановление из [{Schema.DeletedTable}]: " +
+                          $"восстановлено 0, пропущено {result.Skipped}");
+            return result;
+        }
+
         // ===== F2.11/F2.16: замена документа (документ = файл + вкладка) =====
 
-        /// <summary>Список документов таблицы (DISTINCT пары непустой REV_FileName + REV_Sheet)
-        /// — для диалога «взамен какого». Старые записи без вкладки — Sheet = null.</summary>
+        /// <summary>Список документов таблицы (пары непустой REV_FileName + REV_Sheet)
+        /// — для диалога «взамен какого». Старые записи без вкладки — Sheet = null.
+        /// F139: имена нормализуются (DocumentRef — пробелы по краям снимаются) и пары
+        /// дедуплицируются без учёта регистра: « SIS-EN» и «SIS-EN» — один документ,
+        /// а не два пункта в диалоге. Исходные значения в БД не меняются.</summary>
         public List<(string FileName, string? Sheet)> GetDocuments()
         {
             var list = new List<(string, string?)>();
+            var seen = new HashSet<string>(StringComparer.Ordinal); // F139: ключ DocumentRef
             using var scope = Scope(); var cn = scope.Cn;
-            string sql = $@"SELECT DISTINCT [REV_FileName], [REV_Sheet] FROM [{TableName}]
+            string sql = $@"SELECT [REV_FileName], [REV_Sheet] FROM [{TableName}]
                 WHERE [REV_FileName] IS NOT NULL AND [REV_FileName] <> ''
                 ORDER BY [REV_FileName], [REV_Sheet]";
             using var cmd = Cmd(sql, cn);
             using var rd = cmd.ExecuteReader();
             while (rd.Read())
             {
-                var v = rd[0]?.ToString();
-                if (string.IsNullOrWhiteSpace(v)) continue;
-                string? sheet = rd.IsDBNull(1) ? null : rd[1]?.ToString();
-                if (string.IsNullOrWhiteSpace(sheet)) sheet = null; // старые записи — «без вкладки»
-                list.Add((v!, sheet));
+                string file = DocumentRef.File(rd[0]?.ToString());
+                if (file.Length == 0) continue;
+                string? sheet = DocumentRef.Sheet(rd.IsDBNull(1) ? null : rd[1]?.ToString());
+                if (!seen.Add(DocumentRef.Key(file, sheet))) continue; // F139: дубль после нормализации
+                list.Add((file, sheet));
             }
+            list.Sort((a, b) => string.CompareOrdinal(
+                DocumentRef.Key(a.Item1, a.Item2), DocumentRef.Key(b.Item1, b.Item2)));
             return list;
         }
 
-        /// <summary>F2.11/F2.16/F2.17 + F138: замена документов (мультивыбор — ревизии/вкладки): теги
+        /// <summary>F2.11/F2.16/F2.17 + F138/F139: замена документов (мультивыбор — ревизии/вкладки): теги
         /// каждого документа из replacedDocs, отсутствующие в tagsInFile (новая вкладка), получают
         /// причину в REV_Description (MarkedDelete, красным в аудите) и ПЕРЕНОСЯТСЯ в IO_LIST_DEL —
         /// полная копия строки (все колонки + ID) + DELETE из целевой таблицы в одной транзакции;
         /// выжившие переносятся на новый документ (file + sheet) с OldValue = реальный прежний документ
         /// записи. Записи, уже принадлежащие новому документу, не переносятся (идемпотентность).
-        /// См. IIOListRepository.</summary>
-        public List<string> MarkMissingTagsForDeletion(IReadOnlySet<string> tagsInFile,
+        /// F139: документ сравнивается через DocumentRef (пробелы по краям и регистр не важны), а
+        /// отбор строк документов-заменителей идёт В ПАМЯТИ: прежний SQL `[REV_Sheet] = ?` не находил
+        /// записи с именем вкладки « SIS-EN» по значению «SIS-EN» (0 строк → замена молча не работала).
+        /// Возвращает ReplaceDocumentResult: перенесённые теги + счётчики «сверено/перелиновано» для
+        /// диагностики (W009 — документы выбраны, а сверено 0 строк). См. IIOListRepository.</summary>
+        public ReplaceDocumentResult MarkMissingTagsForDeletion(IReadOnlySet<string> tagsInFile,
             IReadOnlyList<(string FileName, string? Sheet)> replacedDocs, string newFileName, string? newSheet)
         {
-            var marked = new List<string>();
-            if (replacedDocs.Count == 0) return marked;
+            var result = new ReplaceDocumentResult();
+            if (replacedDocs.Count == 0) return result;
 
             string marker = $"Удаляются, отсутствуют в последней версии файла {newFileName}";
-            string? destSheet = string.IsNullOrWhiteSpace(newSheet) ? null : newSheet!.Trim();
+            string? destSheet = DocumentRef.Sheet(newSheet);
 
-            static string? NormSheet(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
-
-            // Нормализация списка документов-заменителей (F2.17): дедупликация пар «файл + вкладка»
-            var docs = replacedDocs
-                .Select(d => (FileName: d.FileName.Trim(), Sheet: NormSheet(d.Sheet)))
-                .Where(d => d.FileName.Length > 0)
-                .Distinct()
-                .ToList();
-            if (docs.Count == 0) return marked;
-
-            // WHERE по всем выбранным парам: OR-условия с параметрами OleDb (F2.17);
-            // документ без вкладки (старые записи) матчится с NULL/пустым REV_Sheet
-            string where = string.Join(" OR ", docs.Select(d => d.Sheet == null
-                ? "([REV_FileName] = ? AND ([REV_Sheet] IS NULL OR [REV_Sheet] = ''))"
-                : "([REV_FileName] = ? AND [REV_Sheet] = ?)"));
+            // Нормализация списка документов-заменителей (F2.17/F139): дедупликация по ключу
+            // DocumentRef — « SIS-EN» и «SIS-EN» это один документ, а не два прохода
+            var docs = new List<(string FileName, string? Sheet)>();
+            var docKeys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var d in replacedDocs)
+            {
+                string file = DocumentRef.File(d.FileName);
+                var sheet = DocumentRef.Sheet(d.Sheet);
+                if (file.Length == 0) continue;
+                if (docKeys.Add(DocumentRef.Key(file, sheet))) docs.Add((file, sheet));
+            }
+            if (docs.Count == 0) return result;
+            result.Documents.AddRange(docs);
 
             using var scope = Scope(); var cn = scope.Cn;
             bool ownTr = _sessionTr == null;
@@ -704,29 +934,28 @@ namespace IO_PJT.Services
 
             try
             {
-                // Строки документов-заменителей: SELECT по OR-парам (F2.17); в выборку входит
-                // и прежний документ каждой записи (REV_FileName/REV_Sheet) — для аудита OldValue
+                // F139: читаем строки с непустым документом и отбираем документы-заменители В ПАМЯТИ
+                // (DocumentRef: без пробелов по краям, без учёта регистра). Прежний SQL-WHERE по
+                // равенству не находил « SIS-EN» по «SIS-EN» — замена молча не срабатывала.
                 var missing = new List<(long Id, string Tag, string? OldDesc, string? System, string? OwnFile, string? OwnSheet)>();
                 var survivors = new List<(long Id, string Tag, string? System, string? OwnFile, string? OwnSheet)>();
                 using (var cmd = new OleDbCommand(
                     $@"SELECT [ID], [Tag], [REV_Description], [System], [REV_FileName], [REV_Sheet] FROM [{TableName}]
-                        WHERE {where}", cn, tr))
+                        WHERE [REV_FileName] IS NOT NULL AND [REV_FileName] <> ''", cn, tr))
                 {
                     cmd.CommandTimeout = DbProbe.TimeoutSeconds;
-                    foreach (var d in docs)
-                    {
-                        OleDbArgs.Add(cmd, d.FileName);
-                        if (d.Sheet != null) OleDbArgs.Add(cmd, d.Sheet);
-                    }
                     using var rd = cmd.ExecuteReader();
                     while (rd.Read())
                     {
+                        string? ownFile = rd.IsDBNull(4) ? null : rd[4]?.ToString(); // прежний документ записи (F2.17)
+                        string? ownSheet = rd.IsDBNull(5) ? null : rd[5]?.ToString();
+                        // F139: документ строки должен совпасть с одним из заменяемых
+                        if (!docKeys.Contains(DocumentRef.Key(ownFile, ownSheet))) continue;
                         long id = Convert.ToInt64(rd[0]);
                         string tag = rd[1]?.ToString() ?? "";
                         string? oldDesc = rd.IsDBNull(2) ? null : rd[2]?.ToString();
                         string? sys = rd.IsDBNull(3) ? null : rd[3]?.ToString(); // F7.6: система записи
-                        string? ownFile = rd.IsDBNull(4) ? null : rd[4]?.ToString(); // прежний документ записи (F2.17)
-                        string? ownSheet = rd.IsDBNull(5) ? null : rd[5]?.ToString();
+                        result.Scanned++;
                         if (tagsInFile.Contains(tag)) survivors.Add((id, tag, sys, ownFile, ownSheet));
                         else missing.Add((id, tag, oldDesc, sys, ownFile, ownSheet));
                     }
@@ -756,15 +985,15 @@ namespace IO_PJT.Services
                                 newFileName, sys, destSheet); // F7.6/F7.7: инициирующий документ — новый файл+вкладка
                     }
                     // F138: перенос в IO_LIST_DEL (копия + DELETE) в той же транзакции импорта
-                    if (CopyAndDeleteRow(cn, tr, id)) marked.Add(tag);
+                    if (CopyAndDeleteRow(cn, tr, id)) result.Tags.Add(tag);
                 }
 
                 // Выжившие теги документов переносятся на новый документ (корректная линовка версий);
                 // записи уже нового документа не трогаются — повторный импорт идемпотентен (F2.16)
                 foreach (var (id, tag, sys, ownFile, ownSheet) in survivors)
                 {
-                    bool alreadyNewDoc = string.Equals(ownFile ?? "", newFileName, StringComparison.OrdinalIgnoreCase) &&
-                                         string.Equals(ownSheet ?? "", destSheet ?? "", StringComparison.OrdinalIgnoreCase);
+                    // F139: сравнение документа через DocumentRef (пробелы по краям/регистр не важны)
+                    bool alreadyNewDoc = DocumentRef.Same(ownFile, ownSheet, newFileName, destSheet);
                     if (alreadyNewDoc) continue;
 
                     using (var cmd = new OleDbCommand(
@@ -777,6 +1006,7 @@ namespace IO_PJT.Services
                         OleDbArgs.Add(cmd, id);
                         cmd.ExecuteNonQuery();
                     }
+                    result.Relined++; // F139: счётчик перелиновки (диагностика «тихого нуля»)
                     if (WriteAudit)
                     {
                         // F2.17: OldValue — реальный прежний документ записи (в мульти-замене записи
@@ -784,7 +1014,9 @@ namespace IO_PJT.Services
                         _audit.Record(TableName, tag, AuditAction.Update, "REV_FileName", ownFile, newFileName,
                             newFileName, sys, destSheet); // F7.6/F7.7: инициирующий документ — новый файл+вкладка
                         // F2.16: смена вкладки документа у выжившей записи — отдельная строка аудита
-                        if (!string.Equals(ownSheet ?? "", destSheet ?? "", StringComparison.OrdinalIgnoreCase))
+                        // (F139: « SIS-EN» и «SIS-EN» — одна вкладка, лишней записи аудита не будет)
+                        if (!string.Equals(DocumentRef.Sheet(ownSheet) ?? "", destSheet ?? "",
+                                StringComparison.OrdinalIgnoreCase))
                             _audit.Record(TableName, tag, AuditAction.Update, "REV_Sheet", ownSheet, destSheet,
                                 newFileName, sys, destSheet);
                     }
@@ -799,10 +1031,14 @@ namespace IO_PJT.Services
                 throw;
             }
 
-            if (marked.Count > 0)
+            if (result.Moved > 0)
                 _log.Warn($"Замена документов ({docs.Count}): {DescribeDocs(docs)} — перенесено в " +
-                          $"[{Schema.DeletedTable}]: {marked.Count} (аудит MarkedDelete, красным)");
-            return marked;
+                          $"[{Schema.DeletedTable}]: {result.Moved} (аудит MarkedDelete, красным); " +
+                          $"перелиновано: {result.Relined}; сверено строк: {result.Scanned}");
+            else
+                _log.Info($"Замена документов ({docs.Count}): {DescribeDocs(docs)} — " +
+                          $"сверено строк: {result.Scanned}; перелиновано: {result.Relined}; переносить нечего");
+            return result;
 
             static string DescribeDocs(List<(string FileName, string? Sheet)> docs) =>
                 string.Join(", ", docs.Select(d => d.Sheet == null ? $"«{d.FileName}» (без вкладки)" : $"«{d.FileName}» :: «{d.Sheet}»"));

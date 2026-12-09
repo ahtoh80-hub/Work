@@ -221,6 +221,25 @@
         /// UI: import mode renamed to "Заменить (старое → IO_LIST_DEL)", a confirmation before the
         /// replacing import names the archive, the replace-documents dialog and the help text updated,
         /// report shows "перенесено в IO_LIST_DEL: N" (ImportReport.MovedToDeleted). Test 36 (592 checks).
+        /// 1.47 = F139 + F140. F139: document identity (file + sheet) is compared through the new
+        /// DocumentRef helper — leading/trailing whitespace (incl. NBSP) and case are ignored. Root cause
+        /// found in a real DB: REV_Sheet was stored as " SIS-EN" while the replacement search used
+        /// [REV_Sheet] = 'SIS-EN', which returned 0 rows, so missing tags were never marked or moved
+        /// ("silent zero"). GetDocuments normalizes/deduplicates the document list, the replacement
+        /// matches rows IN MEMORY (no SQL equality), returns ReplaceDocumentResult (Tags/Scanned/Relined),
+        /// ImportService emits W009_ReplaceDocumentNotFound when the chosen documents match 0 rows and
+        /// logs "сверено/перелиновано", ImportReport got ReplaceScanned/Relined (Summary shows them),
+        /// IsSameDocument/IsReplacedDocument use DocumentRef (no false Duplicate). F140: the archive is
+        /// usable — new window "Архив удалённых сигналов (IO_LIST_DEL)" (menu Таблица + toolbar button):
+        /// filters Tag/file/sheet/system/period, multi-select, "Восстановить выбранные", "Восстановить
+        /// все по фильтру", Excel export. The archive got service columns SRC_ID (original row ID) and
+        /// SRC_Table (source table; the archive ID is its own counter, so rows of different tables with
+        /// equal IDs no longer collide) - migrated by EnsureDeletedTable/EnsureServiceTables. Restore is
+        /// the reverse move (INSERT into IO_LIST + DELETE from the archive in one transaction, original
+        /// ID kept when free, otherwise a new one), audit action Restore (blue in history, Restore column
+        /// in the report), rows whose tag already exists in the table stay in the archive (unique Tag
+        /// index), rows of another table are skipped. Verified on a copy of the user DB: 2202-EZY-10002
+        /// moved to IO_LIST_DEL and restored with the original ID. Tests 37/38 (689 checks).
         /// 1.45 = F137: right-click "Предпросмотр POU" on a row of the packets table and of the
         /// data-bindings table of the Modbus blocks window shows the code GENERATED for that row.
         /// The XML is rebuilt on every click by the very same services as the export
@@ -306,6 +325,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.46";
+        public const string Version = "1.47";
     }
 }

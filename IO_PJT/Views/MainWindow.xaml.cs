@@ -34,6 +34,7 @@ namespace IO_PJT.Views
             _vm.OpenScadaModbusBlocksWindow = ShowScadaModbusBlocks;
             _vm.OpenScadaAlgoInstancesWindow = ShowScadaAlgoInstances;
             _vm.OpenHistoryWindow = ShowHistory;
+            _vm.OpenDeletedArchiveWindow = ShowDeletedArchive; // F140: архив IO_LIST_DEL + восстановление
             _vm.OpenCardWindow = ShowCard;
             _vm.OpenCreateTableDialog = ShowCreateTable;
         }
@@ -106,6 +107,17 @@ namespace IO_PJT.Views
             };
             var window = new HistoryWindow { DataContext = vm, Owner = this };
             window.ShowDialog();
+        }
+
+        /// <summary>F140: окно «Архив удалённых сигналов (IO_LIST_DEL)» — просмотр архива перенесённых
+        /// строк и обратный перенос в текущую таблицу. После восстановления главное окно обновляется.</summary>
+        private void ShowDeletedArchive()
+        {
+            var vm = new DeletedArchiveViewModel(_vm.Services);
+            vm.Restored += _vm.Refresh; // восстановленные строки сразу видны в таблице
+            var window = new DeletedArchiveWindow { DataContext = vm, Owner = this };
+            window.ShowDialog();
+            _vm.Refresh();
         }
 
         /// <summary>Карточка сигнала — модальное окно (F6.2, стиль Screen forma.JPG).</summary>

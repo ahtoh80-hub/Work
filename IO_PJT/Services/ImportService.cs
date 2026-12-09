@@ -103,12 +103,25 @@ namespace IO_PJT.Services
                         Processed = rows.Count, Total = rows.Count
                     });
                     string newFile = Path.GetFileName(options.ExcelPath);
-                    var marked = _repo.MarkMissingTagsForDeletion(seenTags,
-                        options.ReplacedDocuments, newFile, options.SheetName);
+                    var replaced = _repo.MarkMissingTagsForDeletion(seenTags,
+                        options.ReplacedDocuments, newFile, options.SheetName); // F139: + счётчики
+                    var marked = replaced.Tags;
                     report.MarkedForDeletion = marked.Count;
                     report.MovedToDeleted += marked.Count; // F138: помеченные = перенесённые в IO_LIST_DEL
+                    report.ReplaceScanned = replaced.Scanned; // F139: диагностика замены документов
+                    report.Relined = replaced.Relined;
                     string docsOld = string.Join(", ", options.ReplacedDocuments.Select(d =>
                         d.Sheet == null ? $"«{d.FileName}» (без вкладки)" : $"«{d.FileName}» (вкладка «{d.Sheet}»)"));
+                    // F139: документы выбраны, а сверено 0 строк — замена не нашла записи (несовпадение
+                    // имени файла/вкладки). Раньше это был «тихий ноль»: ни предупреждения, ни переноса.
+                    if (replaced.Scanned == 0)
+                    {
+                        string msg = $"Замена документов не нашла ни одной строки: документы [{docsOld}] " +
+                                     "отсутствуют в таблице (проверьте имя файла и вкладки — пробелы и регистр " +
+                                     "не важны, но имена должны совпадать)";
+                        _log.Warn("F139: " + msg + $" — новые строки импортированы: {report.Inserted + report.Updated}");
+                        report.Validation.Add(ErrCode.W009_ReplaceDocumentNotFound, msg, null, "REV_FileName");
+                    }
                     foreach (var tag in marked)
                     {
                         _log.Warn($"Tag {tag}: отсутствует в новой версии файла {newFile} — перенесён в " +
@@ -118,6 +131,8 @@ namespace IO_PJT.Services
                             $"перенесён в {Schema.DeletedTable} (полная копия строки сохранена)",
                             tag, "REV_Description");
                     }
+                    // F139: сводка замены — сверено/перенесено/перелиновано (видно в журнале и отчёте)
+                    _log.Info($"F139: замена документов — {replaced.Summary}");
                 }
 
                 progress?.Report(new ImportProgress
@@ -418,16 +433,15 @@ namespace IO_PJT.Services
             cells.All(c => string.IsNullOrWhiteSpace(c) || c.Trim() == "-") &&
             cells.Any(c => !string.IsNullOrWhiteSpace(c));
 
-        /// <summary>F9.1: один и тот же документ (файл + вкладка, без учёта регистра).</summary>
+        /// <summary>F9.1/F139: один и тот же документ (файл + вкладка) — сравнение через DocumentRef:
+        /// пробелы по краям (в т.ч. NBSP) и регистр не важны.</summary>
         private static bool IsSameDocument(string? file1, string? sheet1, string? file2, string? sheet2) =>
-            string.Equals(file1 ?? "", file2 ?? "", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(sheet1 ?? "", sheet2 ?? "", StringComparison.OrdinalIgnoreCase);
+            DocumentRef.Same(file1, sheet1, file2, sheet2);
 
-        /// <summary>F9.1: документ записи входит в список заменяемых (F2.11) — при замене документов
-        /// перенос записей штатный, задвоением не считается.</summary>
+        /// <summary>F9.1/F139: документ записи входит в список заменяемых (F2.11) — при замене документов
+        /// перенос записей штатный, задвоением не считается. Документ сравнивается через DocumentRef
+        /// (« SIS-EN» в БД = «SIS-EN» из файла).</summary>
         private static bool IsReplacedDocument(ImportOptions options, string? fileName, string? sheet) =>
-            options.ReplacedDocuments.Any(d =>
-                string.Equals(d.FileName ?? "", fileName ?? "", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(d.Sheet ?? "", sheet ?? "", StringComparison.OrdinalIgnoreCase));
+            options.ReplacedDocuments.Any(d => DocumentRef.Same(d.FileName, d.Sheet, fileName, sheet));
     }
 }

@@ -82,6 +82,8 @@ namespace IO_PJT.ViewModels
         public RelayCommand FillBitsFromAddressCommand { get; }
         public RelayCommand BackupCommand { get; }
         public RelayCommand ClearTableCommand { get; }
+        /// <summary>F140: окно «Архив удалённых сигналов (IO_LIST_DEL)» — просмотр и восстановление строк.</summary>
+        public RelayCommand DeletedArchiveCommand { get; }
         public RelayCommand ExportExcelCommand { get; }
         public RelayCommand OpenDatabaseCommand { get; }
         public RelayCommand CopyLogCommand { get; }
@@ -118,6 +120,8 @@ namespace IO_PJT.ViewModels
         /// <summary>F65: окно генерации экземпляров типовых алгоритмов (меню SCADA).</summary>
         public Action? OpenScadaAlgoInstancesWindow { get; set; }
         public Action? OpenHistoryWindow { get; set; }
+        /// <summary>F140: окно «Архив удалённых сигналов (IO_LIST_DEL)» — просмотр и восстановление строк.</summary>
+        public Action? OpenDeletedArchiveWindow { get; set; }
         public Action<IoPoint, bool>? OpenCardWindow { get; set; }
         public Action<string>? OpenCreateTableDialog { get; set; }
 
@@ -157,6 +161,8 @@ namespace IO_PJT.ViewModels
                 () => SelectedPoints.Count > 0);
             BackupCommand = new RelayCommand(BackupTable, () => _services.Creator.TableExists(_services.CurrentTable));
             ClearTableCommand = new RelayCommand(ClearTable, () => _services.Creator.TableExists(_services.CurrentTable));
+            // F140: архив перенесённых строк (F138) — окно просмотра и восстановления в таблицу
+            DeletedArchiveCommand = new RelayCommand(() => OpenDeletedArchiveWindow?.Invoke());
             ExportExcelCommand = new RelayCommand(ExportExcel, () => Points.Count > 0);
             OpenDatabaseCommand = new RelayCommand(OpenDatabase);
             CopyLogCommand = new RelayCommand(CopyLog, () => LogEntries.Count > 0);

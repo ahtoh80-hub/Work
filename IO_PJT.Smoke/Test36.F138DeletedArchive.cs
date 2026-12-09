@@ -42,8 +42,12 @@ namespace IO_PJT.Smoke
                 creator.EnsureDeletedTable(); // идемпотентно
                 var io = creator.GetColumns(Schema.DefaultTable);
                 var del = creator.GetColumns(Schema.DeletedTable);
-                Check(del.Count == io.Count && del.SequenceEqual(io),
-                    $"F138: структура IO_LIST_DEL = полная копия IO_LIST (колонок {del.Count}/{io.Count})");
+                // F140: архив = все колонки IO_LIST (в том же порядке) + служебные SRC_ID и SRC_Table
+                Check(del.Count == io.Count + 2 && del.Take(io.Count).SequenceEqual(io),
+                    $"F138/F140: структура IO_LIST_DEL = колонки IO_LIST + SRC_ID + SRC_Table (колонок {del.Count}/{io.Count + 2})");
+                Check(del.Contains(Schema.DeletedSourceColumn, StringComparer.OrdinalIgnoreCase) &&
+                      del.Contains(Schema.DeletedSourceIdColumn, StringComparer.OrdinalIgnoreCase),
+                    $"F140: в архиве есть служебные колонки {Schema.DeletedSourceColumn}/{Schema.DeletedSourceIdColumn}");
                 Check(Schema.DataColumns.All(c => del.Contains(c, StringComparer.OrdinalIgnoreCase)),
                     "F138: в архиве есть все колонки данных (133)");
                 // нет уникального индекса Tag — повторный перенос того же тега допустим
@@ -102,16 +106,18 @@ namespace IO_PJT.Smoke
                 var archived = app.Repo.GetAll();
                 Check(archived.Count == 3, $"F138: в IO_LIST_DEL 3 строки (факт {archived.Count})");
                 var a1 = archived.FirstOrDefault(x => x.Tag == "T-ONE");
-                Check(a1 != null && a1.Id == id1,
-                    $"F138: ID строки сохранён в архиве (было {id1}, стало {a1?.Id})");
+                Check(a1 != null, "F138: строка T-ONE скопирована в архив");
+                long? src1 = ArchSrcId(db, "T-ONE");
+                Check(src1 == id1,
+                    $"F138/F140: исходный ID сохранён в SRC_ID (было {id1}, стало {src1})");
                 Check(a1 != null && Fld(a1, "M_BusBlock") == "MB_TCP_1" &&
                       Fld(a1, "M_BusDataOut") == "MB_TCP_1.DataOut[3]" &&
                       Fld(a1, "M_Address") == "579",
                     "F138: скопированы значения колонок (M_BusBlock/M_BusDataOut/M_Address)");
                 Check(a1 != null && Fld(a1, "IoType") == "AI-COM",
                     "F138: тип сигнала скопирован");
-                Check(archived.Any(x => x.Id == id2 && x.Tag == "T-TWO"),
-                    "F138: вторая строка перенесена с тем же ID");
+                Check(ArchSrcId(db, "T-TWO") == id2,
+                    "F138/F140: вторая строка перенесена с тем же исходным ID (SRC_ID)");
                 var hist = app.Audit.GetHistory();
                 Check(hist.Any(r => r.Action == AuditAction.Delete && r.NewValue == Schema.DeletedTable),
                     "F138: в истории — запись о массовом переносе (куда: IO_LIST_DEL)");
@@ -149,9 +155,14 @@ namespace IO_PJT.Smoke
 
                 var tagsInFile = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "KEEP-1" };
                 var docs = new List<(string FileName, string? Sheet)> { ("old.xlsx", "ALL") };
-                var moved = app.Repo.MarkMissingTagsForDeletion(tagsInFile, docs, "new.xlsx", "ALL");
+                var replaced = app.Repo.MarkMissingTagsForDeletion(tagsInFile, docs, "new.xlsx", "ALL");
+                var moved = replaced.Tags; // F139: результат + счётчики сверено/перелиновано
                 Check(moved.Count == 2 && moved.Contains("GONE-1") && moved.Contains("GONE-2"),
                     $"F138: отсутствующие в новой версии теги перенесены ({string.Join(", ", moved)})");
+                Check(replaced.Scanned == 3,
+                    $"F139: сверено строк документов-заменителей (факт {replaced.Scanned}, ожидалось 3)");
+                Check(replaced.Relined == 1,
+                    $"F139: перелиновано выживших строк (факт {replaced.Relined}, ожидалось 1)");
                 Check(app.Repo.Count() == 1 && app.Repo.GetByTag("KEEP-1") != null,
                     "F138: выживший тег остался в IO_LIST");
                 Check(app.Repo.GetByTag("GONE-1") == null,
@@ -163,7 +174,8 @@ namespace IO_PJT.Smoke
                 var arch = app.Repo.GetAll();
                 Check(arch.Count == 2, $"F138: в архиве 2 строки (факт {arch.Count})");
                 var g1 = arch.FirstOrDefault(x => x.Tag == "GONE-1");
-                Check(g1 != null && g1.Id == idGone1, "F138: ID перенесённой строки сохранён");
+                Check(g1 != null && ArchSrcId(db, "GONE-1") == idGone1,
+                    "F138/F140: исходный ID перенесённой строки сохранён (SRC_ID)");
                 Check(g1 != null && Fld(g1, "M_BusBlock") == "MB_OLD",
                     "F138: данные строки сохранены полностью");
                 Check(g1?.Revision?.Description?.StartsWith("Удаляются, отсутствуют в последней версии файла") == true,
@@ -173,7 +185,10 @@ namespace IO_PJT.Smoke
 
                 app.UseTable(Schema.DefaultTable);
                 var again = app.Repo.MarkMissingTagsForDeletion(tagsInFile, docs, "new.xlsx", "ALL");
-                Check(again.Count == 0, "F138: повторная замена ничего не переносит (идемпотентно)");
+                Check(again.Moved == 0, "F138: повторная замена ничего не переносит (идемпотентно)");
+                Check(again.Scanned == 0, // выживший тег уже на новом документе — заменяемых строк нет
+                    $"F139: повторная замена не находит строк прежнего документа (сверено {again.Scanned})");
+                Check(again.Relined == 0, "F139: повторная замена ничего не перелиновывает");
                 app.UseTable(Schema.DeletedTable);
                 Check(app.Repo.Count() == 2, "F138: дублей в архиве не появилось");
             }
@@ -204,6 +219,19 @@ namespace IO_PJT.Smoke
             new ColumnMap { ExcelColumn = "Tag", AccessColumn = "Tag" },
             new ColumnMap { ExcelColumn = "System", AccessColumn = "System" }
         };
+
+        /// <summary>F140: исходный ID строки архива (SRC_ID) по тегу — проверка «копия строки»
+        /// без чтения служебных колонок через модель.</summary>
+        private static long? ArchSrcId(string db, string tag)
+        {
+            using var cn = new System.Data.OleDb.OleDbConnection(DbProbe.ConnStrWithTimeout(db));
+            cn.Open();
+            using var cmd = new System.Data.OleDb.OleDbCommand(
+                $"SELECT [{Schema.DeletedSourceIdColumn}] FROM [{Schema.DeletedTable}] WHERE [Tag] = ?", cn);
+            cmd.Parameters.AddWithValue("?", tag);
+            var v = cmd.ExecuteScalar();
+            return v == null || v == DBNull.Value ? null : Convert.ToInt64(v);
+        }
 
         /// <summary>F138: полный импорт в режиме «Заменить» — старые строки уходят в IO_LIST_DEL.</summary>
         private static void ImportReplaceChecks()
@@ -319,9 +347,9 @@ namespace IO_PJT.Smoke
                 "F138: импорт переносит строки (замена документов и режим «Заменить»)");
 
             string repo = ReadRepoFile(@"IO_PJT\Services\IOListRepository.cs");
-            Check(repo.Contains("INSERT INTO [{Schema.DeletedTable}] ({ColList}) SELECT {ColList}") &&
+            Check(repo.Contains("INSERT INTO [{Schema.DeletedTable}] ({DataColList}, [{Schema.DeletedSourceIdColumn}], ") &&
                   repo.Contains("DELETE FROM [{TableName}] WHERE [ID] = ?"),
-                "F138: перенос = копия всех колонок + DELETE в одной транзакции");
+                "F138: перенос = копия всех колонок + DELETE в одной транзакции (F140: + SRC_ID/SRC_Table)");
 
             string iface = ReadRepoFile(@"IO_PJT\Services\Interfaces.cs");
             Check(iface.Contains("int MoveAllToDeleted();") &&

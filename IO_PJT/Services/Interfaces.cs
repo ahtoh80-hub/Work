@@ -119,11 +119,24 @@ namespace IO_PJT.Services
         /// целевой таблицы). Возвращает теги перенесённых строк; ID, которых уже нет, пропускаются.</summary>
         List<string> MoveIdsToDeleted(IReadOnlyCollection<long> ids);
 
+        /// <summary>F140: строки архива IO_LIST_DEL по фильтру (новые первыми) — для окна «Архив
+        /// удалённых сигналов». Возвращаются поля отображения; полная копия строки остаётся в архиве.</summary>
+        List<DeletedPointRow> GetDeleted(DeletedFilter? filter = null);
+
+        /// <summary>F140: количество строк архива IO_LIST_DEL по фильтру (для статуса окна).</summary>
+        int CountDeleted(DeletedFilter? filter = null);
+
+        /// <summary>F140: восстановление строк архива обратно в таблицу — обратный перенос F138:
+        /// INSERT в целевую таблицу + DELETE из IO_LIST_DEL в одной транзакции. Строка другой таблицы
+        /// (SRC_Table) не восстанавливается; существующий тег не дублируется (уникальный индекс Tag);
+        /// исходный ID сохраняется, если свободен. Аудит: действие Restore.</summary>
+        RestoreResult RestoreIdsFromDeleted(IReadOnlyCollection<long> ids);
+
         /// <summary>F2.11/F2.16: список документов таблицы — пары (файл, вкладка), DISTINCT непустых
         /// REV_FileName (+ REV_Sheet) — для диалога «взамен какого». Документ = файл + вкладка.</summary>
         List<(string FileName, string? Sheet)> GetDocuments();
 
-        /// <summary>F2.11/F2.16/F2.17 + F138: замена документов (мультивыбор — ревизии/вкладки). Теги
+        /// <summary>F2.11/F2.16/F2.17 + F138/F139: замена документов (мультивыбор — ревизии/вкладки). Теги
         /// каждого документа replacedDocs (пары файл + вкладка), отсутствующие в tagsInFile (новая
         /// вкладка файла), получают причину в REV_Description («Удаляются, отсутствуют в последней
         /// версии файла …») + аудит MarkedDelete и ПЕРЕНОСЯТСЯ в IO_LIST_DEL (полная копия строки:
@@ -132,8 +145,12 @@ namespace IO_PJT.Services
         /// (REV_FileName = newFileName, REV_Sheet = newSheet) + аудит Update с реальным прежним
         /// документом записи в OldValue. Записи, уже принадлежащие новому документу, не переносятся
         /// (идемпотентность повторного импорта). Sheet: null — документ без вкладки.
-        /// Возвращает список перенесённых тегов. Работает внутри сессии импорта (F2.9).</summary>
-        List<string> MarkMissingTagsForDeletion(IReadOnlySet<string> tagsInFile,
+        /// F139: документ сравнивается через DocumentRef — пробелы по краям и регистр не важны
+        /// (вкладка « SIS-EN» в БД соответствует «SIS-EN» из файла), отбор строк идёт в памяти.
+        /// Возвращает ReplaceDocumentResult: перенесённые теги + счётчики сверено/перелиновано
+        /// (Scanned = 0 при выбранных документах — диагностическое предупреждение W009 у импорта).
+        /// Работает внутри сессии импорта (F2.9).</summary>
+        ReplaceDocumentResult MarkMissingTagsForDeletion(IReadOnlySet<string> tagsInFile,
             IReadOnlyList<(string FileName, string? Sheet)> replacedDocs, string newFileName, string? newSheet);
 
         /// <summary>F2.17: копия строки в IO_LIST_DublicateTag (структура = IO_LIST, без уникального индекса

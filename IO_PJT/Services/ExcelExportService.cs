@@ -47,6 +47,9 @@ namespace IO_PJT.Services
                 // F9.8: предупреждения связывания Modbus — также жёлтым
                 else if (a.Action == AuditAction.Duplicate || a.Action == AuditAction.ModbusWarning)
                     ws.Row(r).Style.Font.FontColor = XLColor.FromHtml("#9C6500");
+                // F140: восстановление из архива — синим (обратная операция к MarkedDelete)
+                else if (a.Action == AuditAction.Restore)
+                    ws.Row(r).Style.Font.FontColor = XLColor.FromHtml("#0F548C");
                 r++;
             }
             ws.Columns().AdjustToContents();
@@ -66,7 +69,7 @@ namespace IO_PJT.Services
 
             string[] headers = { "Документ (файл :: вкладка)", "Ячейка (поле)", "Insert", "Update", "Delete",
                                  "CriticalError", "MarkedDelete", "TagCleaned", "Duplicate",
-                                 "ModbusWarning", "ModbusError", "Всего" };
+                                 "ModbusWarning", "ModbusError", "Restore", "Всего" };
             for (int i = 0; i < headers.Length; i++)
                 ws.Cell(4, i + 1).Value = headers[i];
             ws.Row(4).Style.Font.Bold = true;
@@ -85,7 +88,8 @@ namespace IO_PJT.Services
                 ws.Cell(r, 9).Value = row.DuplicateCount;
                 ws.Cell(r, 10).Value = row.ModbusWarningCount; // F9.8
                 ws.Cell(r, 11).Value = row.ModbusErrorCount;   // F9.8
-                ws.Cell(r, 12).Value = row.Total;
+                ws.Cell(r, 12).Value = row.RestoreCount;       // F140
+                ws.Cell(r, 13).Value = row.Total;
                 if (row.IsSubtotal || row.IsTotal)
                 {
                     // Итоги — полужирным с заливкой (как в окне отчёта)
@@ -93,6 +97,44 @@ namespace IO_PJT.Services
                     ws.Row(r).Style.Fill.BackgroundColor =
                         XLColor.FromHtml(row.IsTotal ? "#DDE6F0" : "#EFF3F8");
                 }
+                r++;
+            }
+            ws.Columns().AdjustToContents();
+            wb.SaveAs(filePath);
+        }
+
+        /// <summary>F140: экспорт архива IO_LIST_DEL (строки, показанные в окне) в .xlsx —
+        /// поля отображения архива + причина переноса и таблица-источник.</summary>
+        public void ExportDeleted(IEnumerable<DeletedPointRow> rows, string tableName, string filePath)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.Worksheets.Add("IO_LIST_DEL");
+            ws.Cell(1, 1).Value = $"Архив удалённых сигналов (IO_LIST_DEL) → восстановление в [{tableName}]";
+            ws.Cell(1, 1).Style.Font.Bold = true;
+            ws.Cell(2, 1).Value = $"Выгружено: {DateTime.Now:yyyy-MM-dd HH:mm}";
+
+            string[] headers = { "ID в архиве", "Tag", "Title", "System", "Тип сигнала (IoType)",
+                                 "Файл (REV_FileName)", "Вкладка (REV_Sheet)", "Причина (REV_Description)",
+                                 "Дата изменения", "Таблица-источник (SRC_Table)", "Таблица восстановления" };
+            for (int i = 0; i < headers.Length; i++)
+                ws.Cell(4, i + 1).Value = headers[i];
+            ws.Row(4).Style.Font.Bold = true;
+
+            int r = 5;
+            foreach (var row in rows)
+            {
+                ws.Cell(r, 1).Value = row.Id;
+                ws.Cell(r, 2).Value = row.Tag;
+                ws.Cell(r, 3).Value = row.Title ?? "";
+                ws.Cell(r, 4).Value = row.System ?? "";
+                ws.Cell(r, 5).Value = row.IoType ?? "";
+                ws.Cell(r, 6).Value = row.FileName ?? "";
+                ws.Cell(r, 7).Value = row.Sheet ?? "";
+                ws.Cell(r, 8).Value = row.Description ?? "";
+                if (row.DateModified.HasValue)
+                    ws.Cell(r, 9).Value = row.DateModified.Value.ToString("yyyy-MM-dd HH:mm");
+                ws.Cell(r, 10).Value = row.SourceTable ?? "";
+                ws.Cell(r, 11).Value = tableName;
                 r++;
             }
             ws.Columns().AdjustToContents();

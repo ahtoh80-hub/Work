@@ -45,6 +45,7 @@ namespace IO_PJT.Services
                             case AuditAction.Duplicate: row.DuplicateCount += a.Count; break;
                             case AuditAction.ModbusWarning: row.ModbusWarningCount += a.Count; break;
                             case AuditAction.ModbusError: row.ModbusErrorCount += a.Count; break;
+                            case AuditAction.Restore: row.RestoreCount += a.Count; break; // F140
                         }
                     }
                     fieldRows.Add(row);
@@ -74,6 +75,7 @@ namespace IO_PJT.Services
                     sub.DuplicateCount += r.DuplicateCount;
                     sub.ModbusWarningCount += r.ModbusWarningCount;
                     sub.ModbusErrorCount += r.ModbusErrorCount;
+                    sub.RestoreCount += r.RestoreCount; // F140
                 }
                 rows.Add(sub);
             }
@@ -99,6 +101,7 @@ namespace IO_PJT.Services
                     total.DuplicateCount += sub.DuplicateCount;
                     total.ModbusWarningCount += sub.ModbusWarningCount;
                     total.ModbusErrorCount += sub.ModbusErrorCount;
+                    total.RestoreCount += sub.RestoreCount; // F140
                 }
                 rows.Add(total);
             }

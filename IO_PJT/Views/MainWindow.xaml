@@ -28,6 +28,8 @@
                 <MenuItem Header="Создать таблицу с нуля..." Command="{Binding CreateTableCommand}" />
                 <MenuItem Header="Резервная копия таблицы" Command="{Binding BackupCommand}" />
                 <MenuItem Header="Очистить таблицу..." Command="{Binding ClearTableCommand}" />
+                <MenuItem Header="Архив удалённых сигналов (IO_LIST_DEL)..." Command="{Binding DeletedArchiveCommand}"
+                          ToolTip="Строки, перенесённые из таблицы при импорте (замена документа / режим «Заменить»): просмотр и восстановление в таблицу (F140)" />
                 <Separator />
                 <MenuItem Header="Обновить" Command="{Binding RefreshCommand}" />
             </MenuItem>
@@ -59,6 +61,8 @@
                 <Button Content="Заполнить M_bit из M_Address" Command="{Binding FillBitsFromAddressCommand}"
                         ToolTip="F113: для выбранных строк разобрать совмещённый M_Address «регистр+бит» (32.1, 32,1, 32_1) → M_Address=32, M_Bit=1" />
                 <Button Content="🕘 История" Command="{Binding HistoryCommand}" />
+                <Button Content="🗄 Архив IO_LIST_DEL" Command="{Binding DeletedArchiveCommand}"
+                        ToolTip="F140: строки, перенесённые из таблицы при импорте (замена документа / «Заменить») — просмотр и восстановление в таблицу" />
                 <Separator />
                 <Button Content="🔄 Обновить" Command="{Binding RefreshCommand}" />
                 <Button Content="📤 Выгрузить" Command="{Binding ExportExcelCommand}" />
