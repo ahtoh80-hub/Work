@@ -465,7 +465,11 @@ namespace IO_PJT.Services
             // настройка BlockTokenReserve пуста
             string? reserveTokenBase = null,
             // F119.9: Tagname-генерация (логика по записям IO_LIST) — без битовой привязки F75/F80
-            bool noBitBinding = false)
+            bool noBitBinding = false,
+            // F135: false — у генерации НЕТ «основного» data-шаблона: правило Typno без шаблона
+            // не клонирует техническую основу (привязка остаётся простой, с предупреждением).
+            // true — историческое поведение (основной шаблон окна как fallback правил).
+            bool allowDefaultTemplate = true)
         {
             if (packets == null) throw new ArgumentNullException(nameof(packets));
             if (s == null) throw new ArgumentNullException(nameof(s));
@@ -610,6 +614,15 @@ namespace IO_PJT.Services
                     bool simpleRule = mappedTplName.Length > 0 &&
                         simpleTemplates.Contains(mappedTplName, StringComparer.OrdinalIgnoreCase);
                     if (exprSeen && !simpleRule) continue;
+
+                    // F135: шаблон привязок задаётся ТОЛЬКО правилом Typno — правило без шаблона
+                    // не подставляет «основной» шаблон: привязка остаётся простой (без цепочки)
+                    if (!allowDefaultTemplate && !simpleRule && !b.IsWrite && mappedTplName.Length == 0)
+                    {
+                        warnings.Add($"F135: {b.Tag}: в правиле Typno «{(b.Typno ?? "").Trim()}» не задан " +
+                                     "шаблон привязок — цепочка не строится (привязка без шаблона)");
+                        continue;
+                    }
 
                     // F33: тип эталона — из правила Typno; правило без эталона → тип точки
                     // (подсказка для единственного эталона шаблона)

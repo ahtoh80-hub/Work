@@ -207,6 +207,18 @@
         /// the previous one (F68 twin). The bindings table lost the extra thin slider added in
         /// F131: it keeps only the native horizontal scrollbar of the grid (GridScrollSync removed).
         /// smoke Test 32 (429 checks).
+        /// 1.43 = F135: the "main data template" mechanism is removed — the binding template is
+        /// chosen ONLY by the Typno rule ("Сопоставление Typno → шаблон привязок", SCADA_TYPNO_MAP):
+        /// the group "Основной data-шаблон" (name box, captions), the "Сделать основным" button for
+        /// data templates, the DataOutTemplateName setting (moved to ObsoleteSettingKeys) and the
+        /// active-template status are gone; the data list keeps "Из файла…/Проверить/Удалить/Код"
+        /// and the "Проверить" outcome is shown under the list (DataCheckText). Generation passes
+        /// allowDefaultTemplate: false to WriteMulti, so a rule without a template (and a signal
+        /// without a rule) does NOT clone any fallback chain — the binding stays simple and F135
+        /// warnings go to the log/status; with no templated rules at all the bindings file is the
+        /// historical simple one. Object mapping is keyed by the SELECTED list row. UI: the
+        /// "Станции slave" table moved inside the "① Шаблоны пакетов (Master)" tab, directly above
+        /// "Пакетирование". smoke 465 checks.
         /// 1.42 = F134: the inline XML editors are gone from the Modbus blocks window
         /// ("XML-шаблон (структура одного запроса)" and "XML-шаблон привязок") — the body is
         /// edited ONLY in the code window ("Код"), and the active template is chosen in the lists:
@@ -245,6 +257,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.42";
+        public const string Version = "1.43";
     }
 }

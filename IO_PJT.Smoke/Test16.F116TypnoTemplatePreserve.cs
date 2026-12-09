@@ -47,7 +47,8 @@ namespace IO_PJT.Smoke
                 // Новый шаблон в БД заставит SaveSettings перечитать ItemsSource
                 // (в коллекции vm его ещё нет) и запустить имитацию очистки ComboBox.
                 app.ModbusBlocks.SaveDataOutTemplate("TPL_NEW", BitDataTemplateXml(), "");
-                vm.Settings.DataOutTemplateName = "TPL_KNOWN";
+                // F135: настройки «основного data-шаблона» больше нет — сохранение только
+                // перечитывает перечни (имитация очистки ComboBox остаётся в силе)
                 vm.SaveAllSettingsCommand.Execute(null);
 
                 var saved = app.ModbusBlocks.LoadTypnoMap()

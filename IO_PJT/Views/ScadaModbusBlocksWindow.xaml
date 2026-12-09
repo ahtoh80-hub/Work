@@ -197,6 +197,108 @@
                                       ToolTip="F82: потянуть горизонтально — изменить ширину блока" />
                     </Grid>
 
+                    <!-- F82: «Станции slave» раздвигаем по вертикали/горизонтали;
+                         высота по содержимому и растёт при добавлении станций -->
+                    <Grid Margin="0,0,0,6">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="4" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="4" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <GroupBox Grid.Row="0" Grid.Column="0" MinHeight="60"
+                                  Header="Станции slave (SCADA_MB_SLAVE_RULES)">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
+                                <Button Content="Добавить" Command="{Binding AddRuleCommand}" Width="80" Margin="0,0,6,0"
+                                        ToolTip="Новая станция (сохраняется кнопкой «Сохранить правила SlaveId»)" />
+                                <!-- F122: удаление выбранной станции (команда DeleteRuleCommand уже была) -->
+                                <Button Content="Удалить" Command="{Binding DeleteRuleCommand}" Width="80" Margin="0,0,6,0"
+                                        ToolTip="Удалить выбранную станцию из таблицы; изменения применяются кнопкой «Сохранить правила SlaveId»" />
+                                <Button Content="Прочитать из IO_LIST" Command="{Binding FillSlaveRulesCommand}" Width="150" Margin="0,0,6,0"
+                                        ToolTip="F111: read station IP/mask/port fields from IO_LIST (manual fields are preserved)" />
+                                <Button Content="Записать в IO_LIST" Command="{Binding WriteSlaveRulesToIoListCommand}" Width="150" Margin="0,0,6,0"
+                                        ToolTip="F111: write edited station IP/mask/port fields back to IO_LIST (controlled operation)" />
+                                <Button Content="Все" Command="{Binding SelectAllStationsCommand}" Width="46" Margin="6,0,4,0"
+                                        ToolTip="F53: включить генерацию всех станций (галочки «Генерировать»)" />
+                                <Button Content="Ни одной" Command="{Binding ClearAllStationsCommand}" Width="70" Margin="0,0,8,0"
+                                        ToolTip="F53: снять все галочки «Генерировать» — экспорт/запись привязок будут недоступны" />
+                                <TextBlock Text="{Binding StationsHint}" VerticalAlignment="Center"
+                                           Foreground="#444444"
+                                           ToolTip="F53: генерируются только станции с включённой галочкой «Генерировать» (влияет на экспорт XML и запись привязок в IO_LIST)" />
+                            </StackPanel>
+                            <DataGrid ItemsSource="{Binding SlaveRules}" SelectedItem="{Binding SelectedRule}"
+                                      AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column"
+                                      MinHeight="180">
+                                <DataGrid.Columns>
+                                    <!-- F53: № строки и галочка «Генерировать» — выбор станций экспорта -->
+                                    <DataGridTextColumn Header="№"
+                                                        Binding="{Binding No}" Width="40" IsReadOnly="True" />
+                                    <DataGridCheckBoxColumn Header="Gen.&#10;on/off"
+                                                            Binding="{Binding Generate, UpdateSourceTrigger=PropertyChanged}" Width="90"
+                                                            ToolTipService.ToolTip="F53: станция участвует в экспорте XML и записи привязок в IO_LIST; снятие галочки исключает её пакеты" />
+                                    <DataGridTextColumn Header="Ctrl&#10;cont."
+                                                        Binding="{Binding Controller, UpdateSourceTrigger=PropertyChanged}" Width="110"
+                                                        ToolTipService.ToolTip="F37: контроллер IO_LIST (пусто — правило действует для всех контроллеров станции); точный ключ «Контроллер|Станция» приоритетнее" />
+                                    <DataGridTextColumn Header="Sta.&#10;SlaveSt."
+                                                        Binding="{Binding Station, UpdateSourceTrigger=PropertyChanged}" Width="150" />
+                                    <DataGridTextColumn Header="ID&#10;1-255"
+                                                        Binding="{Binding SlaveId, UpdateSourceTrigger=PropertyChanged}" Width="70"
+                                                        ToolTipService.ToolTip="Числовой SlaveId отсутствует в IO_LIST — задаётся здесь (1-255)" />
+                                    <DataGridTextColumn Header="IP&#10;main" Binding="{Binding IpMain, UpdateSourceTrigger=PropertyChanged}" Width="100" ToolTipService.ToolTip="F111: main IP (M_IP_Main)" />
+                                    <DataGridTextColumn Header="Mask&#10;main" Binding="{Binding IpMaskMain, UpdateSourceTrigger=PropertyChanged}" Width="100" ToolTipService.ToolTip="F111: main mask (M_IP_Mask_Main)" />
+                                    <DataGridTextColumn Header="Port&#10;main" Binding="{Binding IpPortMain, UpdateSourceTrigger=PropertyChanged}" Width="70" ToolTipService.ToolTip="F111: main port (M_IP_Port_Main)" />
+                                    <DataGridTextColumn Header="IP&#10;reserve" Binding="{Binding IpReserve, UpdateSourceTrigger=PropertyChanged}" Width="100" ToolTipService.ToolTip="F111: reserve IP (M_IP_Reserve)" />
+                                    <DataGridTextColumn Header="Mask&#10;reserve" Binding="{Binding IpMaskReserve, UpdateSourceTrigger=PropertyChanged}" Width="100" ToolTipService.ToolTip="F111: reserve mask (M_IP_Mask_Reserve)" />
+                                    <DataGridTextColumn Header="Port&#10;reserve" Binding="{Binding IpPortReserve, UpdateSourceTrigger=PropertyChanged}" Width="70" ToolTipService.ToolTip="F111: reserve port (M_IP_Port_Reserve)" />
+                                    <DataGridTextColumn Header="Prot.&#10;TCP/RTU"
+                                                        Binding="{Binding Protocol, UpdateSourceTrigger=PropertyChanged}" Width="70"
+                                                        ToolTipService.ToolTip="F21: «TCP» или «RTU» — определяет мастер-шаблон при генерации; эвристика: в IP main есть IPv4 → TCP, непустое без IPv4 (COM) → RTU" />
+                                    <DataGridTextColumn Header="Speed&#10;M_Speed"
+                                                        Binding="{Binding Speed, UpdateSourceTrigger=PropertyChanged}" Width="80"
+                                                        ToolTipService.ToolTip="F21: авто из M_Speed (напр. 100Mbps / 9600)" />
+                                    <DataGridCheckBoxColumn Header="Par.&#10;parity"
+                                                            Binding="{Binding Parity, UpdateSourceTrigger=PropertyChanged}" Width="55"
+                                                            ToolTipService.ToolTip="F21: чётность (вход Parity MB_RTU_MASTER) — в IO_LIST отсутствует, задаётся вручную" />
+                                    <DataGridTextColumn Header="Stop&#10;bit"
+                                                        Binding="{Binding StopBit, UpdateSourceTrigger=PropertyChanged}" Width="55"
+                                                        ToolTipService.ToolTip="F21: 1 или 2 (вход StopBit MB_RTU_MASTER) — ручное" />
+                                    <DataGridTextColumn Header="Data&#10;bit"
+                                                        Binding="{Binding DataBit, UpdateSourceTrigger=PropertyChanged}" Width="55"
+                                                        ToolTipService.ToolTip="F21: 7 или 8 (вход DataBit MB_RTU_MASTER) — ручное" />
+                                    <DataGridCheckBoxColumn Header="Rev.&#10;reverse"
+                                                            Binding="{Binding Reverse, UpdateSourceTrigger=PropertyChanged}" Width="60"
+                                                            ToolTipService.ToolTip="F21: reverse обмена — ручное" />
+                                    <DataGridTextColumn Header="TO&#10;ms"
+                                                        Binding="{Binding Timeout, UpdateSourceTrigger=PropertyChanged}" Width="70"
+                                                        ToolTipService.ToolTip="F21: авто из M_Timeout («100ms» → 100); 0 — пусто" />
+                                    <DataGridTextColumn Header="Max&#10;len"
+                                                        Binding="{Binding MaxLength, UpdateSourceTrigger=PropertyChanged}" Width="70"
+                                                        ToolTipService.ToolTip="F21: maximum length пакета — ручное" />
+                                    <!-- F133: вместо «Мастер шаблона» (F29) — признак резервирования:
+                                         мастер-шаблон выбирается по Typno (F123) или протоколу (F125) -->
+                                    <DataGridCheckBoxColumn Header="Резерв.&#10;master"
+                                                            Binding="{Binding Reserve, UpdateSourceTrigger=PropertyChanged}" Width="90"
+                                                            ToolTipService.ToolTip="F133: резервирование мастер-блока — для каждого основного пакета станции создаётся пара main + RESERVE (резервный IP из правила/точек, F68); выкл — только основной мастер. Мастер-шаблон задаётся по Typno (SCADA_TYPNO_MAP, F123) либо по протоколу (TCP/RTU)" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                        </GroupBox>
+                        <GridSplitter Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
+                                      Height="4" HorizontalAlignment="Stretch"
+                                      ResizeBehavior="PreviousAndNext" ResizeDirection="Rows"
+                                      Background="#DDDDDD"
+                                      ToolTip="F82: потянуть вертикально — изменить высоту блока" />
+                        <GridSplitter Grid.Column="1" Grid.Row="0" Grid.RowSpan="2"
+                                      Width="4" VerticalAlignment="Stretch"
+                                      ResizeBehavior="PreviousAndNext" ResizeDirection="Columns"
+                                      Background="#DDDDDD"
+                                      ToolTip="F82: потянуть горизонтально — изменить ширину блока" />
+                    </Grid>
                     <!-- F83: группа «Пакетирование» перенесена во вкладку
                          «① Шаблоны пакетов (Master)» — здесь она больше не показывается -->
                         <GroupBox Header="Пакетирование" Margin="0,0,0,6">
@@ -318,25 +420,9 @@
                         <TabItem Header="② Data-шаблоны (привязки чтения/записи)">
                             <StackPanel Margin="4">
 
-                    <!-- F13.1/F134: инлайн-редактор XML убран — тело data-шаблона правится только
-                         в окне «Код» (перечень ниже), активный (основной) шаблон выбирается
-                         кнопкой «Сделать основным»; имя основного — в настройках окна -->
-                    <GroupBox Header="Основной data-шаблон (привязки чтения/логика)" Margin="0,0,0,6">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,2">
-                                <TextBlock DockPanel.Dock="Left" Text="Имя шаблона:" VerticalAlignment="Center" Margin="0,0,6,0"
-                                           ToolTip="F16: идентификатор шаблона для SCADA_TYPNO_MAP (колонка «Шаблон привязок»)" />
-                                <TextBox Text="{Binding Settings.DataOutTemplateName, UpdateSourceTrigger=PropertyChanged}"
-                                         ToolTip="F134: имя основного data-шаблона (SCADA_ALGO_/SCADA_DATAOUT_TEMPLATES). Удобнее выбрать строку в перечне ниже и нажать «Сделать основным»; пусто — генерация возьмёт первый шаблон логики/чтения (F119.3)" />
-                            </DockPanel>
-                            <TextBlock Text="{Binding ActiveDataTemplateText}" TextWrapping="Wrap" Margin="0,0,0,2" />
-                            <TextBlock Text="{Binding DataOutTemplateStatus}" TextWrapping="Wrap" Foreground="#555555" />
-                            <!-- F134: результат «Проверить» по ВЫБРАННОЙ строке — не подменяет
-                                 статус основного data-шаблона строкой выше -->
-                            <TextBlock Text="{Binding DataCheckText}" TextWrapping="Wrap" Foreground="#0B6FA4"
-                                       ToolTip="F134: результат разбора выбранной строки перечня («Проверить»); основной шаблон при этом не меняется" />
-                        </StackPanel>
-                    </GroupBox>
+                    <!-- F135: «основного» data-шаблона больше нет — шаблон привязок выбирается
+                         правилом «Typno → шаблон привязок» (вкладка/раздел «Сопоставление Typno»);
+                         тело правится только в окне «Код» (перечень ниже), проверяется «Проверить» -->
 
                     <!-- F31: объединённый перечень data-шаблонов — чтение (SCADA_DATAOUT_TEMPLATES,
                          «DataOut[] → тег») и запись (SCADA_DATAIN_TEMPLATES, «тег → DataIn[]»)
@@ -396,14 +482,15 @@
                                 <Button Content="Из файла…" Command="{Binding OpenDataTemplateCommand}" Width="90" Margin="0,0,6,0"
                                         ToolTip="F31: открыть XML-файл — тип определяется автоматически (есть «.DataIn[» → запись), шаблон сохраняется в БД и появляется в перечне" />
                                 <Button Content="Проверить" Command="{Binding CheckSelectedDataTemplateCommand}" Width="90" Margin="0,0,6,0"
-                                        ToolTip="F134: разобрать тело ВЫБРАННОГО шаблона (чтение/логика/запись) — сводка или ошибка в подписи под перечнем; активный шаблон не меняется" />
-                                <Button Content="Сделать основным" Command="{Binding MakePrimaryDataTemplateCommand}" Width="150" Margin="0,0,6,0"
-                                        ToolTip="F134: выбранный шаблон чтения/логики становится основным для генерации привязок (шаблон записи основным быть не может — он применяется правилом Typno F119.4); настройки сохраняются сразу" />
+                                        ToolTip="F134: разобрать тело ВЫБРАННОГО шаблона (чтение/логика/запись) — сводка или ошибка в подписи под перечнем" />
                                 <Button Content="Удалить" Command="{Binding DeleteDataTemplateCommand}" Width="80" Margin="0,0,6,0"
                                         ToolTip="F31: удалить выбранный шаблон (SCADA_ALGO_/SCADA_DATAOUT_/SCADA_DATAIN_TEMPLATES)" />
                                 <Button Content="Код" Click="OpenDataTemplateCode_Click" Width="70"
                                         ToolTip="F81: открыть тело выбранного шаблона в большом окне редактора — правка/вставка кода и сохранение в БД (Version +1)" />
                             </StackPanel>
+                            <!-- F134: результат «Проверить» по ВЫБРАННОЙ строке перечня -->
+                            <TextBlock Text="{Binding DataCheckText}" TextWrapping="Wrap" Foreground="#0B6FA4" Margin="0,2,0,0"
+                                       ToolTip="F134: результат разбора выбранной строки перечня («Проверить») — сводка эталонов или текст ошибки" />
                         </StackPanel>
                         </GroupBox>
                         <GridSplitter Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
@@ -517,7 +604,7 @@
                             </DataGrid>
                             <StackPanel Orientation="Horizontal">
                                 <Button Content="Заполнить из шаблонов" Command="{Binding FillDataTemplateVarsCommand}" Width="170" Margin="0,0,6,0"
-                                        ToolTip="F33: перечислить объекты-переменные (блоки 31/34) во всех data-шаблонах + текстовые объекты [TEXT] примитивов основного шаблона (F38, объект «LOOPComment(Text)»); заведённые строки не затираются" />
+                                        ToolTip="F33: перечислить объекты-переменные (блоки 31/34) во всех data-шаблонах + текстовые объекты [TEXT] примитивов (F38, объект «LOOPComment(Text)»); заведённые строки не затираются" />
                                 <Button Content="Сохранить маппинг объектов" Command="{Binding SaveDataTemplateVarsCommand}" Width="190"
                                         ToolTip="F33: полная замена строк SCADA_TEMPLATE_VARS scope dataout/datain по [имя шаблона]" />
                             </StackPanel>
@@ -557,109 +644,6 @@
                                      Text="{Binding Settings.ColumnStep, UpdateSourceTrigger=PropertyChanged}" />
                         </Grid>
                     </GroupBox>
-
-                    <!-- F82: «Станции slave» раздвигаем по вертикали/горизонтали;
-                         высота по содержимому и растёт при добавлении станций -->
-                    <Grid Margin="0,0,0,6">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="4" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="4" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <GroupBox Grid.Row="0" Grid.Column="0" MinHeight="60"
-                                  Header="Станции slave (SCADA_MB_SLAVE_RULES)">
-                        <DockPanel>
-                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
-                                <Button Content="Добавить" Command="{Binding AddRuleCommand}" Width="80" Margin="0,0,6,0"
-                                        ToolTip="Новая станция (сохраняется кнопкой «Сохранить правила SlaveId»)" />
-                                <!-- F122: удаление выбранной станции (команда DeleteRuleCommand уже была) -->
-                                <Button Content="Удалить" Command="{Binding DeleteRuleCommand}" Width="80" Margin="0,0,6,0"
-                                        ToolTip="Удалить выбранную станцию из таблицы; изменения применяются кнопкой «Сохранить правила SlaveId»" />
-                                <Button Content="Прочитать из IO_LIST" Command="{Binding FillSlaveRulesCommand}" Width="150" Margin="0,0,6,0"
-                                        ToolTip="F111: read station IP/mask/port fields from IO_LIST (manual fields are preserved)" />
-                                <Button Content="Записать в IO_LIST" Command="{Binding WriteSlaveRulesToIoListCommand}" Width="150" Margin="0,0,6,0"
-                                        ToolTip="F111: write edited station IP/mask/port fields back to IO_LIST (controlled operation)" />
-                                <Button Content="Все" Command="{Binding SelectAllStationsCommand}" Width="46" Margin="6,0,4,0"
-                                        ToolTip="F53: включить генерацию всех станций (галочки «Генерировать»)" />
-                                <Button Content="Ни одной" Command="{Binding ClearAllStationsCommand}" Width="70" Margin="0,0,8,0"
-                                        ToolTip="F53: снять все галочки «Генерировать» — экспорт/запись привязок будут недоступны" />
-                                <TextBlock Text="{Binding StationsHint}" VerticalAlignment="Center"
-                                           Foreground="#444444"
-                                           ToolTip="F53: генерируются только станции с включённой галочкой «Генерировать» (влияет на экспорт XML и запись привязок в IO_LIST)" />
-                            </StackPanel>
-                            <DataGrid ItemsSource="{Binding SlaveRules}" SelectedItem="{Binding SelectedRule}"
-                                      AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column"
-                                      MinHeight="180">
-                                <DataGrid.Columns>
-                                    <!-- F53: № строки и галочка «Генерировать» — выбор станций экспорта -->
-                                    <DataGridTextColumn Header="№"
-                                                        Binding="{Binding No}" Width="40" IsReadOnly="True" />
-                                    <DataGridCheckBoxColumn Header="Gen.&#10;on/off"
-                                                            Binding="{Binding Generate, UpdateSourceTrigger=PropertyChanged}" Width="90"
-                                                            ToolTipService.ToolTip="F53: станция участвует в экспорте XML и записи привязок в IO_LIST; снятие галочки исключает её пакеты" />
-                                    <DataGridTextColumn Header="Ctrl&#10;cont."
-                                                        Binding="{Binding Controller, UpdateSourceTrigger=PropertyChanged}" Width="110"
-                                                        ToolTipService.ToolTip="F37: контроллер IO_LIST (пусто — правило действует для всех контроллеров станции); точный ключ «Контроллер|Станция» приоритетнее" />
-                                    <DataGridTextColumn Header="Sta.&#10;SlaveSt."
-                                                        Binding="{Binding Station, UpdateSourceTrigger=PropertyChanged}" Width="150" />
-                                    <DataGridTextColumn Header="ID&#10;1-255"
-                                                        Binding="{Binding SlaveId, UpdateSourceTrigger=PropertyChanged}" Width="70"
-                                                        ToolTipService.ToolTip="Числовой SlaveId отсутствует в IO_LIST — задаётся здесь (1-255)" />
-                                    <DataGridTextColumn Header="IP&#10;main" Binding="{Binding IpMain, UpdateSourceTrigger=PropertyChanged}" Width="100" ToolTipService.ToolTip="F111: main IP (M_IP_Main)" />
-                                    <DataGridTextColumn Header="Mask&#10;main" Binding="{Binding IpMaskMain, UpdateSourceTrigger=PropertyChanged}" Width="100" ToolTipService.ToolTip="F111: main mask (M_IP_Mask_Main)" />
-                                    <DataGridTextColumn Header="Port&#10;main" Binding="{Binding IpPortMain, UpdateSourceTrigger=PropertyChanged}" Width="70" ToolTipService.ToolTip="F111: main port (M_IP_Port_Main)" />
-                                    <DataGridTextColumn Header="IP&#10;reserve" Binding="{Binding IpReserve, UpdateSourceTrigger=PropertyChanged}" Width="100" ToolTipService.ToolTip="F111: reserve IP (M_IP_Reserve)" />
-                                    <DataGridTextColumn Header="Mask&#10;reserve" Binding="{Binding IpMaskReserve, UpdateSourceTrigger=PropertyChanged}" Width="100" ToolTipService.ToolTip="F111: reserve mask (M_IP_Mask_Reserve)" />
-                                    <DataGridTextColumn Header="Port&#10;reserve" Binding="{Binding IpPortReserve, UpdateSourceTrigger=PropertyChanged}" Width="70" ToolTipService.ToolTip="F111: reserve port (M_IP_Port_Reserve)" />
-                                    <DataGridTextColumn Header="Prot.&#10;TCP/RTU"
-                                                        Binding="{Binding Protocol, UpdateSourceTrigger=PropertyChanged}" Width="70"
-                                                        ToolTipService.ToolTip="F21: «TCP» или «RTU» — определяет мастер-шаблон при генерации; эвристика: в IP main есть IPv4 → TCP, непустое без IPv4 (COM) → RTU" />
-                                    <DataGridTextColumn Header="Speed&#10;M_Speed"
-                                                        Binding="{Binding Speed, UpdateSourceTrigger=PropertyChanged}" Width="80"
-                                                        ToolTipService.ToolTip="F21: авто из M_Speed (напр. 100Mbps / 9600)" />
-                                    <DataGridCheckBoxColumn Header="Par.&#10;parity"
-                                                            Binding="{Binding Parity, UpdateSourceTrigger=PropertyChanged}" Width="55"
-                                                            ToolTipService.ToolTip="F21: чётность (вход Parity MB_RTU_MASTER) — в IO_LIST отсутствует, задаётся вручную" />
-                                    <DataGridTextColumn Header="Stop&#10;bit"
-                                                        Binding="{Binding StopBit, UpdateSourceTrigger=PropertyChanged}" Width="55"
-                                                        ToolTipService.ToolTip="F21: 1 или 2 (вход StopBit MB_RTU_MASTER) — ручное" />
-                                    <DataGridTextColumn Header="Data&#10;bit"
-                                                        Binding="{Binding DataBit, UpdateSourceTrigger=PropertyChanged}" Width="55"
-                                                        ToolTipService.ToolTip="F21: 7 или 8 (вход DataBit MB_RTU_MASTER) — ручное" />
-                                    <DataGridCheckBoxColumn Header="Rev.&#10;reverse"
-                                                            Binding="{Binding Reverse, UpdateSourceTrigger=PropertyChanged}" Width="60"
-                                                            ToolTipService.ToolTip="F21: reverse обмена — ручное" />
-                                    <DataGridTextColumn Header="TO&#10;ms"
-                                                        Binding="{Binding Timeout, UpdateSourceTrigger=PropertyChanged}" Width="70"
-                                                        ToolTipService.ToolTip="F21: авто из M_Timeout («100ms» → 100); 0 — пусто" />
-                                    <DataGridTextColumn Header="Max&#10;len"
-                                                        Binding="{Binding MaxLength, UpdateSourceTrigger=PropertyChanged}" Width="70"
-                                                        ToolTipService.ToolTip="F21: maximum length пакета — ручное" />
-                                    <!-- F133: вместо «Мастер шаблона» (F29) — признак резервирования:
-                                         мастер-шаблон выбирается по Typno (F123) или протоколу (F125) -->
-                                    <DataGridCheckBoxColumn Header="Резерв.&#10;master"
-                                                            Binding="{Binding Reserve, UpdateSourceTrigger=PropertyChanged}" Width="90"
-                                                            ToolTipService.ToolTip="F133: резервирование мастер-блока — для каждого основного пакета станции создаётся пара main + RESERVE (резервный IP из правила/точек, F68); выкл — только основной мастер. Мастер-шаблон задаётся по Typno (SCADA_TYPNO_MAP, F123) либо по протоколу (TCP/RTU)" />
-                                </DataGrid.Columns>
-                            </DataGrid>
-                        </DockPanel>
-                        </GroupBox>
-                        <GridSplitter Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
-                                      Height="4" HorizontalAlignment="Stretch"
-                                      ResizeBehavior="PreviousAndNext" ResizeDirection="Rows"
-                                      Background="#DDDDDD"
-                                      ToolTip="F82: потянуть вертикально — изменить высоту блока" />
-                        <GridSplitter Grid.Column="1" Grid.Row="0" Grid.RowSpan="2"
-                                      Width="4" VerticalAlignment="Stretch"
-                                      ResizeBehavior="PreviousAndNext" ResizeDirection="Columns"
-                                      Background="#DDDDDD"
-                                      ToolTip="F82: потянуть горизонтально — изменить ширину блока" />
-                    </Grid>
 
                     <!-- F34: маппинг «вход мастер-шаблона → колонка/литерал» (F23/F25) УБРАН по
                          требованию: входы Mode/Address/Count/IpOctet_1..4/Port/SlaveId/TimeOut
@@ -712,7 +696,7 @@
                                                 <ComboBox IsEditable="True"
                                                           ItemsSource="{Binding DataContext.DataOutTemplateNames, RelativeSource={RelativeSource AncestorType=Window}}"
                                                           Text="{Binding Template, UpdateSourceTrigger=PropertyChanged}"
-                                                          ToolTipService.ToolTip="F16: имя шаблона из SCADA_DATAOUT_TEMPLATES (выбрать из списка или вписать); пусто — основной шаблон редактора" />
+                                                          ToolTipService.ToolTip="F16/F135: имя шаблона привязок из SCADA_DATAOUT_/SCADA_ALGO_TEMPLATES (выбрать из списка или вписать). Пусто — цепочка шаблона не строится: привязки этого Typno остаются простыми (без шаблона), предупреждение F135 в журнале и статусе. Основного data-шаблона больше нет" />
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>

@@ -159,9 +159,8 @@ namespace IO_PJT.ViewModels
         /// <summary>Последний текст шаблона (для генерации при экспорте).</summary>
         private string? _templateText;
 
-        /// <summary>F13.1: сервис и последний разобранный шаблон привязок Data_Out.</summary>
+        /// <summary>F13.1: сервис разбора шаблонов привязок Data_Out.</summary>
         private readonly ScadaDataOutXmlService _dataOut = new();
-        private ScadaDataOutXmlService.DataOutTemplateInfo? _dataOutTemplate;
 
         /// <summary>F134: тела легаси-строк SCADA_MB_TEMPLATE, которые НЕ удалось перенести в
         /// именованные шаблоны (ошибка записи в БД) — используются как резервный источник,
@@ -241,27 +240,13 @@ namespace IO_PJT.ViewModels
 
         // —— F108: режимов «Файл/Код» больше нет — источник шаблона всегда БД/редактор ——
 
-        // —— F13.1: шаблон привязок Data_Out ——
-        private string _dataOutTemplateStatus = "Шаблон привязок не загружен";
-        /// <summary>F13.1: статус шаблона привязок (эталоны BOOL/INT/… или текст ошибки).</summary>
-        public string DataOutTemplateStatus
-        {
-            get => _dataOutTemplateStatus;
-            set => Set(ref _dataOutTemplateStatus, value, nameof(DataOutTemplateStatus));
-        }
-
-        private string _activeDataTemplateText = "";
-        /// <summary>F134: подпись под перечнем data-шаблонов — какой шаблон основной
-        /// (Settings.DataOutTemplateName) либо какой контекст выберет генерация (F119.3).</summary>
-        public string ActiveDataTemplateText
-        {
-            get => _activeDataTemplateText;
-            set => Set(ref _activeDataTemplateText, value, nameof(ActiveDataTemplateText));
-        }
+        // —— F135: «основного» data-шаблона больше нет ——
+        // Шаблон привязок выбирается ТОЛЬКО правилом «Typno → шаблон привязок» (SCADA_TYPNO_MAP);
+        // нет правила/шаблона — привязка остаётся простой (цепочка не клонируется), с предупреждением.
 
         private string _dataCheckText = "";
-        /// <summary>F134: результат «Проверить» по ВЫБРАННОЙ строке перечня «Data-шаблоны»;
-        /// <see cref="DataOutTemplateStatus"/> остаётся статусом основного шаблона.</summary>
+        /// <summary>F134: результат «Проверить» по ВЫБРАННОЙ строке перечня «Data-шаблоны»
+        /// (тело строки разбирается тем же парсером, что и генерация).</summary>
         public string DataCheckText
         {
             get => _dataCheckText;
@@ -289,8 +274,6 @@ namespace IO_PJT.ViewModels
         /// <summary>F134: проверить/перечитать активный мастер-шаблон (TCP) — используется
         /// генерацией, если правило Typno F123 не переопределило шаблон.</summary>
         public RelayCommand CheckMasterTemplateCommand { get; }
-        /// <summary>F134: проверить/перечитать активный data-шаблон (основной).</summary>
-        public RelayCommand CheckDataTemplateCommand { get; }
         public RelayCommand SaveSettingsCommand { get; }
         public RelayCommand SaveAllSettingsCommand { get; } // F85 p8: save all settings at once
         public RelayCommand SaveRulesCommand { get; }
@@ -311,8 +294,6 @@ namespace IO_PJT.ViewModels
         public RelayCommand CheckSelectedMasterTemplateCommand { get; }
         /// <summary>F134: «Проверить» — разбор тела выбранной строки перечня data-шаблонов.</summary>
         public RelayCommand CheckSelectedDataTemplateCommand { get; }
-        /// <summary>F134: «Сделать основным» — data-шаблон чтения/логики для генерации привязок.</summary>
-        public RelayCommand MakePrimaryDataTemplateCommand { get; }
         /// <summary>F31: объединённый перечень data-шаблонов (чтение+запись) — «второе место»
         /// окна по ТЗ; шаблоны пакетов (Master) живут отдельно (MasterTemplates).</summary>
         public ObservableCollection<MbDataTemplateRow> DataTemplates { get; } = new();
@@ -389,7 +370,6 @@ namespace IO_PJT.ViewModels
             ExportCommand = new RelayCommand(Export, () => Preview.Count > 0);
             WriteBindingsCommand = new RelayCommand(WriteBindingsToDb, () => Preview.Count > 0);
             CheckMasterTemplateCommand = new RelayCommand(CheckMasterTemplate);
-            CheckDataTemplateCommand = new RelayCommand(CheckDataTemplate);
             SaveSettingsCommand = new RelayCommand(SaveSettings);
             SaveAllSettingsCommand = new RelayCommand(SaveAllSettings); // F85 p8
             SaveRulesCommand = new RelayCommand(SaveRules);
@@ -410,8 +390,6 @@ namespace IO_PJT.ViewModels
                 () => SelectedMasterTemplate != null);
             CheckSelectedDataTemplateCommand = new RelayCommand(CheckSelectedDataTemplate,
                 () => SelectedDataTemplate != null);
-            MakePrimaryDataTemplateCommand = new RelayCommand(MakePrimaryDataTemplate,
-                () => CanMakePrimaryData(SelectedDataTemplate));
             OpenDataTemplateCommand = new RelayCommand(OpenDataTemplate);            // F31
             DeleteDataTemplateCommand = new RelayCommand(DeleteDataTemplate,
                 () => SelectedDataTemplate != null);                                 // F31
@@ -460,7 +438,6 @@ namespace IO_PJT.ViewModels
             swStage.Restart();
             CheckMasterTemplate();                      Perf("CheckMasterTemplate"); // автозагрузка шаблона
             swStage.Restart();
-            CheckDataTemplate();                        Perf("CheckDataTemplate"); // F13.1
             RefreshActiveTemplateText();
             _s.Log.Info($"F45 PERF: конструктор F13 (итого) — {swPerf.ElapsedMilliseconds} мс");
             StatusText = $"Настройки загружены. Правил «станция → SlaveId»: {SlaveRules.Count}. " +
@@ -468,13 +445,12 @@ namespace IO_PJT.ViewModels
                          (TemplateMigrationNote.Length > 0 ? " F134: " + TemplateMigrationNote : "");
         }
 
-        /// <summary>F134: активные шаблоны задаются и вручную (имена в настройках окна) —
+        /// <summary>F134/F135: активный мастер-шаблон задаётся и вручную (имя в настройках окна) —
         /// смена имени сбрасывает разобранное тело и обновляет подписи перечней.</summary>
         private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName is nameof(ScadaMbGenSettings.MasterTcpTemplateName)
-                or nameof(ScadaMbGenSettings.MasterRtuTemplateName)
-                or nameof(ScadaMbGenSettings.DataOutTemplateName))
+                or nameof(ScadaMbGenSettings.MasterRtuTemplateName))
             {
                 InvalidateTemplateCache();
                 RefreshActiveTemplateText();
@@ -540,7 +516,6 @@ namespace IO_PJT.ViewModels
         {
             _template = null;
             _templateText = null;
-            _dataOutTemplate = null;
         }
 
         /// <summary>F134: перечитать и провалидировать активный мастер-шаблон (кнопка
@@ -640,85 +615,12 @@ namespace IO_PJT.ViewModels
             }
         }
 
-        // ================== F13.1: активный data-шаблон ==================
-
-        /// <summary>F134: текст активного data-шаблона — ТОЛЬКО из БД (ALGO/DATAOUT) по имени
-        /// Settings.DataOutTemplateName; кода редактора и внешних путей нет.
-        /// Шаблон ЗАПИСИ (SCADA_DATAIN_TEMPLATES) основным быть не может: генерация привязок
-        /// чтения/логики идёт по DataOut/ALGO — такое имя игнорируется с пояснением.</summary>
-        private (string? Text, string Source) LoadDataOutTemplateText()
-        {
-            var fb = TryLoadDataOutTemplateFromDb(out string note);
-            if (fb != null)
-                return (fb, $"БД «{(Settings.DataOutTemplateName ?? "").Trim()}»");
-            if (!string.IsNullOrWhiteSpace(_legacyDataFallback))
-                return (_legacyDataFallback,
-                    "SCADA_MB_TEMPLATE «dataout» (резерв: перенос в БД не удался)");
-            string name = (Settings.DataOutTemplateName ?? "").Trim();
-            if (note.Length > 0) return (null, note);
-            return (null, name.Length > 0
-                ? $"шаблон «{name}» не найден среди data-шаблонов чтения/логики — выберите строку в " +
-                  "перечне «Data-шаблоны» и нажмите «Сделать основным»"
-                : "основной data-шаблон не выбран — выберите строку в перечне «Data-шаблоны» " +
-                  "и нажмите «Сделать основным» (без выбора берётся первый шаблон логики/чтения)");
-        }
-
-        /// <summary>F107/F134: попытка загрузить тело data-шаблона из БД по имени
-        /// Settings.DataOutTemplateName; null — имя не задано, шаблона нет, тело пустое или
-        /// это шаблон ЗАПИСИ (тогда в <paramref name="note"/> — пояснение).</summary>
-        private string? TryLoadDataOutTemplateFromDb(out string note)
-        {
-            note = "";
-            string name = (Settings.DataOutTemplateName ?? "").Trim();
-            if (name.Length == 0) return null;
-            // F119: логический шаблон живёт в SCADA_ALGO_TEMPLATES — читаем и оттуда
-            var logic = AlgoTemplates.FirstOrDefault(t =>
-                string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
-            if (logic != null && !string.IsNullOrWhiteSpace(logic.Body)) return logic.Body;
-            var tpl = DataOutTemplates.FirstOrDefault(t =>
-                string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
-            if (tpl != null && !string.IsNullOrWhiteSpace(tpl.Body)) return tpl.Body;
-            if (DataInTemplates.Any(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)))
-                note = $"«{name}» — шаблон ЗАПИСИ (SCADA_DATAIN_TEMPLATES), основным для генерации " +
-                       "привязок чтения быть не может — выберите шаблон чтения или логики";
-            return null;
-        }
-
-        /// <summary>F13.1: перечитать и провалидировать активный data-шаблон.</summary>
-        public void CheckDataTemplate()
-        {
-            try
-            {
-                var (text, source) = LoadDataOutTemplateText();
-                if (text == null)
-                {
-                    _dataOutTemplate = null;
-                    DataOutTemplateStatus = $"Шаблон привязок: {source}";
-                    return;
-                }
-                _dataOutTemplate = _dataOut.Parse(text);
-                // F129: предупреждения разбора (недопустимые символы заменены, кодировка) — в статус
-                string warn = _dataOutTemplate.Warnings.Count > 0
-                    ? " | F129: " + string.Join("; ", _dataOutTemplate.Warnings)
-                    : "";
-                if (warn.Length > 0)
-                    _s.Log.Warn($"F129: шаблон привязок ({source}): " +
-                                string.Join("; ", _dataOutTemplate.Warnings));
-                DataOutTemplateStatus = _dataOutTemplate.Valid
-                    ? $"Шаблон привязок ({source}): {_dataOutTemplate.Summary}{warn}"
-                    : $"Шаблон привязок ({source}): ОШИБКА — {_dataOutTemplate.Error}{warn}";
-            }
-            catch (Exception ex)
-            {
-                _dataOutTemplate = null;
-                DataOutTemplateStatus = $"Ошибка чтения шаблона привязок: {ex.Message}";
-            }
-        }
-
-        /// <summary>F134: можно ли строку перечня «Data-шаблоны» сделать основным шаблоном
-        /// генерации привязок: только чтение и логика (запись идёт через правила Typno F119.4).</summary>
-        public static bool CanMakePrimaryData(MbDataTemplateRow? row) =>
-            row != null && !row.IsWrite && !string.IsNullOrWhiteSpace(row.Name);
+        // ================== F13.1/F135: data-шаблоны привязок ==================
+        // «Основного» data-шаблона больше нет: шаблон привязок задаётся ТОЛЬКО правилом
+        // «Typno → шаблон привязок» (SCADA_TYPNO_MAP). Правило без шаблона/без правила —
+        // привязка остаётся простой (цепочка шаблона не клонируется), предупреждение F135
+        // пишется в журнал и статус генерации. Тела правятся в окне «Код», проверяются
+        // кнопкой «Проверить» выбранной строки перечня.
 
         /// <summary>F134: «Проверить» — разбор тела выбранной строки data-шаблона
         /// (чтение/логика/запись). Активный шаблон НЕ меняется.</summary>
@@ -755,44 +657,9 @@ namespace IO_PJT.ViewModels
             }
         }
 
-        /// <summary>F134: «Сделать основным» — выбранный data-шаблон чтения/логики становится
-        /// основным для генерации привязок (Settings.DataOutTemplateName); настройки
-        /// сохраняются сразу, тело перечитывается. Шаблон записи основным быть не может.</summary>
-        private void MakePrimaryDataTemplate()
-        {
-            var r = SelectedDataTemplate;
-            if (r == null)
-            {
-                StatusText = "Выберите шаблон в перечне «Data-шаблоны».";
-                return;
-            }
-            if (r.IsWrite)
-            {
-                StatusText = $"«{r.Name}» — шаблон записи: он применяется только по правилу Typno " +
-                             "(выходной сигнал → DataIn мастера), основным для чтения быть не может.";
-                return;
-            }
-            try
-            {
-                Settings.DataOutTemplateName = r.Name.Trim();
-                _s.ModbusBlocks.SaveSettings(Settings); // F134: выбор активен сразу
-                InvalidateTemplateCache();
-                CheckDataTemplate();
-                RefreshActiveTemplateText();
-                StatusText = $"Основной data-шаблон: «{r.Name}» ({r.Kind}). Правила Typno со своим " +
-                             "шаблоном по-прежнему приоритетнее (F119.3).";
-                _s.Log.Info($"F134: основной data-шаблон — «{r.Name}» ({r.Kind})");
-            }
-            catch (Exception ex)
-            {
-                string msg = DbProbe.ClassifyMessage(ex.Message);
-                _s.Log.Error($"F134: ошибка назначения основного data-шаблона: {msg}");
-                StatusText = $"Не удалось назначить основной data-шаблон: {msg}";
-            }
-        }
-
-        /// <summary>F134: подписи под перечнями — какие шаблоны активны и что возьмёт генерация,
-        /// если активного нет (F125 — первый по протоколу, F119.3 — логика/чтение).</summary>
+        /// <summary>F134/F135: подпись под перечнем мастер-шаблонов — какие шаблоны активны
+        /// (F125 подставляет первый шаблон протокола; правила Typno F123 приоритетнее).
+        /// Подписи data-шаблонов больше нет: основной data-шаблон не выбирается.</summary>
         private void RefreshActiveTemplateText()
         {
             string tcp = (Settings.MasterTcpTemplateName ?? "").Trim();
@@ -801,22 +668,6 @@ namespace IO_PJT.ViewModels
                 $"Активные: TCP — {(tcp.Length > 0 ? $"«{tcp}»" : "нет")}; " +
                 $"RTU — {(rtu.Length > 0 ? $"«{rtu}»" : "нет")}" +
                 " (правила Typno могут назначать шаблон отдельным пакетам)";
-
-            string name = (Settings.DataOutTemplateName ?? "").Trim();
-            if (name.Length == 0)
-            {
-                var ctx = DataTemplateContext();
-                ActiveDataTemplateText = ctx is { } c
-                    ? $"Основной не выбран — генерация возьмёт контекст «{c.Source}» (F119.3)"
-                    : "Основной не выбран — data-привязки будут простыми (без шаблона)";
-            }
-            else if (DataInTemplates.Any(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)))
-                ActiveDataTemplateText = $"«{name}» — шаблон записи: основным для чтения не используется";
-            else if (AlgoTemplates.Any(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)) ||
-                     DataOutTemplates.Any(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)))
-                ActiveDataTemplateText = $"Основной: «{name}»";
-            else
-                ActiveDataTemplateText = $"Основной «{name}» не найден в БД — выберите шаблон заново";
         }
 
         // ================== F134: миграция легаси SCADA_MB_TEMPLATE ==================
@@ -937,20 +788,14 @@ namespace IO_PJT.ViewModels
                 LoadDataOutTemplateList();
                 LoadDataInTemplateList();
                 ClearInlineRow(ModbusBlockPlannerService.InlineDataOutTemplateName);
-                if ((Settings.DataOutTemplateName ?? "").Trim().Length == 0 &&
-                    kind != ScadaDataOutXmlService.TemplateKind.Write)
-                {
-                    Settings.DataOutTemplateName = name;
-                    _s.ModbusBlocks.SaveSettings(Settings);
-                }
                 _s.Log.Info($"F134: код редактора data перенесён в шаблон «{name}» ({kind}); " +
                             "SCADA_MB_TEMPLATE «dataout» очищена");
+                // F135: «основного» data-шаблона больше нет — перенос только сохраняет тело
+                // в именованном шаблоне; правило «Typno → шаблон привязок» задаётся вручную
                 TemplateMigrationNote = AppendNote(
                     TemplateMigrationNote.Length > 0 ? TemplateMigrationNote : null,
-                    $"код data-шаблона из редактора перенесён в «{name}» ({kind})" +
-                    ((Settings.DataOutTemplateName ?? "").Trim().Length > 0 &&
-                     string.Equals(Settings.DataOutTemplateName, name, StringComparison.OrdinalIgnoreCase)
-                        ? " и назначен основным" : " (основной data-шаблон не менялся)"));
+                    $"код data-шаблона из редактора перенесён в «{name}» ({kind}) — " +
+                    "назначьте его правилом «Typno → шаблон привязок»");
             }
             catch (Exception ex)
             {
@@ -1151,7 +996,6 @@ namespace IO_PJT.ViewModels
                     string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase) && x.Kind == expectedKind);
                 // F134: после правки тела кэш сбрасывается — генерация сразу видит новое тело
                 InvalidateTemplateCache();
-                CheckDataTemplate();
                 RefreshActiveTemplateText();
                 string where = kind switch
                 {
@@ -1239,24 +1083,15 @@ namespace IO_PJT.ViewModels
             }
         }
 
-        /// <summary>F119.2/F134: удалённый шаблон не должен «воскресать» из настроек — очищаем имя
-        /// основного data-шаблона (SCADA_MB_SETTINGS), если оно указывало на удалённую строку;
-        /// настройки сохраняются сразу, активный шаблон перечитывается.</summary>
+        /// <summary>F119.2/F135: удалённый шаблон не должен «воскресать» — сбрасываем разобранные
+        /// тела и обновляем подписи (основного data-шаблона больше нет: правило Typno, которое
+        /// ссылалось на удалённое имя, при генерации даст предупреждение F33/F135).</summary>
         private void ForgetDeletedTemplate(string name)
         {
-            bool nameMatch = string.Equals((Settings.DataOutTemplateName ?? "").Trim(), name,
-                StringComparison.OrdinalIgnoreCase);
-            if (!nameMatch) return;
-            Settings.DataOutTemplateName = "";
-            try { _s.ModbusBlocks.SaveSettings(Settings); }
-            catch (Exception ex)
-            {
-                _s.Log.Warn($"F119.2: не удалось сохранить настройки после удаления шаблона: {ex.Message}");
-            }
-            _s.Log.Info($"F119.2: удалён шаблон «{name}» — имя основного data-шаблона очищено");
             InvalidateTemplateCache();
-            CheckDataTemplate();
             RefreshActiveTemplateText();
+            _s.Log.Info($"F119.2: шаблон «{name}» удалён — разобранные тела сброшены; " +
+                        "правила Typno, ссылавшиеся на него, нужно обновить");
         }
 
 
@@ -1342,12 +1177,11 @@ namespace IO_PJT.ViewModels
                             $"IP {result.SkippedBadEndpoint}, функция {result.SkippedBadFunc}; " +
                             $"Typno без маппинга: {CountUnmappedTypno(result)} (F33: привязки пропускаются); " +
                             $"предупреждений: {result.Warnings.Count}";
-                // F98: какой data-шаблон подходит и его версия — статус ворот (файл/код,
-                // включая «файл по пути не найден») + Typno → именованный шаблон
-                // SCADA_DATAOUT_TEMPLATES (Version/SavedAt)
-                CheckDataTemplate();
+                // F98/F135: какой data-шаблон подходит и его версия — подпись строится по
+                // правилам «Typno → шаблон привязок» (основного шаблона больше нет)
                 DataTemplatesText = BuildDataTemplatesText(CollectPlanTypnos(result),
-                    TypnoRules, DataOutTemplates, DataOutTemplateStatus, AlgoTemplates, DataInTemplates);
+                    TypnoRules, DataOutTemplates,
+                    "шаблоны по правилам Typno (SCADA_TYPNO_MAP)", AlgoTemplates, DataInTemplates);
                 if (result.Packets.Count > 0)
                     StatusText = "Превью построено. Кнопки: «Записать привязки в IO_LIST», «Сформировать XML...».";
                 else
@@ -1625,7 +1459,7 @@ namespace IO_PJT.ViewModels
 
                 var gen = _s.ModbusBlocksXml.WriteProtocolSplit(
                     packets, templateByStation, _templateText!, rtuText, Settings,
-                    dataVars, Settings.DataOutTemplateName, masterObjMap, templateByPacket123);
+                    dataVars, "", masterObjMap, templateByPacket123); // F135: основного data-шаблона нет
                 foreach (var w in gen.Warnings) _s.Log.Warn(w);
                 var nameWarns = new List<string>(gen.Warnings); // F69: красный блок «ИМЯ:»
                 File.WriteAllText(outFile!, gen.PousXml, new System.Text.UTF8Encoding(true));
@@ -1633,26 +1467,31 @@ namespace IO_PJT.ViewModels
                 string baseName = Path.GetFileNameWithoutExtension(outFile!);
                 string bindingsPath = Path.Combine(dir, baseName + "_bindings.xml");
 
-                // F13.1: привязки из шаблона Data_Out (цепочки per тип сигнала); если шаблон
-                // не загружен/невалиден — исторический простой файл привязок из Write
+                // F13.1/F135: привязки строятся по цепочкам шаблонов ТОЛЬКО из правил
+                // «Typno → шаблон привязок» (SCADA_TYPNO_MAP); нет правил/шаблона — исторический
+                // простой файл привязок из Write + предупреждение (привязки без шаблона)
                 string bindingsXml = gen.BindingsXml;
                 bool fromTemplate = false;
-                CheckDataTemplate(); // F134: активный data-шаблон — всегда из БД
-                // F119.3: контекст — основной шаблон, иначе первый валидный именованный
-                var dataCtx = DataTemplateContext();
-                if (dataCtx is { } dc)
+                string? ruleTplText = FirstRuleTemplateText(namedTemplates);
+                if (ruleTplText != null)
                 {
                     var warnings = new System.Collections.Generic.List<string>();
-                    bindingsXml = _dataOut.WriteMulti(packets, dc.Text,
+                    bindingsXml = _dataOut.WriteMulti(packets, ruleTplText,
                         gen.MasterMeta, Settings, warnings, modbusMap, namedTemplates, dataInTemplates,
-                        dataVars, dc.Key,
+                        dataVars, "",                        // F135: основного шаблона нет — маппинг по имени шаблона правила
                         _template?.MasterNameBase,      // F69: main-токен подмены имён
-                        _template?.ReserveTokenBase);   // F70: резервный токен (2-й мастер)
+                        _template?.ReserveTokenBase,    // F70: резервный токен (2-й мастер)
+                        allowDefaultTemplate: false);   // F135: правило без шаблона не клонирует цепочку
                     fromTemplate = true;
-                    if (dc.Key.Length == 0)
-                        _s.Log.Info($"F119.3: основной шаблон не выбран — data-цепочки строятся по контексту «{dc.Source}»");
                     foreach (var w in warnings) _s.Log.Warn(w);
                     nameWarns.AddRange(warnings);
+                }
+                else
+                {
+                    _s.Log.Warn("F135: нет ни одного правила «Typno → шаблон привязок» — " +
+                                "привязки сформированы простыми (без шаблона)");
+                    StatusText = "Привязки сформированы БЕЗ шаблона: в «Сопоставление Typno» " +
+                                 "не задан ни один шаблон привязок.";
                 }
                 SetNameWarnings(nameWarns); // F69: красный блок «ИМЯ:»
                 File.WriteAllText(bindingsPath, bindingsXml, new System.Text.UTF8Encoding(true));
@@ -1695,21 +1534,19 @@ namespace IO_PJT.ViewModels
         {
             var (typnoMap, namedTemplates, dataInTemplates, dataVars) = BuildDataMaps();
             var masterObjMap = BuildMasterObjMap(); // F101
-            CheckDataTemplate(); // F134: активный data-шаблон — всегда из БД
-            // F119.3: контекст — основной шаблон, иначе первый валидный именованный (логика/чтение);
-            // без основного шаблона data/logic-цепочки всё равно генерируются
-            var dataCtx = DataTemplateContext();
-            bool dataTplValid = dataCtx != null;
-            string dText = dataCtx?.Text ?? "";
-            string dKey = dataCtx?.Key ?? (Settings.DataOutTemplateName ?? "").Trim();
+            // F135: data-цепочки строятся ТОЛЬКО по правилам «Typno → шаблон привязок»;
+            // нет правила/шаблона — привязка остаётся простой (предупреждение F135/F33)
+            string? ruleTplText = FirstRuleTemplateText(namedTemplates);
+            bool dataTplValid = ruleTplText != null;
+            string dText = ruleTplText ?? "";
+            string dKey = ""; // F135: основного шаблона нет — маппинг объектов по имени шаблона правила
             // F119.7: логика — отдельный проход по записям IO_LIST (без адресов Modbus)
             var modbusMap = ModbusOnlyTypnoMap(typnoMap);
             var logicWarnings = new List<string>();
             int logicFiles = 0;
             if (!dataTplValid)
-                _s.Log.Warn("F119.3: нет валидного основного/именованного data-шаблона — простые привязки");
-            else if (dKey.Length == 0)
-                _s.Log.Info($"F119.3: основной шаблон не выбран — data-цепочки строятся по контексту «{dataCtx!.Value.Source}»");
+                _s.Log.Warn("F135: нет ни одного правила «Typno → шаблон привязок» — " +
+                            "data-файлы формируются простыми привязками (без шаблона)");
             var utf8 = new System.Text.UTF8Encoding(true);
             var settings = Settings.Clone();
             int seq = 0;
@@ -1774,7 +1611,15 @@ namespace IO_PJT.ViewModels
                         if (modbusMap.TryGetValue(tg.Key, out var rulesF51))
                             foreach (var r in rulesF51)
                             {
-                                string tn = r.Template.Length > 0 ? r.Template : "main";
+                                // F135: правило без шаблона привязок цепочек не даёт — пропускаем
+                                // (привязка остаётся простой, предупреждение — в журнал/статус)
+                                if (r.Template.Length == 0)
+                                {
+                                    warnings.Add($"F135: {tg.Key}: в правиле Typno не задан шаблон " +
+                                                 "привязок — цепочка не строится (привязка без шаблона)");
+                                    continue;
+                                }
+                                string tn = r.Template;
                                 if (!byTpl.TryGetValue(tn, out var listF51))
                                     byTpl[tn] = listF51 = new List<(string Template, string Exemplar, string Size)>();
                                 listF51.Add(r);
@@ -1796,7 +1641,8 @@ namespace IO_PJT.ViewModels
                                     gen.MasterMeta, settings, warnings, mapF51, namedTemplates,
                                     dataInTemplates, dataVars, dKey,
                                     _template?.MasterNameBase,      // F69: main-токен подмены имён
-                                    _template?.ReserveTokenBase);   // F70: резервный токен
+                                    _template?.ReserveTokenBase,    // F70: резервный токен
+                                    allowDefaultTemplate: false);   // F135: правило без шаблона — без цепочки
                             }
                             catch (Exception ex)
                             {
@@ -1840,7 +1686,7 @@ namespace IO_PJT.ViewModels
             StatusText = $"Файлов сформировано: {written.Count} в папке {dir} " +
                          $"(станций {stSel53}/{stationsTotal53}, пакетов {packets.Count}; " +
                          (dataTplValid
-                             ? $"блоки Modbus + data-объекты по Typno; data-шаблон: {dataCtx!.Value.Source}"
+                             ? "блоки Modbus + data-объекты по правилам Typno"
                              : "простые привязки") +
                          (logicFiles > 0 ? $"; логика по записям IO_LIST: файлов {logicFiles}" : "") + ")." +
                          (nameWarns69.Count > 0
@@ -1849,33 +1695,27 @@ namespace IO_PJT.ViewModels
             SetNameWarnings(nameWarns69); // F69: красный блок «ИМЯ:»
         }
 
-        /// <summary>F119.3: выбрать контекст data-шаблона для генерации привязок: основной шаблон
-        /// (DataOutTemplateName), иначе первый валидный именованный — логика из
-        /// SCADA_ALGO_TEMPLATES, затем шаблон чтения. Нужен, чтобы data/logic-цепочки
-        /// генерировались и тогда, когда основной шаблон удалён/не выбран (раньше гейт уходил
-        /// в «простые привязки» и data-файлы не создавались вовсе).</summary>
-        public static (string Text, string Key, string Source)? PickDataTemplateContext(
-            string? mainText, string? mainName,
-            IEnumerable<AlgoTemplate>? logicTemplates,
-            IEnumerable<MbDataOutTemplate>? readTemplates)
+        /// <summary>F135: техническая «основа» для <see cref="ScadaDataOutXmlService.WriteMulti"/> —
+        /// тело первого ВАЛИДНОГО шаблона, на который ссылается правило «Typno → шаблон привязок».
+        /// Цепочки по нему НЕ строятся (WriteMulti вызывается с allowDefaultTemplate: false):
+        /// основа нужна только для разбора структуры/счётчиков T11ID и cardId. null — правил с
+        /// шаблоном нет: data-привязки формируются простыми (без шаблона) с предупреждением.</summary>
+        private string? FirstRuleTemplateText(IReadOnlyDictionary<string, string> namedTemplates)
         {
-            var svc = new ScadaDataOutXmlService();
-            if (!string.IsNullOrWhiteSpace(mainText) && svc.Parse(mainText).Valid)
-                return (mainText!, (mainName ?? "").Trim(), "основной шаблон");
-            foreach (var t in logicTemplates ?? Enumerable.Empty<AlgoTemplate>())
-                if (!string.IsNullOrWhiteSpace(t.Body) && svc.Parse(t.Body).Valid)
-                    return (t.Body, "", $"логика «{t.Name}»");
-            foreach (var t in readTemplates ?? Enumerable.Empty<MbDataOutTemplate>())
-                if (!string.IsNullOrWhiteSpace(t.Body) && svc.Parse(t.Body).Valid)
-                    return (t.Body, "", $"чтение «{t.Name}»");
+            foreach (var r in TypnoRules)
+            {
+                string n = (r.Template ?? "").Trim();
+                if (n.Length == 0) continue;
+                if (!namedTemplates.TryGetValue(n, out var body) || string.IsNullOrWhiteSpace(body))
+                    continue;
+                try
+                {
+                    if (_dataOut.Parse(body).Valid) return body;
+                }
+                catch (Exception) { /* невалидное тело — пробуем следующее правило */ }
+            }
             return null;
         }
-
-        /// <summary>F119.3/F134: контекст data-шаблона текущего окна (основной → логика → чтение).
-        /// Основной шаблон читается из БД по имени настроек (шаблон записи не подходит).</summary>
-        private (string Text, string Key, string Source)? DataTemplateContext() =>
-            PickDataTemplateContext(TryLoadDataOutTemplateFromDb(out _), Settings.DataOutTemplateName,
-                AlgoTemplates, DataOutTemplates);
 
         /// <summary>F119.8/F119.9: режимы шаблона — только «Адрес» (адресная генерация data) и
         /// «Tagname» (логика по записям IO_LIST). «Адрес/бит» — только у объекта (BitMode+BitNo).</summary>
@@ -2261,19 +2101,14 @@ namespace IO_PJT.ViewModels
 
         /// <summary>F13/F18/F134: сохранить настройки в SCADA_MB_SETTINGS (переживают перезапуск).
         /// Тела шаблонов живут только в своих таблицах (правка — окно «Код»), поэтому здесь —
-        /// только проверка имён активных шаблонов: несуществующие/чужие по протоколу имена
-        /// сбрасываются, чтобы генерация не искала удалённые строки (F119.2/F125).</summary>
+        /// только проверка имён активных мастер-шаблонов: несуществующие/чужие по протоколу имена
+        /// сбрасываются, чтобы генерация не искала удалённые строки (F119.2/F125).
+        /// F135: «основного» data-шаблона больше нет — проверяется только выбор мастер-шаблонов.</summary>
         private void SaveSettings()
         {
             try
             {
                 string? dNote = null;
-                string dName = (Settings.DataOutTemplateName ?? "").Trim();
-                if (dName.Length > 0 && !_s.Templates.Exists(dName))
-                {
-                    Settings.DataOutTemplateName = "";
-                    dNote = $"шаблон «{dName}» не найден в БД (удалён) — основной data-шаблон сброшен";
-                }
                 string tcp = (Settings.MasterTcpTemplateName ?? "").Trim();
                 if (tcp.Length > 0 && !MasterNameExists(tcp, "TCP"))
                 {
@@ -2292,7 +2127,6 @@ namespace IO_PJT.ViewModels
                 LoadMasterTemplateList(); // F125: пустые имена заполняются шаблоном своего протокола
                 InvalidateTemplateCache();
                 CheckMasterTemplate();
-                CheckDataTemplate();
                 RefreshActiveTemplateText();
                 _s.Log.Info("F13: настройки генерации сохранены " +
                             $"({ModbusBlockPlannerService.SettingKeys.Length} параметров; SCADA_MB_SETTINGS)");
@@ -2466,7 +2300,9 @@ namespace IO_PJT.ViewModels
                     string exNote = string.IsNullOrWhiteSpace(r.Exemplar) ? " (эталон по типу)" : "";
                     if (tplName.Length == 0)
                     {
-                        sb.Append("; ").Append(tn).Append(" → основной шаблон").Append(exNote);
+                        // F135: шаблон задаётся ТОЛЬКО правилом — пустое имя = привязка без шаблона
+                        sb.Append("; ⚠ ").Append(tn)
+                          .Append(" → шаблон не задан: привязка без шаблона (F135)").Append(exNote);
                         continue;
                     }
                     if (tplByName.TryGetValue(tplName, out var t))
@@ -3149,10 +2985,9 @@ namespace IO_PJT.ViewModels
 
         // ================== F33 (этап 7): маппинг объектов data-шаблонов ==================
 
-        /// <summary>F134: ключ маппинга объектов основного data-шаблона — настройка
-        /// DataOutTemplateName (пусто — основного шаблона нет, отдельных строк не заводим).
-        /// Совпадает с ключом поиска dataVars при экспорте.</summary>
-        private string CurrentDataTemplateKey() => (Settings.DataOutTemplateName ?? "").Trim();
+        /// <summary>F135: ключ маппинга объектов — имя ВЫБРАННОЙ строки перечня «Data-шаблоны»
+        /// («основного» data-шаблона нет; грид объектов фильтруется по той же строке).</summary>
+        private string CurrentDataTemplateKey() => (_selectedDataTemplate?.Name ?? "").Trim();
 
         /// <summary>F115: имена объектов мастер-шаблонов (scope masterobj), чтобы не смешивать
         /// их с объектами логических data-шаблонов.</summary>
@@ -3310,8 +3145,8 @@ namespace IO_PJT.ViewModels
                                 BitNo = IsTagnameTemplate(t.Name) ? "" : v.BitNo,
                                 ModeEditable = !IsTagnameTemplate(t.Name)
                             });
-                // F34/F134: строки маппинга основного шаблона видны, даже если шаблон ещё не
-                // попал в перечни (например, только что сохранён из окна «Код»)
+                // F34/F135: строки маппинга выбранного шаблона видны, даже если он ещё не попал
+                // в перечни (например, только что сохранён из окна «Код»)
                 string cur = CurrentDataTemplateKey();
                 if (cur.Length > 0 &&
                     !DataOutTemplates.Any(t => string.Equals(t.Name, cur, StringComparison.OrdinalIgnoreCase)) &&
@@ -3407,19 +3242,8 @@ namespace IO_PJT.ViewModels
                             { TemplateName = t.Name, Direction = "текст", Var = o });
                             added++;
                         }
-                // F38/F134: текстовые объекты [TEXT] ОСНОВНОГО data-шаблона — [TEXT]=LOOPComment…
-                // (идентификатор — первое слово; маркер объекта «(Text)» в Var), Direction
-                // «текст»; хранение — scope dataout под ключом имени основного шаблона
-                string curMain = CurrentDataTemplateKey();
-                string? mainTplText = curMain.Length > 0 ? TryLoadDataOutTemplateFromDb(out _) : null;
-                if (mainTplText != null)
-                    foreach (var o in _dataOut.ParseTextObjects(mainTplText))
-                        if (have.Add(curMain + "|" + o))
-                        {
-                            DataTemplateVars.Add(new MbDataTemplateVarRow
-                            { TemplateName = curMain, Direction = "текст", Var = o });
-                            added++;
-                        }
+                // F38/F135: текстовые объекты [TEXT] основного data-шаблона больше не собираются —
+                // «основного» шаблона нет, тексты всех шаблонов добавляются выше (по перечням)
                 // F52: объекты основного МАСТЕР-шаблона раньше добавлялись сюда под ключом
                 // текущего data-шаблона. Начиная с F101 они ведутся отдельно в MasterObjectVars
                 // (scope masterobj); старый блок удалён (F115) — иначе master-объекты

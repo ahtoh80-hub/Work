@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using IO_PJT.Models;
 using IO_PJT.Services;
 using IO_PJT.ViewModels;
 
@@ -37,33 +39,38 @@ namespace IO_PJT.Smoke
                 Check(vm.DataOutTemplates.Count > 0 && vm.MasterTemplates.Count > 0,
                     "F108: перечни dataout/мастер-шаблонов подгружены из БД");
 
-                // 3) dataout: активный шаблон — по имени в настройках
-                vm.Settings.DataOutTemplateName = "TPL_FB_TEST";
-                vm.CheckDataTemplateCommand.Execute(null);
-                string st = vm.DataOutTemplateStatus ?? "";
-                Log($"dataout (по имени): {st}");
-                Check(st.Contains("БД «TPL_FB_TEST»"),
-                    "F108: шаблон привязок взят из БД по имени активного шаблона");
-                Check(!st.Contains("ОШИБКА"),
-                    "F108: шаблон из БД провалидировался (эталоны разобраны)");
+                // 3) F135: «основного» data-шаблона больше нет — шаблон привязок задаётся
+                // правилом «Typno → шаблон привязок»; настройка удалена из SCADA_MB_SETTINGS
+                Check(vm.DataOutTemplateNames.Any(n =>
+                        string.Equals(n, "TPL_FB_TEST", StringComparison.OrdinalIgnoreCase)),
+                    "F135: data-шаблон из БД доступен правилу Typno (список имён)");
+                Check(!vm.DataTemplates.Any(r => r.Name == "TPL_FB_WRITE" && !r.IsWrite),
+                    "F135: шаблон записи остаётся записью (в правилах Typno он применяется как DataIn)");
 
-                // 4) F134: шаблон ЗАПИСИ не может быть основным для генерации чтения
-                vm.Settings.DataOutTemplateName = "TPL_FB_WRITE";
-                vm.CheckDataTemplateCommand.Execute(null);
-                string stWrite = vm.DataOutTemplateStatus ?? "";
-                Log($"dataout (запись как основной): {stWrite}");
-                Check(stWrite.Contains("ЗАПИСИ") && !stWrite.Contains("TPL_FB_WRITE»: "),
-                    $"F134: шаблон записи не подставляется как основной ({stWrite})");
-                var writeRow = vm.DataTemplates.FirstOrDefault(r => r.IsWrite && r.Name == "TPL_FB_WRITE");
-                Check(writeRow != null && !ScadaModbusBlocksViewModel.CanMakePrimaryData(writeRow),
-                    "F134: «Сделать основным» недоступно для шаблона записи");
+                // 4) «Проверить» выбранной строки — разбор тела тем же парсером, без «основного»
+                vm.SelectedDataTemplate = vm.DataTemplates.First(r =>
+                    !r.IsWrite && string.Equals(r.Name, "TPL_FB_TEST", StringComparison.OrdinalIgnoreCase));
+                vm.CheckSelectedDataTemplateCommand.Execute(null);
+                string stCheck = vm.DataCheckText ?? "";
+                Log($"data-шаблон (Проверить): {stCheck}");
+                Check(stCheck.Contains("Проверка «TPL_FB_TEST»") && !stCheck.Contains("ОШИБКА"),
+                    $"F135: «Проверить» разбирает выбранный data-шаблон ({stCheck})");
 
-                // 5) регресс: ни имени, ни шаблона → понятное сообщение (внешние пути не читаются)
-                vm.Settings.DataOutTemplateName = "";
-                vm.CheckDataTemplateCommand.Execute(null);
-                string st3 = vm.DataOutTemplateStatus ?? "";
-                Check(st3.Contains("не выбран"),
-                    "F108: без шаблона — понятное сообщение вместо чтения внешних файлов");
+                // 5) генерация: шаблон берётся ТОЛЬКО из правила Typno — правило без шаблона
+                // цепочек не строит: привязка остаётся простой (предупреждение F135)
+                var svcGen = new ScadaDataOutXmlService();
+                var warnNoTpl = new List<string>();
+                var rulesNoTpl = new Dictionary<string, List<(string Template, string Exemplar, string Size)>>
+                {
+                    ["ANY_T"] = new List<(string, string, string)> { ("", "", "") }
+                };
+                svcGen.WriteMulti(SimpleLogicPackets(), body,
+                    new Dictionary<string, (int CardId, string Iv)>(), new ScadaMbGenSettings(),
+                    warnNoTpl, typnoMap: rulesNoTpl, dataVarsTemplateKey: "",
+                    allowDefaultTemplate: false);
+                Log($"без шаблона в правиле: {string.Join("; ", warnNoTpl)}");
+                Check(warnNoTpl.Any(w => w.StartsWith("F135:", StringComparison.Ordinal)),
+                    "F135: правило Typno без шаблона — привязка без шаблона (предупреждение в журнал)");
 
                 // 6) мастер: имя в настройках → тело из SCADA_MASTER_TEMPLATES
                 vm.Settings.MasterTcpTemplateName = "TPL_MST";

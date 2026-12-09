@@ -41,9 +41,8 @@ namespace IO_PJT.Smoke
                     t.Name.StartsWith("Из_редактора_data_", StringComparison.Ordinal));
                 Check(migratedData != null,
                     $"F134: логическое тело редактора перенесено в ALGO «{migratedData?.Name}»");
-                Check(string.Equals(vm.Settings.DataOutTemplateName, migratedData?.Name,
-                          StringComparison.OrdinalIgnoreCase),
-                    $"F134: перенесённый data-шаблон назначен основным ({vm.Settings.DataOutTemplateName})");
+                Check((vm.TemplateMigrationNote ?? "").Contains("Typno"),
+                    $"F135: перенос сообщает, что шаблон назначается правилом Typno ({vm.TemplateMigrationNote})");
                 Check(string.IsNullOrWhiteSpace(app.ModbusBlocks.LoadInlineTemplate(
                           ModbusBlockPlannerService.InlineDataOutTemplateName)),
                     "F134: легаси-строка SCADA_MB_TEMPLATE «dataout» очищена после переноса");
@@ -69,30 +68,16 @@ namespace IO_PJT.Smoke
                 Check((vm.ActiveMasterTemplatesText ?? "").Contains("TPL_RTU_1"),
                     $"F134: подпись активных мастер-шаблонов показывает выбор ({vm.ActiveMasterTemplatesText})");
 
-                // 4) шаблон записи не может стать основным data-шаблоном
+                // 4) F135: «основного» data-шаблона нет — шаблон задаётся правилом Typno
                 app.ModbusBlocks.SaveDataInTemplate("TPL_WRITE_1", BitWriteDataTemplateXml(), "");
                 app.ModbusBlocks.SaveDataOutTemplate("TPL_READ_1", BitDataTemplateXml(), "");
                 vm = new ScadaModbusBlocksViewModel(app);
-                string beforeName = vm.Settings.DataOutTemplateName ?? "";
-                var writeRow = vm.DataTemplates.First(r => r.IsWrite && r.Name == "TPL_WRITE_1");
-                Check(!ScadaModbusBlocksViewModel.CanMakePrimaryData(writeRow),
-                    "F134: у шаблона записи «Сделать основным» недоступно");
-                vm.SelectedDataTemplate = writeRow;
-                vm.MakePrimaryDataTemplateCommand.Execute(null);
-                Check(string.Equals(vm.Settings.DataOutTemplateName, beforeName, StringComparison.Ordinal) &&
-                      (vm.StatusText ?? "").Contains("записи"),
-                    $"F134: попытка сделать шаблон записи основным отклонена ({vm.StatusText})");
-
-                // 5) «Сделать основным» — data-шаблон чтения
-                var readRow = vm.DataTemplates.First(r => !r.IsWrite && !r.IsLogic && r.Name == "TPL_READ_1");
-                vm.SelectedDataTemplate = readRow;
-                vm.MakePrimaryDataTemplateCommand.Execute(null);
-                Check(string.Equals(vm.Settings.DataOutTemplateName, "TPL_READ_1", StringComparison.OrdinalIgnoreCase) &&
-                      string.Equals(app.ModbusBlocks.LoadSettings().DataOutTemplateName, "TPL_READ_1",
-                          StringComparison.OrdinalIgnoreCase),
-                    "F134: основной data-шаблон выбран в перечне и сохранён в настройках");
-                Check((vm.ActiveDataTemplateText ?? "").Contains("TPL_READ_1"),
-                    $"F134: подпись основного data-шаблона показывает выбор ({vm.ActiveDataTemplateText})");
+                Check(Array.IndexOf(ModbusBlockPlannerService.SettingKeys, "DataOutTemplateName") < 0 &&
+                      Array.IndexOf(ModbusBlockPlannerService.ObsoleteSettingKeys, "DataOutTemplateName") >= 0,
+                    "F135: настройка DataOutTemplateName убрана (ключ в ObsoleteSettingKeys)");
+                Check(vm.DataTemplates.Any(r => r.Name == "TPL_READ_1") &&
+                      vm.DataOutTemplateNames.Contains("TPL_READ_1"),
+                    "F135: data-шаблоны доступны правилам Typno (перечень и список имён)");
 
                 // 6) кэш разобранного тела сбрасывается: правка в окне «Код» сразу видна генерации
                 app.ModbusBlocks.SaveMasterTemplate("TPL_CACHE", masterBody, "TCP", "");
@@ -113,15 +98,8 @@ namespace IO_PJT.Smoke
                 Check((vm.TemplateStatus ?? "").Contains("блоков: 7"),
                     $"F134: построение превью не использует устаревшее тело ({vm.TemplateStatus})");
 
-                // 7) контекст генерации без основного шаблона — только логика/чтение
-                var ctx = ScadaModbusBlocksViewModel.PickDataTemplateContext(
-                    null, "", vm.AlgoTemplates, vm.DataOutTemplates);
-                Check(ctx == null || ctx.Value.Source.Contains("логика") || ctx.Value.Source.Contains("чтение"),
-                    $"F134: контекст генерации — только логика/чтение ({ctx?.Source})");
-
-                // 8) F134: «Проверить» не подменяет статус активного шаблона (отдельная подпись)
+                // 7) F134: «Проверить» пишет результат в отдельную подпись
                 string statusBefore = vm.TemplateStatus ?? "";
-                string dataStatusBefore = vm.DataOutTemplateStatus ?? "";
                 vm.SelectedMasterTemplate = vm.MasterTemplates.First(t => t.Name == "TPL_CACHE");
                 vm.CheckSelectedMasterTemplateCommand.Execute(null);
                 Check((vm.MasterCheckText ?? "").Contains("Проверка «TPL_CACHE»") &&
@@ -130,8 +108,8 @@ namespace IO_PJT.Smoke
                 vm.SelectedDataTemplate = vm.DataTemplates.First(r => !r.IsWrite && r.Name == "TPL_READ_1");
                 vm.CheckSelectedDataTemplateCommand.Execute(null);
                 Check((vm.DataCheckText ?? "").Contains("Проверка «TPL_READ_1»") &&
-                      string.Equals(vm.DataOutTemplateStatus, dataStatusBefore, StringComparison.Ordinal),
-                    $"F134: «Проверить» data — отдельная подпись, статус основного не подменён ({vm.DataCheckText})");
+                      !(vm.DataCheckText ?? "").Contains("ОШИБКА"),
+                    $"F134: «Проверить» data — результат в отдельной подписи ({vm.DataCheckText})");
 
                 // 9) F134: перенос легаси НЕ переключает уже выбранный основной TCP-шаблон
                 var s9 = app.ModbusBlocks.LoadSettings();
@@ -152,15 +130,12 @@ namespace IO_PJT.Smoke
                 Check((vm9.TemplateMigrationNote ?? "").Contains("не менялся"),
                     $"F134: перенос отражён в строке состояния окна ({vm9.TemplateMigrationNote})");
 
-                // 10) F134: ручная правка имени в настройках сразу обновляет подпись основного
-                vm9.Settings.DataOutTemplateName = "TPL_READ_1";
-                Check((vm9.ActiveDataTemplateText ?? "").Contains("TPL_READ_1"),
-                    $"F134: подпись основного data-шаблона реагирует на ручной ввод имени ({vm9.ActiveDataTemplateText})");
+                // 9) F134: ручная правка имени в настройках сразу обновляет подпись мастер-шаблонов
                 vm9.Settings.MasterTcpTemplateName = "TPL_TCP_MAIN";
                 Check((vm9.ActiveMasterTemplatesText ?? "").Contains("TPL_TCP_MAIN"),
                     $"F134: подпись активных мастер-шаблонов реагирует на ручной ввод имени ({vm9.ActiveMasterTemplatesText})");
 
-                // 11) интерфейс: инлайн-редакторов XML нет, управление — в перечнях
+                // 10) интерфейс: инлайн-редакторов XML нет, управление — в перечнях
                 string xaml = ReadRepoFile(@"IO_PJT\Views\ScadaModbusBlocksWindow.xaml");
                 Check(xaml.Length > 0, "F134: XAML окна генерации блоков Modbus найден");
                 Check(!xaml.Contains("InlineTemplateText") && !xaml.Contains("InlineDataOutText"),
@@ -168,9 +143,14 @@ namespace IO_PJT.Smoke
                 Check(!xaml.Contains("XML-шаблон (структура одного запроса)") &&
                       !xaml.Contains("XML-шаблон привязок (Data_Out"),
                     "F134: группы «XML-шаблон…» удалены из окна");
-                Check(xaml.Contains("Command=\"{Binding MakePrimaryMasterCommand}\"") &&
-                      xaml.Contains("Command=\"{Binding MakePrimaryDataTemplateCommand}\""),
-                    "F134: в перечнях есть «Сделать основным» (мастер и data)");
+                Check(xaml.Contains("Command=\"{Binding MakePrimaryMasterCommand}\""),
+                    "F134: у мастер-шаблонов есть «Сделать основным»");
+                Check(!xaml.Contains("MakePrimaryDataTemplateCommand") &&
+                      !xaml.Contains("Основной data-шаблон") &&
+                      !xaml.Contains("Settings.DataOutTemplateName") &&
+                      !xaml.Contains("ActiveDataTemplateText") &&
+                      !xaml.Contains("DataOutTemplateStatus"),
+                    "F135: «основной data-шаблон» удалён из окна (группа, кнопка, подписи)");
                 Check(xaml.Contains("Command=\"{Binding CheckSelectedMasterTemplateCommand}\"") &&
                       xaml.Contains("Command=\"{Binding CheckSelectedDataTemplateCommand}\""),
                     "F134: в перечнях есть «Проверить» для выбранной строки");
@@ -178,12 +158,11 @@ namespace IO_PJT.Smoke
                       !xaml.Contains("SaveMasterTemplateAsCommand") && !xaml.Contains("SaveDataOutTemplateAsCommand"),
                     "F134: кнопки «В редактор»/«Сохранить под именем…» убраны");
                 Check(xaml.Contains("{Binding MasterCheckText}") && xaml.Contains("{Binding DataCheckText}"),
-                    "F134: подписи результатов «Проверить» показаны отдельно от статуса активных шаблонов");
-                Check(xaml.Contains("{Binding ActiveMasterTemplatesText}") &&
-                      xaml.Contains("{Binding ActiveDataTemplateText}"),
-                    "F134: подписи активных шаблонов показаны под перечнями");
+                    "F134: подписи результатов «Проверить» показаны под перечнями");
+                Check(xaml.Contains("{Binding ActiveMasterTemplatesText}"),
+                    "F134: подпись активных мастер-шаблонов показана под перечнем");
 
-                // 12) окно «Код» — единственное место правки: есть «Проверить» с валидатором
+                // 11) окно «Код» — единственное место правки: есть «Проверить» с валидатором
                 string codeXaml = ReadRepoFile(@"IO_PJT\Views\TemplateCodeWindow.xaml");
                 string codeCs = ReadRepoFile(@"IO_PJT\Views\TemplateCodeWindow.xaml.cs");
                 Check(codeXaml.Contains("Check_Click") && codeCs.Contains("_validator"),

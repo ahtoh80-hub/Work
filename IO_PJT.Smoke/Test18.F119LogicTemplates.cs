@@ -353,11 +353,14 @@ namespace IO_PJT.Smoke
                 Check(xBitNormal.Contains("MARKA0") && !xBitTag.Contains("MARKA0") &&
                       xBitTag.Contains("Bit0"),
                     "F119.9: Tagname-генерация игнорирует битовые режимы объектов (noBitBinding)");
-                vm.Settings.DataOutTemplateName = "TP_LOGIC_IN";
-                vm.CheckDataTemplateCommand.Execute(null);
-                Check((vm.DataOutTemplateStatus ?? "").Contains("БД «TP_LOGIC_IN»") &&
-                      !(vm.DataOutTemplateStatus ?? "").Contains("ОШИБКА"),
-                    $"F119: логика-основной шаблон читается из ALGO ({vm.DataOutTemplateStatus})");
+                // F135: тело логического шаблона разбирается тем же парсером, что и генерация
+                // («Проверить» выбранной строки; основного data-шаблона больше нет)
+                vm.SelectedDataTemplate = vm.DataTemplates.First(r =>
+                    string.Equals(r.Name, "TP_LOGIC_IN", StringComparison.OrdinalIgnoreCase));
+                vm.CheckSelectedDataTemplateCommand.Execute(null);
+                Check((vm.DataCheckText ?? "").Contains("Проверка «TP_LOGIC_IN»") &&
+                      !(vm.DataCheckText ?? "").Contains("ОШИБКА"),
+                    $"F119: логический шаблон разбирается парсером генерации ({vm.DataCheckText})");
 
                 // F119.9: у Tagname-шаблона режим объектов пустой и недоступен
                 var tagObjRows = vm.DataTemplateVars
@@ -397,26 +400,28 @@ namespace IO_PJT.Smoke
                 Check(vmHasLogic && vmRows!.All(v => string.IsNullOrWhiteSpace(v.BitMode)),
                     "F119.9: маппинг Tagname-шаблона сохраняется без режима объекта");
 
-                // 10.1) F119.3: контекст генерации без основного шаблона привязок
-                var ctxLogic = ScadaModbusBlocksViewModel.PickDataTemplateContext(
-                    null, "", new[] { new AlgoTemplate { Name = "TP_LOGIC_IN", Body = logic } },
-                    Array.Empty<MbDataOutTemplate>());
-                Check(ctxLogic != null && ctxLogic.Value.Text == logic && ctxLogic.Value.Key.Length == 0 &&
-                      ctxLogic.Value.Source.Contains("логика"),
-                    "F119.3: без основного шаблона контекст берётся из логики (ALGO)");
-                var ctxRead = ScadaModbusBlocksViewModel.PickDataTemplateContext(
-                    null, "", Array.Empty<AlgoTemplate>(),
-                    new[] { new MbDataOutTemplate { Name = "TP_READ", Body = read } });
-                Check(ctxRead != null && ctxRead.Value.Source.Contains("чтение"),
-                    "F119.3: если логики нет — контекст из шаблона чтения");
-                var ctxMain = ScadaModbusBlocksViewModel.PickDataTemplateContext(
-                    read, "MAIN_TPL", Array.Empty<AlgoTemplate>(), Array.Empty<MbDataOutTemplate>());
-                Check(ctxMain != null && ctxMain.Value.Key == "MAIN_TPL" &&
-                      ctxMain.Value.Source.Contains("основной"),
-                    "F119.3: выбранный основной шаблон имеет приоритет");
-                Check(ScadaModbusBlocksViewModel.PickDataTemplateContext(
-                        null, "", Array.Empty<AlgoTemplate>(), Array.Empty<MbDataOutTemplate>()) == null,
-                    "F119.3: без валидных шаблонов — простые привязки (как раньше)");
+                // 10.1) F135: шаблон привязок задаётся ТОЛЬКО правилом Typno — правило без
+                // шаблона цепочку не строит (привязка остаётся простой) + предупреждение
+                var strictWarn = new List<string>();
+                var rulesNoTpl = new Dictionary<string, List<(string Template, string Exemplar, string Size)>>
+                {
+                    ["ANY_T"] = new List<(string, string, string)> { ("", "", "") }
+                };
+                string strictXml = svcGen.WriteMulti(SimpleLogicPackets(), logic,
+                    new Dictionary<string, (int CardId, string Iv)>(), new ScadaMbGenSettings(),
+                    strictWarn, typnoMap: rulesNoTpl, namedTemplates: namedGen,
+                    dataVarsTemplateKey: "", allowDefaultTemplate: false);
+                Check(!strictXml.Contains("SRC_TAG") &&
+                      strictWarn.Any(w => w.StartsWith("F135:", StringComparison.Ordinal)),
+                    "F135: правило Typno без шаблона не клонирует цепочку (привязка без шаблона)");
+                var strictWarn2 = new List<string>();
+                string strictXml2 = svcGen.WriteMulti(SimpleLogicPackets(), logic,
+                    new Dictionary<string, (int CardId, string Iv)>(), new ScadaMbGenSettings(),
+                    strictWarn2, typnoMap: new Dictionary<string, List<(string, string, string)>>(),
+                    namedTemplates: namedGen, dataVarsTemplateKey: "", allowDefaultTemplate: false);
+                Check(!strictXml2.Contains("SRC_TAG") &&
+                      strictWarn2.Any(w => w.Contains("не сопоставлен")),
+                    "F135: без правила Typno привязка пропускается (привязка без шаблона)");
 
                 // 11) F119.2/F134: остаток кода редактора разово переносится в именованный шаблон,
                 // а удалённое имя в настройках не воскрешается и очищается при сохранении
@@ -425,8 +430,7 @@ namespace IO_PJT.Smoke
                 {
                     CreateDb(db2);
                     var app3 = new AppServices(db2);
-                    // состояние «после удаления»: имя в настройках + тело в легаси-строке редактора
-                    app3.ModbusBlocks.SaveSettings(new ScadaMbGenSettings { DataOutTemplateName = "TP_GONE" });
+                    // состояние «после удаления»: тело осталось в легаси-строке редактора
                     app3.ModbusBlocks.SaveInlineTemplate(
                         ModbusBlockPlannerService.InlineDataOutTemplateName, logic);
                     var vm3 = new ScadaModbusBlocksViewModel(app3);
@@ -440,10 +444,11 @@ namespace IO_PJT.Smoke
                     Check(string.IsNullOrWhiteSpace(app3.ModbusBlocks.LoadInlineTemplate(
                               ModbusBlockPlannerService.InlineDataOutTemplateName)),
                         "F134: легаси-строка SCADA_MB_TEMPLATE «dataout» очищена после переноса");
+                    Check((vm3.TemplateMigrationNote ?? "").Contains("Typno"),
+                        $"F135: перенос сообщает, что шаблон назначается правилом Typno ({vm3.TemplateMigrationNote})");
                     vm3.SaveSettingsCommand.Execute(null);
-                    Check((vm3.Settings.DataOutTemplateName ?? "").Length == 0 &&
-                          (vm3.StatusText ?? "").Contains("не найден"),
-                        $"F119.2: имя удалённого шаблона очищено, статус поясняет ({vm3.StatusText})");
+                    Check(app3.AlgoTemplates.LoadTemplates().Count(t => t.Name == "TP_GONE") == 0,
+                        "F119.2: сохранение настроек не «воскрешает» удалённый шаблон");
                 }
                 finally { DeleteDb(db2); }
             }

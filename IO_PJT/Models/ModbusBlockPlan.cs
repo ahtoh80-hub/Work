@@ -961,7 +961,6 @@ namespace IO_PJT.Models
             MaxGap = MaxGap, DefaultPort = DefaultPort, DefaultSlaveId = DefaultSlaveId,
             SplitByControllerStation = SplitByControllerStation, // F37
             DefaultTimeoutMs = DefaultTimeoutMs, // F108: TemplateMode/TemplateFilePath/DataOutTemplateMode/DataOutTemplateFilePath убраны — шаблоны только из БД
-            DataOutTemplateName = DataOutTemplateName,
             MasterTcpTemplateName = MasterTcpTemplateName, MasterRtuTemplateName = MasterRtuTemplateName,
             BlockNamePattern = BlockNamePattern, BlockNamePatternRtu = BlockNamePatternRtu,
             BlockNamePatternReserve = BlockNamePatternReserve, // F68
@@ -991,11 +990,8 @@ namespace IO_PJT.Models
 
         // —— F13.1: шаблон привязок (out → tagname) и имя блока ——
         // F108: DataOutTemplateMode/DataOutTemplateFilePath удалены — шаблон только из БД
-        private string _dataOutTemplateName = "";
-        /// <summary>F16: имя текущего шаблона привязок в редакторе (SCADA_DATAOUT_TEMPLATES).
-        /// Идентифицирует шаблон при «Сохранить под именем…»; пусто — имя ещё не присвоено
-        /// (для файла подсказывается имя файла без расширения).</summary>
-        public string DataOutTemplateName { get => _dataOutTemplateName; set => Set(ref _dataOutTemplateName, value ?? ""); }
+        // F135: «основной data-шаблон» (Settings.DataOutTemplateName) удалён — шаблон
+        // привязок выбирается ТОЛЬКО правилом «Typno → шаблон привязок» (SCADA_TYPNO_MAP)
 
         private string _blockNamePattern = "";
         /// <summary>F13.1: шаблон имени блока мастера. Пуст — историческое правило

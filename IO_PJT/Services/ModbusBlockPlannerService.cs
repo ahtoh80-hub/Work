@@ -762,7 +762,9 @@ namespace IO_PJT.Services
             // шаблоны только из БД, внешние пути в настройках не хранятся
             "MasterTcpTemplateName", "MasterRtuTemplateName",
             "BlockNamePattern",
-            "BlockNamePatternRtu", "FormatAddress", "DataOutTemplateName",
+            "BlockNamePatternRtu", "FormatAddress",
+            // F135: DataOutTemplateName удалён — основной data-шаблон больше не выбирается,
+            // шаблон привязок задаётся правилом «Typno → шаблон привязок» (SCADA_TYPNO_MAP)
             "BlockNamePatternReserve", // F68: имя резервного (reserve) блока мастера TCP
             "BlockTokenReserve", // F69: токен reserve-блока в шаблонах (подмена имён)
             "PouNamePattern", "DataOutPouNamePattern",
@@ -784,7 +786,8 @@ namespace IO_PJT.Services
             "ResourceId", "ShowTitles",
             "MaxCount", // F20: единый лимит заменён на MaxCountRegisters/MaxCountBits — удаляется при сохранении
             "TemplateMode", "TemplateFilePath", // F108: шаблоны только из БД
-            "DataOutTemplateMode", "DataOutTemplateFilePath" // F108
+            "DataOutTemplateMode", "DataOutTemplateFilePath", // F108
+            "DataOutTemplateName" // F135: «основной data-шаблон» удалён — шаблон из правил Typno
         };
 
         /// <summary>F13: загрузить настройки генерации из SCADA_MB_SETTINGS
@@ -837,7 +840,7 @@ namespace IO_PJT.Services
             if (values.TryGetValue("MasterTcpTemplateName", out var mtc)) s.MasterTcpTemplateName = mtc;
             if (values.TryGetValue("MasterRtuTemplateName", out var mtr)) s.MasterRtuTemplateName = mtr;
             if (values.TryGetValue("MaxGap", out var mg) && int.TryParse(mg, out int mgv)) s.MaxGap = mgv;
-            if (values.TryGetValue("DataOutTemplateName", out var dont)) s.DataOutTemplateName = dont;
+            // F135: DataOutTemplateName не читается — шаблон привязок задаётся правилами Typno
             if (values.TryGetValue("BlockNamePattern", out var bnp)) s.BlockNamePattern = bnp;
             if (values.TryGetValue("BlockNamePatternRtu", out var bnr)) s.BlockNamePatternRtu = bnr;
             if (values.TryGetValue("BlockNamePatternReserve", out var bnres)) // F68
@@ -891,7 +894,7 @@ namespace IO_PJT.Services
                 ("MasterTcpTemplateName", s.MasterTcpTemplateName ?? ""),
                 ("MasterRtuTemplateName", s.MasterRtuTemplateName ?? ""),
                 ("MaxGap", s.MaxGap.ToString()),
-                ("DataOutTemplateName", s.DataOutTemplateName ?? ""),
+                // F135: DataOutTemplateName не пишется (в ObsoleteSettingKeys)
                 ("BlockNamePattern", s.BlockNamePattern ?? ""),
                 ("BlockNamePatternRtu", s.BlockNamePatternRtu ?? ""),
                 ("BlockNamePatternReserve", s.BlockNamePatternReserve ?? ""), // F68
