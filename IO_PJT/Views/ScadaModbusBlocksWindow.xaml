@@ -99,22 +99,8 @@
                         <TabItem Header="① Шаблоны пакетов (Master)">
                             <StackPanel Margin="4">
 
-                    <GroupBox Header="XML-шаблон (структура одного запроса)" Margin="0,0,0,6">
-                        <StackPanel>
-                            <!-- F108: режим «Файл» и поле пути убраны — шаблон берётся ТОЛЬКО
-                                 из БД (SCADA_MASTER_TEMPLATES по «TCP-шаблон») либо это код
-                                 в редакторе (хранится в SCADA_MB_TEMPLATE); внешних путей нет -->
-                            <TextBox Text="{Binding InlineTemplateText, UpdateSourceTrigger=PropertyChanged}"
-                                     AcceptsReturn="True" AcceptsTab="True" VerticalScrollBarVisibility="Auto"
-                                     FontFamily="Consolas" FontSize="11" Height="120" TextWrapping="NoWrap"
-                                     ToolTip="XML-шаблон BufScadaPOUS: POU с блоком мастера MB_TCP_MASTER (IsaObjId 15003) и его обвязкой. Источник — код редактора (SCADA_MB_TEMPLATE) либо выбранный шаблон из БД" />
-                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                <Button Content="Проверить шаблон" Command="{Binding CheckTemplateCommand}" Width="140" Margin="0,0,6,0"
-                                        ToolTip="Разобрать шаблон: корень BufScadaPOUS, блоки, мастер MB_TCP_MASTER" />
-                                <TextBlock Text="{Binding TemplateStatus}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </StackPanel>
-                    </GroupBox>
+                    <!-- F134: инлайн-редактор XML убран — тело шаблона правится только в окне
+                         «Код», активный шаблон выбирается в перечне («Сделать основным») -->
 
                     <!-- F22/F31: залитые мастер-шаблоны пакетов (SCADA_MASTER_TEMPLATES) —
                          «первое место» по ТЗ (шаблоны пакетов TCP/RTU отдельно от data) -->
@@ -153,17 +139,21 @@
                                     <DataGridTextColumn Header="Сохранён" Binding="{Binding SavedAt}" Width="115" />
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
+                            <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
                                 <Button Content="Из файла…" Command="{Binding OpenMasterTemplateCommand}" Width="90" Margin="0,0,6,0"
                                         ToolTip="F125: залить XML-файл мастер-шаблона в SCADA_MASTER_TEMPLATES (имя — имя файла, протокол по имени)" />
-                                <Button Content="В редактор" Command="{Binding LoadMasterTemplateCommand}" Width="85" Margin="0,0,6,0"
-                                        ToolTip="Тело выбранного мастер-шаблона → редактор «Код» (проверка/генерация)" />
-                                <Button Content="Сохранить текущий…" Command="{Binding SaveMasterTemplateAsCommand}" Width="135" Margin="0,0,6,0"
-                                        ToolTip="Текущий шаблон блоков (файла или кода) → SCADA_MASTER_TEMPLATES под именем" />
+                                <Button Content="Проверить" Command="{Binding CheckSelectedMasterTemplateCommand}" Width="90" Margin="0,0,6,0"
+                                        ToolTip="F134: разобрать тело ВЫБРАННОГО шаблона (сводка/ошибка) — активный шаблон окна не меняется" />
+                                <Button Content="Сделать основным" Command="{Binding MakePrimaryMasterCommand}" Width="150" Margin="0,0,6,0"
+                                        ToolTip="F134: назначить выбранный шаблон основным для своего протокола (TCP или RTU). Он применяется к пакетам, которым правило Typno (F123) шаблон не назначило; настройки сохраняются сразу" />
                                 <Button Content="Удалить" Command="{Binding DeleteMasterTemplateCommand}" Width="70" Margin="0,0,6,0" />
                                 <Button Content="Код" Click="OpenMasterTemplateCode_Click" Width="70"
                                         ToolTip="F81: открыть тело выбранного мастер-шаблона в большом окне редактора — правка/вставка кода и сохранение в БД (Version +1)" />
                             </StackPanel>
+                            <!-- F134: активные шаблоны и результат проверки — без инлайн-редактора -->
+                            <TextBlock Text="{Binding ActiveMasterTemplatesText}" TextWrapping="Wrap" Margin="0,0,0,2"
+                                       ToolTip="F125/F134: мастер-шаблоны, которые берутся по умолчанию (TCP/RTU). Правила Typno (F123) могут назначать шаблон отдельным пакетам" />
+                            <TextBlock Text="{Binding TemplateStatus}" TextWrapping="Wrap" Foreground="#555555" />
 
                         <!-- F101: перечень объектов мастер-шаблона (окончание имени + привязки).
                              F106: вынесен из Grid выше — раньше лежал в ячейке (0,0) без
@@ -324,43 +314,19 @@
                         <TabItem Header="② Data-шаблоны (привязки чтения/записи)">
                             <StackPanel Margin="4">
 
-                    <!-- F13.1: отдельный шаблон привязок out → tagname: эталоны цепочек по типам
-                         сигналов (Disc OnePOU = BOOL/INT/DINT/REAL), клонируются на каждую пару
-                         (пакет, индекс DataOut) с подстановкой тега из IO_LIST -->
-                    <GroupBox Header="XML-шаблон привязок (Data_Out: out → tagname)" Margin="0,0,0,6">
+                    <!-- F13.1/F134: инлайн-редактор XML убран — тело data-шаблона правится только
+                         в окне «Код» (перечень ниже), активный (основной) шаблон выбирается
+                         кнопкой «Сделать основным»; имя основного — в настройках окна -->
+                    <GroupBox Header="Основной data-шаблон (привязки чтения/логика)" Margin="0,0,0,6">
                         <StackPanel>
-                            <!-- F108: режим «Файл» и поле пути убраны — шаблон привязок берётся
-                                 ТОЛЬКО из БД (SCADA_DATAOUT_TEMPLATES по «Имя шаблона») либо это
-                                 код редактора (SCADA_MB_TEMPLATE «dataout»); внешних путей нет -->
-                            <!-- F16: имя текущего шаблона + список именованных шаблонов (SCADA_DATAOUT_TEMPLATES) -->
-                            <DockPanel Margin="0,0,0,4">
+                            <DockPanel Margin="0,0,0,2">
                                 <TextBlock DockPanel.Dock="Left" Text="Имя шаблона:" VerticalAlignment="Center" Margin="0,0,6,0"
                                            ToolTip="F16: идентификатор шаблона для SCADA_TYPNO_MAP (колонка «Шаблон привязок»)" />
                                 <TextBox Text="{Binding Settings.DataOutTemplateName, UpdateSourceTrigger=PropertyChanged}"
-                                         ToolTip="F16: имя шаблона в SCADA_DATAOUT_TEMPLATES (уникально без учёта регистра); пусто — имя будет задано при сохранении" />
+                                         ToolTip="F134: имя основного data-шаблона (SCADA_ALGO_/SCADA_DATAOUT_TEMPLATES). Удобнее выбрать строку в перечне ниже и нажать «Сделать основным»; пусто — генерация возьмёт первый шаблон логики/чтения (F119.3)" />
                             </DockPanel>
-                            <ComboBox ItemsSource="{Binding DataOutTemplates}" DisplayMemberPath="Name"
-                                      SelectedItem="{Binding SelectedDataOutTemplate}" Margin="0,0,0,4"
-                                      ToolTip="F16: сохранённые именованные шаблоны привязок (SCADA_DATAOUT_TEMPLATES): Typno в гриде ниже ссылается на имя шаблона" />
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                <Button Content="Сохранить под именем…" Command="{Binding SaveDataOutTemplateAsCommand}" Width="155" Margin="0,0,6,0"
-                                        ToolTip="Текущий текст (файла или кода) сохраняется в SCADA_DATAOUT_TEMPLATES под именем из поля «Имя шаблона»; пустое имя — будет задан вопрос" />
-                                <Button Content="Загрузить" Command="{Binding LoadDataOutTemplateCommand}" Width="90" Margin="0,0,6,0"
-                                        ToolTip="Вставить тело выбранного шаблона в редактор (режим «Код»)" />
-                                <!-- F81: «Обновить из файла» убрана — пути к файлам не хранятся;
-                                     обновление тела шаблона — через «Код» или повторное «Из файла…» -->
-                                <Button Content="Удалить" Command="{Binding DeleteDataOutTemplateCommand}" Width="90"
-                                        ToolTip="Удалить выбранный шаблон; правила Typno на него → основной шаблон" />
-                            </StackPanel>
-                            <TextBox Text="{Binding InlineDataOutText, UpdateSourceTrigger=PropertyChanged}"
-                                     AcceptsReturn="True" AcceptsTab="True" VerticalScrollBarVisibility="Auto"
-                                     FontFamily="Consolas" FontSize="11" Height="110" TextWrapping="NoWrap"
-                                     ToolTip="XML-шаблон BufScadaPOUS: эталоны цепочек «DataOut[i] → обработка → тег», тип эталона — в Disc OnePOU (BOOL/INT/DINT/REAL)" />
-                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                <Button Content="Проверить" Command="{Binding CheckDataOutTemplateCommand}" Width="140" Margin="0,0,6,0"
-                                        ToolTip="Разобрать шаблон привязок: корень BufScadaPOUS, эталоны по Disc (BOOL/INT/DINT/REAL)" />
-                                <TextBlock Text="{Binding DataOutTemplateStatus}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                            </StackPanel>
+                            <TextBlock Text="{Binding ActiveDataTemplateText}" TextWrapping="Wrap" Margin="0,0,0,2" />
+                            <TextBlock Text="{Binding DataOutTemplateStatus}" TextWrapping="Wrap" Foreground="#555555" />
                         </StackPanel>
                     </GroupBox>
 
@@ -421,11 +387,13 @@
                             <StackPanel Orientation="Horizontal">
                                 <Button Content="Из файла…" Command="{Binding OpenDataTemplateCommand}" Width="90" Margin="0,0,6,0"
                                         ToolTip="F31: открыть XML-файл — тип определяется автоматически (есть «.DataIn[» → запись), шаблон сохраняется в БД и появляется в перечне" />
-                                <Button Content="В редактор" Command="{Binding LoadDataTemplateCommand}" Width="90" Margin="0,0,6,0"
-                                        ToolTip="F31: тело выбранного шаблона чтения → редактор привязок; записи — сводка в статусе" />
-                                <Button Content="Удалить" Command="{Binding DeleteDataTemplateCommand}" Width="80"
-                                        ToolTip="F31: удалить выбранный шаблон (SCADA_DATAOUT_/SCADA_DATAIN_TEMPLATES)" />
-                                <Button Content="Код" Click="OpenDataTemplateCode_Click" Width="70" Margin="6,0,0,0"
+                                <Button Content="Проверить" Command="{Binding CheckSelectedDataTemplateCommand}" Width="90" Margin="0,0,6,0"
+                                        ToolTip="F134: разобрать тело ВЫБРАННОГО шаблона (чтение/логика/запись) — сводка или ошибка в строке статуса; активный шаблон не меняется" />
+                                <Button Content="Сделать основным" Command="{Binding MakePrimaryDataTemplateCommand}" Width="150" Margin="0,0,6,0"
+                                        ToolTip="F134: выбранный шаблон чтения/логики становится основным для генерации привязок (шаблон записи основным быть не может — он применяется правилом Typno F119.4); настройки сохраняются сразу" />
+                                <Button Content="Удалить" Command="{Binding DeleteDataTemplateCommand}" Width="80" Margin="0,0,6,0"
+                                        ToolTip="F31: удалить выбранный шаблон (SCADA_ALGO_/SCADA_DATAOUT_/SCADA_DATAIN_TEMPLATES)" />
+                                <Button Content="Код" Click="OpenDataTemplateCode_Click" Width="70"
                                         ToolTip="F81: открыть тело выбранного шаблона в большом окне редактора — правка/вставка кода и сохранение в БД (Version +1)" />
                             </StackPanel>
                         </StackPanel>

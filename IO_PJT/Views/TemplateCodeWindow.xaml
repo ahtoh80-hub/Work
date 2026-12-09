@@ -25,8 +25,13 @@
                     FontWeight="SemiBold" Click="Save_Click"
                     ToolTip="Сохранить тело шаблона в БД (версия +1, дата сохранения)" />
             <Button DockPanel.Dock="Right" Content="Отмена" Width="90" Click="Cancel_Click" />
-            <TextBlock Text="Правки сохраняются только в БД (Version +1, SavedAt); пути к файлам-источникам не используются."
-                       TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#555555" Margin="0,0,6,0" />
+            <!-- F134: проверка тела тем же парсером, что и генерация — не закрывая окно -->
+            <Button DockPanel.Dock="Right" Content="Проверить" Width="100" Margin="6,0,0,0"
+                    Click="Check_Click" x:Name="CheckButton"
+                    ToolTip="Разобрать текущий текст: структура POU, эталоны/мастер-блок, ошибки" />
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap" VerticalAlignment="Center"
+                       Foreground="#555555" Margin="0,0,6,0"
+                       Text="Правки сохраняются только в БД (Version +1, SavedAt); пути к файлам-источникам не используются." />
         </DockPanel>
         <TextBox x:Name="CodeBox" AcceptsReturn="True" AcceptsTab="True"
                  FontFamily="Consolas" FontSize="12" TextWrapping="NoWrap"

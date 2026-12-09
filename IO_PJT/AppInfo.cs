@@ -207,6 +207,24 @@
         /// the previous one (F68 twin). The bindings table lost the extra thin slider added in
         /// F131: it keeps only the native horizontal scrollbar of the grid (GridScrollSync removed).
         /// smoke Test 32 (429 checks).
+        /// 1.42 = F134: the inline XML editors are gone from the Modbus blocks window
+        /// ("XML-шаблон (структура одного запроса)" and "XML-шаблон привязок") — the body is
+        /// edited ONLY in the code window ("Код"), and the active template is chosen in the lists:
+        /// "Сделать основным" for a master template (its own protocol, TCP/RTU, saved to
+        /// SCADA_MB_SETTINGS immediately) and for a read/logic data template (write templates are
+        /// rejected), "Проверить" parses the SELECTED row without switching the active template,
+        /// captions "Активные: TCP … RTU …" / "Основной: …" show what generation will use, the
+        /// code window got its own "Проверить" (same parser as generation, validator passed by the
+        /// caller). Legacy SCADA_MB_TEMPLATE rows ("current"/"dataout") are migrated ONCE into
+        /// named templates (deduplicated by body, primary assigned when empty, row cleared;
+        /// on a write error the body stays and is used as a fallback). Stale-body bug fixed:
+        /// SaveTemplateCode/SaveMasterTemplateCode/MakePrimary*/list reloads invalidate the parsed
+        /// template cache and Build/Export always re-read the active body, DataTemplateContext
+        /// resolves the main template from the DB (cached text removed). Removed dead code:
+        /// SelectedData(In|Out)Template, SaveMasterTemplateAs, LoadMasterTemplate(In)toEditor,
+        /// SaveDataOutTemplateAs, LoadDataOutTemplate(IntoEditor), DeleteData(In|Out)Template,
+        /// AddDataInFromFile, PromptTemplateName and the unwired
+        /// OpenMasterTemplateFromFile_Click. smoke Test 33 (461 checks).
         /// 1.10 = F114: mask & is only a component boundary (no automatic '-'); default tag mask
         /// uses explicit '-' separators; smoke 225 checks.
         /// 1.9 = F113: fill M_Bit from combined M_Address (register+bit, e.g. 32.1);
@@ -219,6 +237,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.41";
+        public const string Version = "1.42";
     }
 }

@@ -354,8 +354,7 @@ namespace IO_PJT.Smoke
                       xBitTag.Contains("Bit0"),
                     "F119.9: Tagname-генерация игнорирует битовые режимы объектов (noBitBinding)");
                 vm.Settings.DataOutTemplateName = "TP_LOGIC_IN";
-                vm.InlineDataOutText = "";
-                vm.CheckDataOutTemplateCommand.Execute(null);
+                vm.CheckDataTemplateCommand.Execute(null);
                 Check((vm.DataOutTemplateStatus ?? "").Contains("БД «TP_LOGIC_IN»") &&
                       !(vm.DataOutTemplateStatus ?? "").Contains("ОШИБКА"),
                     $"F119: логика-основной шаблон читается из ALGO ({vm.DataOutTemplateStatus})");
@@ -419,21 +418,29 @@ namespace IO_PJT.Smoke
                         null, "", Array.Empty<AlgoTemplate>(), Array.Empty<MbDataOutTemplate>()) == null,
                     "F119.3: без валидных шаблонов — простые привязки (как раньше)");
 
-                // 11) F119.2: «Сохранить настройки» не воскрешает удалённый шаблон из остатка кода
+                // 11) F119.2/F134: остаток кода редактора разово переносится в именованный шаблон,
+                // а удалённое имя в настройках не воскрешается и очищается при сохранении
                 string db2 = NewDbPath();
                 try
                 {
                     CreateDb(db2);
                     var app3 = new AppServices(db2);
-                    // состояние «после удаления»: имя в настройках + тело в коде редактора, шаблона нет
+                    // состояние «после удаления»: имя в настройках + тело в легаси-строке редактора
                     app3.ModbusBlocks.SaveSettings(new ScadaMbGenSettings { DataOutTemplateName = "TP_GONE" });
                     app3.ModbusBlocks.SaveInlineTemplate(
                         ModbusBlockPlannerService.InlineDataOutTemplateName, logic);
                     var vm3 = new ScadaModbusBlocksViewModel(app3);
-                    vm3.SaveSettingsCommand.Execute(null);
                     Check(!app3.AlgoTemplates.LoadTemplates().Any(t => t.Name == "TP_GONE") &&
                           !app3.ModbusBlocks.LoadDataOutTemplates().Any(t => t.Name == "TP_GONE"),
-                        "F119.2: «Сохранить настройки» не создаёт заново удалённый шаблон");
+                        "F119.2: открытие окна не создаёт заново удалённый шаблон");
+                    var migrated = app3.AlgoTemplates.LoadTemplates()
+                        .FirstOrDefault(t => t.Name.StartsWith("Из_редактора_data_", StringComparison.Ordinal));
+                    Check(migrated != null && migrated.Body.Contains("SRC_TAG"),
+                        $"F134: остаток кода редактора перенесён в шаблон «{migrated?.Name}» (ALGO)");
+                    Check(string.IsNullOrWhiteSpace(app3.ModbusBlocks.LoadInlineTemplate(
+                              ModbusBlockPlannerService.InlineDataOutTemplateName)),
+                        "F134: легаси-строка SCADA_MB_TEMPLATE «dataout» очищена после переноса");
+                    vm3.SaveSettingsCommand.Execute(null);
                     Check((vm3.Settings.DataOutTemplateName ?? "").Length == 0 &&
                           (vm3.StatusText ?? "").Contains("не найден"),
                         $"F119.2: имя удалённого шаблона очищено, статус поясняет ({vm3.StatusText})");

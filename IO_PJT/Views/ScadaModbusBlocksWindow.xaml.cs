@@ -156,65 +156,34 @@ namespace IO_PJT.Views
         }
 
         /// <summary>F81: «Код» в перечне data-шаблонов — большое окно редактора тела
-        /// выбранного шаблона; «Сохранить» → тело в БД (Version +1, SavedAt).</summary>
+        /// выбранного шаблона; «Сохранить» → тело в БД (Version +1, SavedAt).
+        /// F134: «Проверить» в окне — разбор тела тем же парсером, что и генерация.</summary>
         private void OpenDataTemplateCode_Click(object sender, RoutedEventArgs e)
         {
             if (DataContext is not ViewModels.ScadaModbusBlocksViewModel vm) return;
             var row = vm.SelectedDataTemplate;
             string? body = vm.GetDataTemplateCode(row);
             if (body == null || row == null) return;
-            var w = new TemplateCodeWindow($"Код data-шаблона «{row.Name}»", row.Name, row.Version, body) { Owner = this };
+            var w = new TemplateCodeWindow($"Код data-шаблона «{row.Name}»", row.Name, row.Version, body,
+                text => vm.ValidateDataTemplateText(text)) { Owner = this };
             if (w.ShowDialog() == true) vm.SaveTemplateCode(row, w.ResultText, w.TemplateName, w.TemplateVersion);
         }
 
         /// <summary>F81: «Код» в перечне мастер-шаблонов — большое окно редактора тела
-        /// выбранного шаблона; «Сохранить» → тело в БД (Version +1, SavedAt).</summary>
+        /// выбранного шаблона; «Сохранить» → тело в БД (Version +1, SavedAt).
+        /// F134: «Проверить» в окне — разбор тела (BufScadaPOUS, мастер-блок, юнит).</summary>
         private void OpenMasterTemplateCode_Click(object sender, RoutedEventArgs e)
         {
             if (DataContext is not ViewModels.ScadaModbusBlocksViewModel vm) return;
             string? body = vm.GetMasterTemplateCode();
             if (body == null) return;
             string name = vm.SelectedMasterTemplate?.Name ?? "";
-            var w = new TemplateCodeWindow($"Код мастер-шаблона «{name}»", name, vm.SelectedMasterTemplate?.Version, body) { Owner = this };
+            var w = new TemplateCodeWindow($"Код мастер-шаблона «{name}»", name,
+                vm.SelectedMasterTemplate?.Version, body,
+                text => vm.ValidateMasterTemplateText(text)) { Owner = this };
             if (w.ShowDialog() == true) vm.SaveMasterTemplateCode(w.ResultText, w.TemplateName, w.TemplateVersion);
         }
 
-        /// <summary>п.7 (F89): «Из файла…» — открыть XML-файл мастер-шаблона в окне редактора
-        /// кода; сохранение в БД под именем (по умолчанию — имя файла без расширения).
-        /// Единый флоу: файл → окно кода → сохранить (вместо прямого сохранения в БД).</summary>
-        private void OpenMasterTemplateFromFile_Click(object sender, RoutedEventArgs e)
-        {
-            if (DataContext is not ViewModels.ScadaModbusBlocksViewModel vm) return;
-            var dlg = new Microsoft.Win32.OpenFileDialog
-            {
-                Filter = "XML шаблон пакетов (*.xml)|*.xml|Все файлы (*.*)|*.*"
-            };
-            if (dlg.ShowDialog() != true) return;
-            try
-            {
-                // F129: декодирование файла + проверка недопустимых символов XML (окно с отчётом);
-                // «Отменить импорт» — файл в редактор не попадает и в БД не пишется
-                string body = XmlTextGuard.ReadTextFile(dlg.FileName, out _);
-                string name = Path.GetFileNameWithoutExtension(dlg.FileName);
-                if (!TemplateXmlUi.ConfirmOrFix(name, ref body, out _))
-                {
-                    MessageBox.Show(
-                        $"Файл «{Path.GetFileName(dlg.FileName)}» не открыт: недопустимые для XML символы " +
-                        "или ошибка разбора. Подробный отчёт — в журнале и в окне ошибок.",
-                        "Из файла", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-                var w = new TemplateCodeWindow(
-                    $"Код мастер-шаблона «{name}» (из файла)", name, null, body) { Owner = this };
-                if (w.ShowDialog() == true)
-                    vm.SaveMasterTemplateCode(w.ResultText, w.TemplateName, w.TemplateVersion);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Ошибка чтения файла: {ex.Message}", "Из файла",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
 
         /// <summary>F18.1: «залипшее» колёсико внутренней таблицы левой колонки →
         /// продолжить прокрутку внешнего ScrollViewer (до нижних групп настроек).</summary>
