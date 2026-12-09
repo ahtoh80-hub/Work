@@ -19,6 +19,7 @@ namespace IO_PJT.Models
         public const string SerializationPrefix = "v1:";
 
         private readonly List<string> _known;
+        private readonly HashSet<string> _knownSet;
         private readonly HashSet<string> _selected;
 
         /// <summary>Набор полей: known — все колонки профиля (порядок сохраняется для UI),
@@ -26,13 +27,13 @@ namespace IO_PJT.Models
         public AuditFieldSet(IEnumerable<string> known, IEnumerable<string> selected)
         {
             _known = new List<string>();
-            var knownSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _knownSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var k in known ?? Enumerable.Empty<string>())
-                if (!string.IsNullOrWhiteSpace(k) && knownSet.Add(k.Trim()))
+                if (!string.IsNullOrWhiteSpace(k) && _knownSet.Add(k.Trim()))
                     _known.Add(k.Trim());
 
             _selected = new HashSet<string>(selected ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-            _selected.IntersectWith(knownSet); // миграция: колонки, исчезнувшие из профиля, не хранятся
+            _selected.IntersectWith(_knownSet); // миграция: колонки, исчезнувшие из профиля, не хранятся
         }
 
         /// <summary>Все колонки профиля (порядок — как в списке колонок таблицы).</summary>
@@ -64,7 +65,7 @@ namespace IO_PJT.Models
         {
             if (string.IsNullOrWhiteSpace(field)) return true;
             string f = field.Trim();
-            if (!_known.Any(k => string.Equals(k, f, StringComparison.OrdinalIgnoreCase)))
+            if (!_knownSet.Contains(f))
                 return true; // не колонка профиля — служебная запись, фильтром не отключается
             return _selected.Contains(f);
         }
