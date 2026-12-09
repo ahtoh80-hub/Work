@@ -37,6 +37,15 @@ namespace IO_PJT.Services
         /// со списком затронутых Tag.</summary>
         public bool Enabled { get; set; } = true;
 
+        /// <summary>F141: набор полей, участвующих в аудите («Поля аудита…» окна импорта).
+        /// null — не настроено: пишутся все поля (прежнее поведение). Фильтр действует только
+        /// на действия Insert/Update/Delete по колонкам профиля; служебные события
+        /// (CriticalError, MarkedDelete, Restore, Duplicate, TagCleaned, «(все записи)»,
+        /// «Строка карты») и колонки вне набора Known пишутся всегда. На запись данных не влияет.
+        /// Устанавливается на время импорта (ImportService/ModbusImportService) и
+        /// восстанавливается в finally.</summary>
+        public AuditFieldSet? Fields { get; set; }
+
         private string ConnStr => DbProbe.ConnStrWithTimeout(_dbPath);
 
         /// <summary>Windows-логин текущего пользователя (домен\логин).</summary>
@@ -49,6 +58,9 @@ namespace IO_PJT.Services
                            string field, string? oldValue, string? newValue,
                            string? fileName = null, string? system = null, string? sheet = null)
         {
+            // F141: поле исключено из аудита («Поля аудита…») — в историю не пишется.
+            // Данные при этом уже записаны: фильтр ограничивает только IO_LIST_Audit.
+            if (!IsFieldAudited(field, action)) return;
             lock (_sync)
             {
                 if (_batch)
@@ -83,6 +95,18 @@ namespace IO_PJT.Services
         private const string InsertSql = @"INSERT INTO IO_LIST_Audit
                 (TableName, Tag, ChangeAction, FieldName, OldValue, NewValue, REV_FileName, REV_Sheet, [System], ChangedBy, ChangedAt)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        /// <summary>F141: пропуск записи аудита по настройке «Поля аудита…». Фильтр применяется
+        /// только к изменениям полей данных (Insert/Update/Delete): служебные действия и поля вне
+        /// набора Known (критичные ошибки, пометки удаления, восстановление, задвоения) пишутся всегда.</summary>
+        private bool IsFieldAudited(string field, AuditAction action)
+        {
+            var set = Fields;
+            if (set == null) return true; // не настроено — все поля (прежнее поведение)
+            if (action != AuditAction.Insert && action != AuditAction.Update && action != AuditAction.Delete)
+                return true; // событие, а не «шум» изменения полей
+            return set.IsAudited(field);
+        }
 
         private void InsertRecord(string tableName, string? tag, AuditAction action,
                                   string field, string? oldValue, string? newValue,

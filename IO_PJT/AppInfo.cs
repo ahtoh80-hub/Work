@@ -240,6 +240,20 @@
         /// in the report), rows whose tag already exists in the table stay in the archive (unique Tag
         /// index), rows of another table are skipped. Verified on a copy of the user DB: 2202-EZY-10002
         /// moved to IO_LIST_DEL and restored with the original ID. Tests 37/38 (689 checks).
+        /// 1.48 = F141: the audited fields of an import are selectable — new button "Поля аудита…" next
+        /// to "Импорт с аудитом" (import window, section 2) opens a checkbox list of the profile columns
+        /// (IO_LIST or MODBUS_MAP, with the field purpose and a search box, buttons Все / Снять все /
+        /// Только привязанные). The set limits ONLY the IO_LIST_Audit records: all data is still written
+        /// to the table (upsert is untouched), an unchecked field simply produces no history row.
+        /// Service events are never filtered (CriticalError, MarkedDelete, Restore, Duplicate,
+        /// TagCleaned, "(все записи)", "Строка карты") — fields outside the profile set are always
+        /// audited. Model AuditFieldSet (Known/Selected, IsAudited, Serialize/Parse "v1:…", Summary);
+        /// AuditService.Fields is the single filter point (Insert/Update/Delete only), ImportOptions.
+        /// AuditFields flows through ImportService (restored in finally) and ModbusImportService;
+        /// the report/log names the filter ("аудит: N из M полей"). The choice is stored in the new
+        /// service table APP_SETTINGS (key AuditFields:{profile}, created/migrated by
+        /// EnsureServiceTables; no row = all fields), so it survives restarts and travels with the DB.
+        /// Test 39 (748 checks).
         /// 1.45 = F137: right-click "Предпросмотр POU" on a row of the packets table and of the
         /// data-bindings table of the Modbus blocks window shows the code GENERATED for that row.
         /// The XML is rebuilt on every click by the very same services as the export
@@ -325,6 +339,6 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.47";
+        public const string Version = "1.48";
     }
 }

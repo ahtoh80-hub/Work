@@ -181,6 +181,22 @@ namespace IO_PJT.ViewModels
             set => Set(ref _importWithAudit, value, nameof(ImportWithAudit));
         }
 
+        // —— F141: поля, участвующие в аудите («Поля аудита…») ——
+        /// <summary>Набор полей аудита для текущего профиля (все — по умолчанию; выбор сохраняется
+        /// в APP_SETTINGS базы). Данные пишутся полностью всегда: набор ограничивает только историю.</summary>
+        private AuditFieldSet _auditFields = AuditFieldSet.All(Array.Empty<string>());
+
+        /// <summary>Подпись у галочки аудита: «аудит: все N полей» / «аудит: N из M (исключено K)».</summary>
+        public string AuditFieldsSummary => _auditFields.KnownCount == 0
+            ? "поля аудита не заданы"
+            : _auditFields.ExcludedCount == 0
+                ? $"аудит: все {_auditFields.KnownCount} полей"
+                : $"аудит: {_auditFields.SelectedCount} из {_auditFields.KnownCount} " +
+                  $"(исключено {_auditFields.ExcludedCount})";
+
+        /// <summary>F141: набор для импорта: null — все поля (прежнее поведение, фильтр не нужен).</summary>
+        private AuditFieldSet? EffectiveAuditFields => _auditFields.IsAllSelected ? null : _auditFields;
+
         // —— Маппинг (F2.2) ——
         public ObservableCollection<MapRow> Mappings { get; } = new();
         public ObservableCollection<string> AccessColumns { get; } = new();
@@ -249,6 +265,8 @@ namespace IO_PJT.ViewModels
         public RelayCommand LoadTemplateCommand { get; }
         public RelayCommand DeleteTemplateCommand { get; }
         public RelayCommand ApplyCommand { get; }
+        /// <summary>F141: открыть окно «Поля аудита…» (доступно при включённой галочке аудита).</summary>
+        public RelayCommand EditAuditFieldsCommand { get; }
 
         public event Action? PreviewColumnsChanged;
         public event Action? Imported;
@@ -282,11 +300,79 @@ namespace IO_PJT.ViewModels
             DeleteTemplateCommand = new RelayCommand(DeleteTemplate, () => SelectedTemplate != null);
             ApplyCommand = new RelayCommand(() => { _ = ApplyAsync(); },
                 () => !IsBusy && Mappings.Any(m => m.IsBound));
+            EditAuditFieldsCommand = new RelayCommand(EditAuditFields, () => ImportWithAudit); // F141
 
             RebuildTables();
             ReloadTemplateNames();
+            ReloadAuditFields(); // F141: набор полей аудита профиля из APP_SETTINGS
             RefreshSheetCommand = new RelayCommand(() => { _ = LoadSheetDataAsync(); }, () => !IsBusy);
         }
+
+        // ===== F141: поля, участвующие в аудите импорта =====
+
+        /// <summary>Ключ настройки набора полей аудита профиля в APP_SETTINGS.</summary>
+        private string AuditFieldsKey => Data.Schema.AuditFieldsSettingPrefix + CurrentProfile.DisplayName;
+
+        /// <summary>F141: загрузить набор полей аудита профиля из базы. Нет настройки — все поля
+        /// (прежнее поведение). Смена профиля (IO_LIST ↔ MODBUS_MAP) перечитывает свой набор.</summary>
+        private void ReloadAuditFields()
+        {
+            var profile = CurrentProfile;
+            AuditFieldSet? saved = null;
+            try
+            {
+                saved = AuditFieldSet.Parse(_s.AppSettings.Get(AuditFieldsKey), profile.Columns);
+            }
+            catch (Exception ex)
+            {
+                // настройка не должна мешать импорту: работаем по умолчанию (все поля)
+                _s.Log.Warn($"F141: поля аудита {profile.DisplayName} не прочитаны: {ex.Message}");
+            }
+            _auditFields = saved ?? AuditFieldSet.All(profile.Columns);
+            Raise(nameof(AuditFieldsSummary));
+        }
+
+        /// <summary>F141: окно «Поля аудита…» — галочки полей профиля; OK сохраняет набор в базе.</summary>
+        private void EditAuditFields()
+        {
+            var profile = CurrentProfile;
+            var bound = Mappings.Where(m => m.IsBound)
+                .Select(m => m.AccessColumn!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var dlg = new AuditFieldsWindow(profile.DisplayName, profile.Columns,
+                _auditFields.IsAllSelected ? null : _auditFields, bound)
+            {
+                Owner = Application.Current?.MainWindow
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            _auditFields = dlg.SelectedSet;
+            SaveAuditFields();
+            Raise(nameof(AuditFieldsSummary));
+        }
+
+        /// <summary>F141: сохранить набор в APP_SETTINGS. «Все поля» — настройка удаляется
+        /// (поведение по умолчанию), иначе пишется список включённых колонок.</summary>
+        private void SaveAuditFields()
+        {
+            string key = AuditFieldsKey;
+            try
+            {
+                if (_auditFields.IsAllSelected) _s.AppSettings.Remove(key);
+                else _s.AppSettings.Set(key, _auditFields.Serialize());
+                _s.Log.Info($"F141: поля аудита {CurrentProfile.DisplayName} — {_auditFields.Summary}" +
+                            (_auditFields.ExcludedCount > 0 ? $"; исключены: {_auditFields.ExcludedList()}" : ""));
+            }
+            catch (Exception ex)
+            {
+                _s.Log.Warn($"F141: не удалось сохранить поля аудита: {ex.Message}");
+            }
+        }
+
+        /// <summary>F141: строка отчёта импорта — набор полей аудита (пусто, если аудит по всем полям).</summary>
+        private string AuditFieldsNote() =>
+            ImportWithAudit && !_auditFields.IsAllSelected
+                ? $"{Environment.NewLine}F141: аудит ограничен — {_auditFields.Summary}; данные записаны полностью"
+                : "";
 
         /// <summary>F100: список целевых таблиц по профилю: MODBUS_MAP — только таблица карты,
         /// IO_LIST — все таблицы данных (без служебных и без MODBUS_MAP).</summary>
@@ -335,6 +421,7 @@ namespace IO_PJT.ViewModels
             Mappings.Clear();
             Issues.Clear();
             ReloadTemplateNames();
+            ReloadAuditFields(); // F141: у профиля свой набор полей аудита (APP_SETTINGS)
 
             Raise(nameof(IsModbusTarget));
             Raise(nameof(WindowTitle));
@@ -849,6 +936,7 @@ namespace IO_PJT.ViewModels
                 int headerRow = int.Parse(HeaderRow!);
                 bool withAudit = ImportWithAudit;
                 bool link = LinkAfterImport;
+                var auditFields = EffectiveAuditFields; // F141: null — все поля
                 var services = _s;
 
                 var (report, linkSummary) = await Task.Run(() =>
@@ -856,7 +944,7 @@ namespace IO_PJT.ViewModels
                     var svc = new ModbusImportService(services.DbPath, services.Mapping,
                         services.Audit, services.Log);
                     var res = svc.Import(path, maps, headerRow, mask, all, sheet,
-                        replace, withAudit, progress);
+                        replace, withAudit, progress, auditFields);
 
                     string? linkText = null;
                     if (link)
@@ -878,7 +966,8 @@ namespace IO_PJT.ViewModels
                     Issues.Add(new ValidationError { Code = ErrCode.W002_UnmappedColumn, Message = w });
 
                 ReportText = report.Summary +
-                             (linkSummary != null ? Environment.NewLine + linkSummary : "");
+                             (linkSummary != null ? Environment.NewLine + linkSummary : "") +
+                             AuditFieldsNote(); // F141: подпись «аудит ограничен набором полей»
                 ProgressText = "Готово: " + report.Summary.Replace(Environment.NewLine, " · ");
                 _s.Log.Info($"F100: импорт карты завершён — {report.Summary.Replace(Environment.NewLine, "; ")}");
                 Imported?.Invoke();
@@ -959,7 +1048,8 @@ namespace IO_PJT.ViewModels
                 HeaderRow = int.Parse(HeaderRow!),
                 TableName = SelectedTable!,
                 Mode = SelectedMode.StartsWith("Заменить") ? ImportMode.Replace : ImportMode.Upsert,
-                WithAudit = ImportWithAudit
+                WithAudit = ImportWithAudit,
+                AuditFields = EffectiveAuditFields // F141: поля, участвующие в аудите (null — все)
             };
 
             // ===== F2.7 + F138: режим «Заменить» — строки не теряются, а переносятся в IO_LIST_DEL =====
@@ -1056,7 +1146,8 @@ namespace IO_PJT.ViewModels
                 Issues.Clear();
                 foreach (var i in report.Validation.Items) Issues.Add(i);
                 ReportText = report.Summary +
-                             (report.Validation.HasErrors ? " | Подробности — в списке ошибок." : "");
+                             (report.Validation.HasErrors ? " | Подробности — в списке ошибок." : "") +
+                             AuditFieldsNote(); // F141: подпись «аудит ограничен набором полей»
                 ProgressText = "Готово: " + report.Summary;
                 Imported?.Invoke();
             }

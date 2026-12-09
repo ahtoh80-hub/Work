@@ -1,0 +1,67 @@
+<Window x:Class="IO_PJT.Views.AuditFieldsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Поля аудита импорта (F141)" Width="840" Height="620" MinWidth="640" MinHeight="420"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+
+    <!-- F141: выбор полей, изменения которых попадают в историю IO_LIST_Audit при импорте.
+         Данные в таблицу пишутся полностью всегда — набор ограничивает только аудит. -->
+    <DockPanel Margin="14">
+
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8">
+            <Run Text="Поля аудита" FontWeight="Bold" />
+            <Run Text="{Binding ProfileName, Mode=OneWay}" FontWeight="Bold" />
+            <Run Text=": отметьте поля, изменения которых нужно записывать в историю (IO_LIST_Audit) при импорте. Значения в таблицу записываются полностью в любом случае — непомеченные поля просто не создают записей истории." />
+        </TextBlock>
+
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+            <TextBlock Text="Поиск:" VerticalAlignment="Center" />
+            <TextBox Width="190" Margin="6,0,10,0" VerticalContentAlignment="Center"
+                     Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="Фильтр списка по имени колонки или назначению поля" />
+            <Button Content="Все" Padding="8,2" Margin="0,0,6,0" Click="SelectAll_Click"
+                    ToolTip="Отметить все поля — аудит по всем изменениям (поведение по умолчанию)" />
+            <Button Content="Снять все" Padding="8,2" Margin="0,0,6,0" Click="SelectNone_Click"
+                    ToolTip="Снять все галочки — в историю пойдут только служебные события (критичные ошибки, пометки удаления, восстановление)" />
+            <Button Content="Только привязанные" Padding="8,2" Margin="0,0,10,0" Click="SelectBound_Click"
+                    ToolTip="Отметить только колонки, привязанные к колонкам Excel в текущем маппинге" />
+            <TextBlock Text="{Binding CountText}" VerticalAlignment="Center" FontWeight="SemiBold" />
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,0">
+            <Button Content="OK" Width="90" Margin="0,0,8,0" IsDefault="True" Click="Ok_Click" />
+            <Button Content="Отмена" Width="90" IsCancel="True" />
+        </StackPanel>
+
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource BlueSoft}" BorderBrush="#A9C6DF"
+                BorderThickness="1" Padding="8,6" Margin="0,8,0,10">
+            <TextBlock TextWrapping="Wrap">
+                <Run FontWeight="Bold" Text="[Note]:" />
+                <Run Text=" служебные записи истории (критичные ошибки, пометка удаления при замене документа, восстановление из IO_LIST_DEL, задвоение тега, очистка Tag) пишутся всегда — фильтр их не отключает. Набор сохраняется в базе (APP_SETTINGS) и применяется к следующему импорту этого типа." />
+            </TextBlock>
+        </Border>
+
+        <!-- D: строки — колонка таблицы, метка привязки и назначение поля -->
+        <DataGrid x:Name="gridFields" ItemsSource="{Binding RowsView}" AutoGenerateColumns="False"
+                  IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                  CanUserResizeRows="False" HeadersVisibility="Column" RowHeaderWidth="0"
+                  GridLinesVisibility="Horizontal" SelectionMode="Extended">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Header="В аудите" Width="80">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Колонка таблицы" Binding="{Binding Column}"
+                                    IsReadOnly="True" Width="210" />
+                <DataGridTextColumn Header="Привязка" Binding="{Binding BoundMark}"
+                                    IsReadOnly="True" Width="80" />
+                <DataGridTextColumn Header="Назначение поля" Binding="{Binding Description}"
+                                    IsReadOnly="True" Width="*" />
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</Window>

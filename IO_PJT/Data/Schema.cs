@@ -40,6 +40,27 @@
         /// <summary>F140: DDL колонки исходного ID архива.</summary>
         public const string DeletedSourceIdColumnDdl = DeletedSourceIdColumn + " LONG";
 
+        /// <summary>F141: служебная таблица настроек приложения (ключ → значение). Хранит выбор
+        /// пользователя между запусками: сейчас — набор полей, участвующих в аудите импорта
+        /// (AuditFields:IO_LIST / AuditFields:MODBUS_MAP). Настройки едут вместе с базой.</summary>
+        public const string AppSettingsTable = "APP_SETTINGS";
+
+        /// <summary>F141: префикс ключей «набор полей аудита профиля импорта» в APP_SETTINGS.</summary>
+        public const string AuditFieldsSettingPrefix = "AuditFields:";
+
+        /// <summary>F141: DDL таблицы настроек. Name — ключ, SettingValue — значение (MEMO, чтобы
+        /// вместить список колонок; имя колонки не Value — зарезервированное слово Access),
+        /// UpdatedBy/UpdatedAt — кто и когда изменил настройку.</summary>
+        public const string CreateAppSettingsTable = @"
+CREATE TABLE APP_SETTINGS (
+  ID COUNTER PRIMARY KEY,
+  Name TEXT(255), SettingValue MEMO, UpdatedBy TEXT(255), UpdatedAt DATETIME
+)";
+
+        /// <summary>F141: уникальный индекс по ключу настройки (upsert по имени).</summary>
+        public const string CreateAppSettingsIndex =
+            "CREATE UNIQUE INDEX UX_APP_SETTINGS_Name ON APP_SETTINGS (Name)";
+
         /// <summary>F9: таблица карты адресации Modbus (Register Table Function 02/03/06 +
         /// Interface parameters из файлов IMCS TO DCS Register Table Modbus).</summary>
         public const string ModbusMapTable = "MODBUS_MAP";

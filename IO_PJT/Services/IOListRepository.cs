@@ -234,6 +234,14 @@ namespace IO_PJT.Services
         /// </summary>
         public bool WriteAudit { get; set; } = true;
 
+        /// <summary>F141: набор полей, участвующих в аудите («Поля аудита…» окна импорта).
+        /// null — все поля; данные пишутся полностью в любом случае (фильтр — только история).</summary>
+        public AuditFieldSet? AuditFields
+        {
+            get => _audit.Fields;
+            set => _audit.Fields = value;
+        }
+
         /// <summary>Значение поля в строковом виде для журнала аудита.</summary>
         private static string? ToAuditString(object? v) =>
             v == null || v is DBNull ? null : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture);

@@ -97,6 +97,11 @@ namespace IO_PJT.Models
 
         /// <summary>Писать историю в IO_LIST_Audit при импорте (галочка F2.7; по умолчанию включено).</summary>
         public bool WithAudit { get; set; } = true;
+
+        /// <summary>F141: поля, участвующие в аудите («Поля аудита…»). null — все поля профиля
+        /// (прежнее поведение). Данные в таблицу пишутся полностью в любом случае — набор
+        /// ограничивает только записи истории IO_LIST_Audit.</summary>
+        public AuditFieldSet? AuditFields { get; set; }
     }
 
     /// <summary>F2.14: хелперы позиционного резолва колонок Excel (дубликаты заголовков MIN/MIN).</summary>

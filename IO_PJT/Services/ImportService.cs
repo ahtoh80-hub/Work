@@ -48,6 +48,19 @@ namespace IO_PJT.Services
             bool previousAudit = _repo.WriteAudit;
             _repo.WriteAudit = options.WithAudit;
 
+            // F141: поля, участвующие в аудите («Поля аудита…»); null — все поля.
+            // Данные пишутся полностью в любом случае — фильтр ограничивает только историю.
+            AuditFieldSet? previousFields = _repo.AuditFields;
+            _repo.AuditFields = options.AuditFields;
+            if (options.WithAudit && options.AuditFields is AuditFieldSet auditFields)
+            {
+                _log.Info($"F141: аудит импорта — {auditFields.Summary}" +
+                          (auditFields.ExcludedCount > 0
+                              ? $"; исключены: {auditFields.ExcludedList()}"
+                              : "") +
+                          " (данные записываются полностью)");
+            }
+
             try
             {
                 // F2.9: одна сессия на весь импорт — одно соединение + одна транзакция + батч аудита
@@ -164,6 +177,7 @@ namespace IO_PJT.Services
             {
                 _repo.AbortSession(); // после успешного EndSession — бездействует (ROLLBACK при ошибке)
                 _repo.WriteAudit = previousAudit; // восстановление режима аудита
+                _repo.AuditFields = previousFields; // F141: восстановление набора полей аудита
             }
         }
 

@@ -310,6 +310,14 @@ namespace IO_PJT.Services
                 EnsureTemplateMetaColumns(Schema.ScadaAlgoTemplatesTable, withMode: true); // F119.8: Version/SavedAt/Mode
             if (!tables.Contains(Schema.ScadaAlgoBindingsTable))
                 Execute(Schema.CreateScadaAlgoBindingsTable);
+            // F141: таблица настроек приложения (ключ → значение): выбор полей аудита импорта
+            // сохраняется между запусками и едет вместе с базой. Идемпотентно.
+            if (!tables.Contains(Schema.AppSettingsTable))
+            {
+                Execute(Schema.CreateAppSettingsTable);
+                try { Execute(Schema.CreateAppSettingsIndex); }
+                catch (Exception) { /* индекс уже есть / сбой — не блокирует работу настроек */ }
+            }
             if (!tables.Contains(Schema.TypnoTable))
                 Execute(Schema.CreateTypnoTable);
         }

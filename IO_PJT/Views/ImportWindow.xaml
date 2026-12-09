@@ -103,6 +103,12 @@
                     <CheckBox Content="Импорт с аудитом" IsChecked="{Binding ImportWithAudit}"
                               VerticalAlignment="Center" Margin="16,0,0,0"
                               ToolTip="Запись истории в IO_LIST_Audit при импорте (F2.7/F100: для карты — Insert/Update/Delete строк MODBUS_MAP). Выключено — история не создаётся; журнал событий работает всегда." />
+                    <!-- F141: выбор полей, изменения которых попадают в историю (данные пишутся полностью) -->
+                    <Button Content="Поля аудита…" Command="{Binding EditAuditFieldsCommand}"
+                            IsEnabled="{Binding ImportWithAudit}" Margin="10,0,0,0" Padding="8,2"
+                            ToolTip="Отметить поля, изменения которых записываются в историю IO_LIST_Audit. Значения в таблицу пишутся полностью в любом случае — исключённые поля просто не создают записей истории. Набор сохраняется в базе (APP_SETTINGS) для этого типа импорта." />
+                    <TextBlock Text="{Binding AuditFieldsSummary}" VerticalAlignment="Center"
+                               Margin="8,0,0,0" Foreground="#2F6C99" />
                 </StackPanel>
             </StackPanel>
         </GroupBox>

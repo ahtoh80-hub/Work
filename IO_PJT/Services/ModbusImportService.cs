@@ -284,10 +284,12 @@ namespace IO_PJT.Services
         /// <summary>F100: импорт файла карты в MODBUS_MAP + аудит IO_LIST_Audit. Режим по
         /// умолчанию — сравнение (ImportMapped: INSERT/UPDATE/DELETE, ID и привязки сохраняются);
         /// replaceFileRows=true — прежнее поведение F9.2 (DELETE строк файла + INSERT).
-        /// withAudit=false — записи аудита не формируются (F2.7-галочка).</summary>
+        /// withAudit=false — записи аудита не формируются (F2.7-галочка).
+        /// auditFields (F141) — поля, участвующие в аудите; null — все (данные пишутся полностью).</summary>
         public ImportResult Import(string path, IReadOnlyList<ColumnMap> mapping, int headerRow,
             string? sheetMask, bool allSheets, string? singleSheet, bool replaceFileRows,
-            bool withAudit, IProgress<ImportProgress>? progress = null)
+            bool withAudit, IProgress<ImportProgress>? progress = null,
+            AuditFieldSet? auditFields = null)
         {
             progress?.Report(new ImportProgress { Phase = "Чтение Excel" });
             var read = Read(path, mapping, headerRow, sheetMask, allSheets, singleSheet);
@@ -345,6 +347,10 @@ namespace IO_PJT.Services
             // ===== аудит (F100): одной пачкой после коммита данных (F2.9-подход) =====
             if (withAudit && auditRows.Count > 0)
             {
+                // F141: на время записи истории действует набор «Поля аудита…» (null — все поля);
+                // данные карты уже записаны полностью — фильтр влияет только на IO_LIST_Audit
+                AuditFieldSet? previousFields = _audit.Fields;
+                _audit.Fields = auditFields;
                 _audit.BeginBatch();
                 try
                 {
@@ -352,13 +358,18 @@ namespace IO_PJT.Services
                         _audit.Record(Schema.ModbusMapTable, a.Tag, a.Action, a.Field,
                             a.OldValue, a.NewValue, read.FileName, "Modbus", a.Sheet);
                     _audit.EndBatch();
-                    result.AuditRows = auditRows.Count;
+                    // F141: в отчёте — только фактически записанные строки истории
+                    result.AuditRows = auditRows.Count(a => auditFields == null || auditFields.IsAudited(a.Field));
                 }
                 catch (Exception ex)
                 {
                     // данные уже записаны — сбой аудита не должен выглядеть как сбой импорта
                     try { _audit.DiscardBatch(); } catch { /* буфер мог уже упасть */ }
                     _log.Warn($"F100: аудит не записан: {ex.Message}");
+                }
+                finally
+                {
+                    _audit.Fields = previousFields; // F141: восстановление набора полей
                 }
             }
 

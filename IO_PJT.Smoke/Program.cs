@@ -82,6 +82,7 @@ namespace IO_PJT.Smoke
             RunTest("36. F138: перенос удаляемых сигналов в IO_LIST_DEL", Test36_F138DeletedArchive);
             RunTest("37. F139: идентичность документа «файл + вкладка»", Test37_F139DocumentIdentity);
             RunTest("38. F140: архив IO_LIST_DEL — просмотр и восстановление", Test38_F140DeletedRestore);
+            RunTest("39. F141: поля, участвующие в аудите импорта", Test39_F141AuditFields);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

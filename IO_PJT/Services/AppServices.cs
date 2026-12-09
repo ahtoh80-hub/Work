@@ -53,6 +53,10 @@ namespace IO_PJT.Services
         /// чтение → SCADA_DATAOUT_TEMPLATES, запись → SCADA_DATAIN_TEMPLATES) + миграция.</summary>
         public ScadaTemplateStore Templates { get; private set; }
 
+        /// <summary>F141: служебные настройки приложения (таблица APP_SETTINGS): выбор полей
+        /// аудита импорта сохраняется между запусками и едет вместе с базой.</summary>
+        public AppSettingsService AppSettings { get; private set; }
+
         public AppServices(string dbPath)
         {
             DbPath = dbPath;
@@ -60,6 +64,7 @@ namespace IO_PJT.Services
             Audit = new AuditService(dbPath, Log);
             Mapping = new MappingService(dbPath);
             Backup = new BackupService(dbPath);
+            AppSettings = new AppSettingsService(dbPath);
             CurrentTable = Schema.DefaultTable;
             Repo = new IOListRepository(dbPath, CurrentTable, Audit, Log);
             Import = new ImportService(Repo, Validator, Log);
@@ -98,6 +103,7 @@ namespace IO_PJT.Services
             Audit = new AuditService(dbPath, Log);
             Mapping = new MappingService(dbPath);
             Backup = new BackupService(dbPath);
+            AppSettings = new AppSettingsService(dbPath);
             CurrentTable = Schema.DefaultTable;
             Repo = new IOListRepository(dbPath, CurrentTable, Audit, Log);
             Import = new ImportService(Repo, Validator, Log);
