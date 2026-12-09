@@ -947,6 +947,11 @@ namespace IO_PJT.Services
                 warnings.Add($"F73: в шаблоне {units.Count} юнита мастера — юниты мастера " +
                     $"[{extra}] не клонируются");
             }
+            // F132: юнит main+RESERVE уже содержит резервную сторону — третий мастер,
+            // связанный отдельной компонентой, не клонируется (иначе 3 мастера на пакет)
+            else if (units.Count == 2 && units[0].Reserve != null)
+                warnings.Add($"F73: в шаблоне есть отдельный юнит мастера «{units[1].Master.Info}» " +
+                    "при паре main+RESERVE — он не клонируется (резервная сторона уже в юните)");
             // F132: резервная сторона есть либо в юните (main+RESERVE одной компонентой),
             // либо отдельным юнитом (F73)
             bool hasReserveSide = units[0].Reserve != null || units.Count > 1;
