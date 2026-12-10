@@ -103,6 +103,157 @@ namespace IO_PJT.Services
             wb.SaveAs(filePath);
         }
 
+        /// <summary>F146: выгрузка аудита «по полям» — первый лист «Сводка» с многострочной ячейкой
+        /// «поле — количество изменений» и таблицей действий, далее по листу на каждое изменённое
+        /// поле («Tag | Поле | Было | Стало | Действие | Дата | Файл | Вкладка»). Переход на вкладку
+        /// поля — внутренней гиперссылкой (Excel допускает одну ссылку на ячейку, поэтому ссылками
+        /// служат ячейки таблицы, а не строки сводного текста).</summary>
+        public AuditFieldExportResult ExportAuditByFields(IEnumerable<AuditRecord> rows,
+                                                          string sourceName, string filterText, string filePath)
+        {
+            var groups = AuditFieldExport.Build(rows);
+            using var wb = new XLWorkbook();
+            var summary = wb.Worksheets.Add(AuditFieldExport.SummarySheetName); // первый лист книги
+            var fieldSheets = new List<(AuditFieldGroup Group, IXLWorksheet Sheet)>();
+            foreach (var g in groups) fieldSheets.Add((g, wb.Worksheets.Add(g.SheetName)));
+
+            int total = groups.Sum(g => g.Total);
+            summary.Cell(1, 1).Value = $"Аудит изменений — {sourceName}";
+            summary.Cell(1, 1).Style.Font.Bold = true;
+            summary.Cell(1, 1).Style.Font.FontSize = 14;
+            summary.Cell(2, 1).Value = filterText;
+            summary.Cell(3, 1).Value =
+                $"Записей: {total} · полей: {groups.Count} · выгружено: {DateTime.Now:yyyy-MM-dd HH:mm}";
+            summary.Cell(5, 1).Value =
+                "Сводка: поле — количество изменений (клик по полю в таблице ниже открывает вкладку поля)";
+            summary.Cell(5, 1).Style.Font.Bold = true;
+
+            // Требование: сводка одной ячейкой, но с разными строками внутри неё
+            var textCell = summary.Cell(6, 1);
+            textCell.Value = groups.Count == 0 ? "Изменений нет" : AuditFieldExport.SummaryText(groups);
+            textCell.Style.Alignment.WrapText = true;
+            textCell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+            summary.Row(6).Height = Math.Min(409, Math.Max(20, Math.Max(1, groups.Count) * 15));
+
+            FillAuditSummaryTable(summary, fieldSheets, 8);
+            foreach (var (group, sheet) in fieldSheets)
+                FillAuditFieldSheet(sheet, group, sourceName, filterText, summary);
+
+            wb.SaveAs(filePath);
+            return new AuditFieldExportResult
+            {
+                FieldCount = groups.Count,
+                RecordCount = total,
+                SheetNames = fieldSheets.Select(x => x.Sheet.Name).ToList()
+            };
+        }
+
+        /// <summary>F146: таблица сводки — счётчики по действиям и внутренние ссылки на вкладки полей.</summary>
+        private static void FillAuditSummaryTable(IXLWorksheet summary,
+            List<(AuditFieldGroup Group, IXLWorksheet Sheet)> fieldSheets, int headerRow)
+        {
+            string[] headers = { "Поле", "Изменений", "Insert", "Update", "Delete", "CriticalError",
+                                 "MarkedDelete", "TagCleaned", "Duplicate", "ModbusWarning", "ModbusError",
+                                 "Restore", "Вкладка" };
+            for (int i = 0; i < headers.Length; i++)
+                summary.Cell(headerRow, i + 1).Value = headers[i];
+            summary.Row(headerRow).Style.Font.Bold = true;
+            summary.Row(headerRow).Style.Fill.BackgroundColor = XLColor.FromHtml("#DDE6F0");
+
+            int r = headerRow + 1;
+            foreach (var (g, sheet) in fieldSheets)
+            {
+                summary.Cell(r, 1).Value = g.Field;
+                summary.Cell(r, 2).Value = g.Total;
+                summary.Cell(r, 3).Value = g.InsertCount;
+                summary.Cell(r, 4).Value = g.UpdateCount;
+                summary.Cell(r, 5).Value = g.DeleteCount;
+                summary.Cell(r, 6).Value = g.CriticalErrorCount;
+                summary.Cell(r, 7).Value = g.MarkedDeleteCount;
+                summary.Cell(r, 8).Value = g.TagCleanedCount;
+                summary.Cell(r, 9).Value = g.DuplicateCount;
+                summary.Cell(r, 10).Value = g.ModbusWarningCount;
+                summary.Cell(r, 11).Value = g.ModbusErrorCount;
+                summary.Cell(r, 12).Value = g.RestoreCount;
+                summary.Cell(r, 13).Value = g.SheetName;
+
+                var target = sheet.Cell(1, 1);
+                LinkCell(summary.Cell(r, 1), new XLHyperlink(target) { Tooltip = $"Изменения поля {g.Field}" });
+                LinkCell(summary.Cell(r, 13), new XLHyperlink(target) { Tooltip = "Перейти на вкладку поля" });
+                r++;
+            }
+            if (fieldSheets.Count > 0) summary.Range(headerRow, 1, r - 1, headers.Length).SetAutoFilter();
+            summary.SheetView.FreezeRows(headerRow);
+            summary.Column(1).Width = 34;
+            summary.Column(2).Width = 11;
+            for (int c = 3; c <= 12; c++) summary.Column(c).Width = 13;
+            summary.Column(13).Width = 22;
+        }
+
+        /// <summary>F146: вкладка поля — «Tag | Поле | Было | Стало | Действие | Дата | Файл | Вкладка»,
+        /// цветовая разметка действий как в общей истории (F2.11/F9.1/F9.8/F140).</summary>
+        private static void FillAuditFieldSheet(IXLWorksheet sheet, AuditFieldGroup group,
+            string sourceName, string filterText, IXLWorksheet summary)
+        {
+            sheet.Cell(1, 1).Value = $"Поле: {group.Field} · изменений: {group.Total}";
+            sheet.Cell(1, 1).Style.Font.Bold = true;
+            sheet.Cell(1, 1).Style.Font.FontSize = 13;
+            sheet.Cell(2, 1).Value = filterText;
+            sheet.Cell(3, 1).Value = $"Источник: {sourceName}";
+            LinkCell(sheet.Cell(3, 3), new XLHyperlink(summary.Cell(1, 1)) { Tooltip = "Вернуться к сводке" });
+            sheet.Cell(3, 3).Value = "← в сводку";
+
+            string[] headers = { "Tag", "Поле", "Было", "Стало", "Действие", "Дата и время",
+                                 "Файл", "Вкладка", "Система", "Автор" };
+            const int headerRow = 5;
+            for (int i = 0; i < headers.Length; i++)
+                sheet.Cell(headerRow, i + 1).Value = headers[i];
+            sheet.Row(headerRow).Style.Font.Bold = true;
+            sheet.Row(headerRow).Style.Fill.BackgroundColor = XLColor.FromHtml("#DDE6F0");
+
+            int r = headerRow + 1;
+            foreach (var a in group.Rows)
+            {
+                sheet.Cell(r, 1).Value = a.Tag ?? "";
+                sheet.Cell(r, 2).Value = a.FieldName;
+                sheet.Cell(r, 3).Value = a.OldValue ?? "";
+                sheet.Cell(r, 4).Value = a.NewValue ?? "";
+                sheet.Cell(r, 5).Value = a.Action.ToString();
+                sheet.Cell(r, 6).Value = a.ChangedAt.ToString("yyyy-MM-dd HH:mm:ss");
+                sheet.Cell(r, 7).Value = a.FileName ?? "";
+                sheet.Cell(r, 8).Value = a.Sheet ?? "";
+                sheet.Cell(r, 9).Value = a.System ?? "";
+                sheet.Cell(r, 10).Value = a.ChangedBy;
+                ApplyAuditActionColor(sheet.Row(r), a.Action);
+                r++;
+            }
+            if (group.Rows.Count > 0) sheet.Range(headerRow, 1, r - 1, headers.Length).SetAutoFilter();
+            sheet.SheetView.FreezeRows(headerRow);
+
+            int[] widths = { 24, 18, 45, 45, 14, 20, 34, 14, 12, 24 };
+            for (int i = 0; i < widths.Length; i++) sheet.Column(i + 1).Width = widths[i];
+        }
+
+        /// <summary>F146: оформление ячейки-перехода (синий подчёркнутый текст со ссылкой).</summary>
+        private static void LinkCell(IXLCell cell, XLHyperlink link)
+        {
+            cell.SetHyperlink(link);
+            cell.Style.Font.FontColor = XLColor.FromHtml("#0F548C");
+            cell.Style.Font.Underline = XLFontUnderlineValues.Single;
+        }
+
+        /// <summary>F2.11/F2.15/F9.1/F9.8/F140: цвет строки по действию аудита.</summary>
+        private static void ApplyAuditActionColor(IXLRow row, AuditAction action)
+        {
+            if (action == AuditAction.MarkedDelete || action == AuditAction.TagCleaned ||
+                action == AuditAction.ModbusError)
+                row.Style.Font.FontColor = XLColor.FromHtml("#C42B1C");
+            else if (action == AuditAction.Duplicate || action == AuditAction.ModbusWarning)
+                row.Style.Font.FontColor = XLColor.FromHtml("#9C6500");
+            else if (action == AuditAction.Restore)
+                row.Style.Font.FontColor = XLColor.FromHtml("#0F548C");
+        }
+
         /// <summary>F140: экспорт архива IO_LIST_DEL (строки, показанные в окне) в .xlsx —
         /// поля отображения архива + причина переноса и таблица-источник.</summary>
         public void ExportDeleted(IEnumerable<DeletedPointRow> rows, string tableName, string filePath)

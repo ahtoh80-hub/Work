@@ -46,6 +46,9 @@ namespace IO_PJT.ViewModels
         public RelayCommand RefreshCommand { get; }
         public RelayCommand ExportCommand { get; }
 
+        /// <summary>F146: выгрузка аудита по полям — лист «Сводка» + вкладка на каждое поле.</summary>
+        public RelayCommand ExportByFieldsCommand { get; }
+
         /// <summary>F7.8: открыть окно «Формирование отчёта» (хук — как OpenHistoryWindow в MainViewModel;
         /// окно открывает MainWindow, VM не ссылается на Views).</summary>
         public Action<List<AuditReportRow>, string>? OpenReport { get; set; }
@@ -57,6 +60,7 @@ namespace IO_PJT.ViewModels
             _s = services;
             RefreshCommand = new RelayCommand(Refresh);
             ExportCommand = new RelayCommand(Export, () => Records.Count > 0);
+            ExportByFieldsCommand = new RelayCommand(ExportByFields);
             ReportCommand = new RelayCommand(BuildReport);
             Refresh();
         }
@@ -101,6 +105,38 @@ namespace IO_PJT.ViewModels
                 StatusText = "Выгружено: " + dlg.FileName;
             }
             catch (Exception ex) { _s.Log.Error($"Ошибка выгрузки истории: {ex.Message}"); }
+        }
+
+        /// <summary>F146: выгрузка аудита «по полям» — первый лист «Сводка» (какие поля и сколько
+        /// изменений), далее вкладка на каждое поле с таблицей «Tag | Поле | Было | Стало».
+        /// Имя файла по умолчанию — «источник_Audit.xlsx», где источник — фильтр «Файл»,
+        /// а при пустом фильтре — имя открытой базы.</summary>
+        private void ExportByFields()
+        {
+            if (Records.Count == 0)
+            {
+                StatusText = "Нечего выгружать: по текущим фильтрам записей нет";
+                return;
+            }
+            string source = AuditFieldExport.SourceTitle(FilterFileName, _s.DbPath);
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "Excel (*.xlsx)|*.xlsx",
+                FileName = AuditFieldExport.BuildFileName(FilterFileName, _s.DbPath),
+                Title = "Выгрузка аудита по полям"
+            };
+            if (dlg.ShowDialog() != true) return;
+            try
+            {
+                var result = _s.Exporter.ExportAuditByFields(Records, source, BuildFilterText(), dlg.FileName);
+                _s.Log.Info($"Аудит выгружен по полям: вкладок {result.FieldCount}, записей {result.RecordCount} → {dlg.FileName}");
+                StatusText = $"Выгружено по полям: вкладок {result.FieldCount}, записей {result.RecordCount} → {dlg.FileName}";
+            }
+            catch (Exception ex)
+            {
+                _s.Log.Error($"Ошибка выгрузки аудита по полям: {ex.Message}");
+                StatusText = "Ошибка выгрузки: " + ex.Message;
+            }
         }
 
         /// <summary>F7.8: сводка аудита по текущим фильтрам и открытие окна «Формирование отчёта».

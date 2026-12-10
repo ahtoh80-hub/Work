@@ -14,6 +14,8 @@
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                     <Button Content="Показать" Command="{Binding RefreshCommand}" Margin="0,0,6,0" MinWidth="90" />
                     <Button Content="Выгрузить в Excel..." Command="{Binding ExportCommand}" Margin="0,0,6,0" />
+                    <Button Content="Выгрузить по полям..." Command="{Binding ExportByFieldsCommand}" Margin="0,0,6,0"
+                            ToolTip="F146: первый лист «Сводка» — какие поля и сколько изменений (одной многострочной ячейкой) и таблица со ссылками; далее вкладка на каждое поле: Tag, поле, было, стало. Имя файла по умолчанию — источник_Audit.xlsx" />
                     <Button Content="Формирование отчёта..." Command="{Binding ReportCommand}" Margin="0,0,10,0"
                             ToolTip="Сводка по документам (файл + вкладка): количество изменений по каждой ячейке с итогами — F7.8" />
                 </StackPanel>

@@ -87,6 +87,7 @@ namespace IO_PJT.Smoke
             RunTest("41. F143: привязка карточек мастеров (склейка проходов)", Test41_F143CardBinding);
             RunTest("42. F144: объекты шаблонов библиотеки и генерация POU", Test42_F144PouObjects);
             RunTest("43. F145: {M_BusBlock} в объектах data-шаблонов", Test43_F145BusBlockToken);
+            RunTest("44. F146: выгрузка аудита в Excel по полям", Test44_F146AuditFieldExport);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

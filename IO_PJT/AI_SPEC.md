@@ -129,7 +129,7 @@ Data (Schema, FieldRegistry) + Models (IoPoint и др.)
 | `FieldRegistry` | FieldRegistry.cs | реестр колонок IO_LIST: типы, алиасы, обязательность |
 | `IOListRepository` | IOListRepository.cs | CRUD IO_LIST, upsert по Tag+System+Plant, выборки |
 | `ImportService` | ImportService.cs | конвейер импорта Excel → IO_LIST (нормализация, аудит, транзакция) |
-| `ExcelReader` / `ExcelExportService` | *.cs | чтение/запись `.xlsx` (ClosedXML) |
+| `ExcelReader` / `ExcelExportService` | *.cs | чтение/запись `.xlsx` (ClosedXML); F146: `ExportAuditByFields` — сводка «поле — N» + вкладка на каждое поле (`Models/AuditFieldExport.cs`) |
 | `Validator` | Validator.cs | E001–E009 / W001–W008 |
 | `AuditService` / `EventLogger` | *.cs | `IO_LIST_Audit` и журнал событий (лимит 5000) |
 | `MappingService` | MappingService.cs | шаблоны маппинга (`MappingTemplates`) |
@@ -361,6 +361,7 @@ F-нумерация — исторические метки задач (с ве
 | **F140** | окно «Архив IO_LIST_DEL» (+`SRC_ID`/`SRC_Table`) и восстановление строк в таблицу | DeletedArchiveWindow/VM, IOListRepository.RestoreIdsFromDeleted, Test38 |
 | **F141** | «Поля аудита…» — выбор полей, изменения которых пишутся в `IO_LIST_Audit` (данные пишутся полностью); набор в `APP_SETTINGS` | AuditFieldSet, AuditService.Fields, AuditFieldsWindow/VM, AppSettingsService, Test39 |
 | **F145** | план — источник истины для `M_BusBlock`/`M_BusDataOut`/`M_BusBlockRes`/`M_BusDataOutRes`: токены `{M_BusBlock}` и др. в объектах шаблонов резолвятся по плану, расхождение с IO_LIST — предупреждение F145 (иначе `..._AI32_LINK` вместо `..._AI32_M_LINK`) | ModbusBlockPlannerService.PlanColumns, ScadaDataOutXmlService, ScadaTemplateXmlService, Test43 |
+| **F146** | выгрузка аудита в Excel «по полям»: `<источник>_Audit.xlsx` (источник — фильтр «Файл», иначе имя базы), первый лист «Сводка» (одной многострочной ячейкой «поле — N» + таблица со ссылками), далее вкладка на каждое поле (`Tag/Поле/Было/Стало/Действие/…`); имена вкладок санитизированы и уникальны | Models/AuditFieldExport.cs, ExcelExportService.ExportAuditByFields, HistoryViewModel, HistoryWindow.xaml, Test44 |
 
 ## 10. Смоук-тесты: устройство и добавление нового
 
@@ -379,9 +380,9 @@ F-нумерация — исторические метки задач (с ве
 4. Собрать решение, запустить DLL напрямую (§2), убедиться: `ИТОГО: OK <старое+new>, FAIL 0`.
 5. Если функция регрессионная — добавить сценарий «до/после» (вкл/выкл) как в Test11.
 
-### 10.3 Текущий набор (39 тестов, 754 проверки)
+### 10.3 Текущий набор (44 теста, 978 проверок)
 
-1. Схема БД и реестр колонок · 2. IO_LIST upsert+аудит · 3. Импорт MODBUS_MAP · 4. Маски · 5. Связывание и адресация · 6. План блоков · 7. Генерация XML · 8. Объекты мастер-шаблона · 9. Реальный шаблон `ModbusTCP_reserv_v0.xml` · 10/10.1. Баг `.Busy` · 11. F105/F110/F112 · 12. F106 (точка в именах) · 13. F108 (шаблоны только из БД, без внешних путей) · 14. F113 (M_Bit из совмещённого M_Address) · 15. F115 (master-объекты в логических шаблонах) · 16. F116 (шаблоны Typno при «Сохранить настройки») · 17. F117 (описания таблиц/полей Access) · 34. F136 (порты/шрифт POU) · 35. F137 (предпросмотр POU по строке) · 36. F138 (перенос в IO_LIST_DEL) · 37. F139 (идентичность документа) · 38. F140 (архив IO_LIST_DEL и восстановление) · 39. F141 (поля аудита импорта).
+1. Схема БД и реестр колонок · 2. IO_LIST upsert+аудит · 3. Импорт MODBUS_MAP · 4. Маски · 5. Связывание и адресация · 6. План блоков · 7. Генерация XML · 8. Объекты мастер-шаблона · 9. Реальный шаблон `ModbusTCP_reserv_v0.xml` · 10/10.1. Баг `.Busy` · 11. F105/F110/F112 · 12. F106 (точка в именах) · 13. F108 (шаблоны только из БД, без внешних путей) · 14. F113 (M_Bit из совмещённого M_Address) · 15. F115 (master-объекты в логических шаблонах) · 16. F116 (шаблоны Typno при «Сохранить настройки») · 17. F117 (описания таблиц/полей Access) · 34. F136 (порты/шрифт POU) · 35. F137 (предпросмотр POU по строке) · 36. F138 (перенос в IO_LIST_DEL) · 37. F139 (идентичность документа) · 38. F140 (архив IO_LIST_DEL и восстановление) · 39. F141 (поля аудита импорта) · 40. F142 (библиотека типов SCADA) · 41. F143 (привязка карточек мастеров) · 42. F144 (объекты шаблонов и генерация POU) · 43. F145 (`{M_BusBlock}` из плана) · 44. F146 (выгрузка аудита в Excel по полям).
 
 ## 11. Карта документации (что где читать)
 

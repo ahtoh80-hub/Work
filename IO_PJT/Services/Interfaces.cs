@@ -240,6 +240,13 @@ namespace IO_PJT.Services
 
         /// <summary>F7.8: экспорт отчёта «Формирование отчёта» (сводка по документам и ячейкам) с условием отбора.</summary>
         void ExportAuditReport(IEnumerable<AuditReportRow> rows, string filterText, string filePath);
+        /// <summary>F146: выгрузка аудита по полям — лист «Сводка» («поле — количество изменений»
+        /// одной многострочной ячейкой + таблица со ссылками) и по вкладке на каждое поле.
+        /// Имя файла по умолчанию — «источник_Audit.xlsx» (см. AuditFieldExport.BuildFileName).</summary>
+        AuditFieldExportResult ExportAuditByFields(IEnumerable<AuditRecord> rows,
+                                                   string sourceName, string filterText, string filePath);
+
+
 
         void ExportPoints(IEnumerable<IoPoint> rows, string filePath);
     }
