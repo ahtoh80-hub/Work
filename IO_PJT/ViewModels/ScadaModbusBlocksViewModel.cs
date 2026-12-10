@@ -159,6 +159,10 @@ namespace IO_PJT.ViewModels
         /// <summary>Последний текст шаблона (для генерации при экспорте).</summary>
         private string? _templateText;
 
+        /// <summary>F143: файлы последнего экспорта — вход аудита привязки карточек
+        /// («Проверить привязку карточек…»); пусто — аудит по выбранной папке.</summary>
+        private readonly List<string> _lastExportFiles = new();
+
         /// <summary>F13.1: сервис разбора шаблонов привязок Data_Out.</summary>
         private readonly ScadaDataOutXmlService _dataOut = new();
 
@@ -294,6 +298,10 @@ namespace IO_PJT.ViewModels
         public RelayCommand CheckSelectedMasterTemplateCommand { get; }
         /// <summary>F134: «Проверить» — разбор тела выбранной строки перечня data-шаблонов.</summary>
         public RelayCommand CheckSelectedDataTemplateCommand { get; }
+        /// <summary>F143: «Проверить привязку карточек…» — аудит ISACARDSINFO ⇄ Block
+        /// в файлах последнего экспорта (или в выбранной папке): блок не должен ссылаться
+        /// на карточку чужого объекта.</summary>
+        public RelayCommand CardAuditCommand { get; }
         /// <summary>F31: объединённый перечень data-шаблонов (чтение+запись) — «второе место»
         /// окна по ТЗ; шаблоны пакетов (Master) живут отдельно (MasterTemplates).</summary>
         public ObservableCollection<MbDataTemplateRow> DataTemplates { get; } = new();
@@ -390,6 +398,9 @@ namespace IO_PJT.ViewModels
                 () => SelectedMasterTemplate != null);
             CheckSelectedDataTemplateCommand = new RelayCommand(CheckSelectedDataTemplate,
                 () => SelectedDataTemplate != null);
+            // F143: аудит привязки карточек в файлах последнего экспорта (кнопка работает
+            // и без превью — проверяются уже записанные файлы)
+            CardAuditCommand = new RelayCommand(AuditCards);
             OpenDataTemplateCommand = new RelayCommand(OpenDataTemplate);            // F31
             DeleteDataTemplateCommand = new RelayCommand(DeleteDataTemplate,
                 () => SelectedDataTemplate != null);                                 // F31
@@ -1492,11 +1503,15 @@ namespace IO_PJT.ViewModels
                 SetNameWarnings(nameWarns); // F69: красный блок «ИМЯ:»
                 File.WriteAllText(bindingsPath, bindingsXml, new System.Text.UTF8Encoding(true));
                 MarkGenerated(packets);
+                // F143: файлы последнего экспорта (сводный режим) — для аудита карточек
+                _lastExportFiles.Clear();
+                _lastExportFiles.Add(outFile!);
+                _lastExportFiles.Add(bindingsPath);
                 // F119.7: файлы логики по записям IO_LIST (адрес Modbus не важен)
                 var logicSettings = Settings.Clone();
                 int logicSeq = 0;
                 int logicFiles = ExportLogicFiles(dir, baseName, typnoMap, namedTemplates, dataVars,
-                    ref logicSeq, ref logicSettings, new List<string>(), logicWarnings);
+                    ref logicSeq, ref logicSettings, _lastExportFiles, logicWarnings);
                 foreach (var w in logicWarnings) _s.Log.Warn(w);
                 nameWarns.AddRange(logicWarnings);
                 _s.Log.Info($"F13: XML сформирован: {outFile} + привязки {bindingsPath} " +
@@ -1666,6 +1681,68 @@ namespace IO_PJT.ViewModels
 
         /// <summary>F137: тело RTU-мастер-шаблона из настройки MasterRtuTemplateName (F22) —
         /// единая точка для экспорта и предпросмотра (RTU-пакет без Typno-шаблона).</summary>
+        /// <summary>F143: проверка привязки карточек (ISACARDSINFO ⇄ Block/Params/@cardId).
+        /// Без аргументов — файлы последнего экспорта; если экспорта ещё не было — диалог
+        /// выбора папки (*.xml). Ошибка = блок ссылается на карточку ЧУЖОГО объекта
+        /// (реальный дефект: .DataIn/.DataOut AOR32 получал карточку AIR32).</summary>
+        private void AuditCards()
+        {
+            try
+            {
+                var files = _lastExportFiles.Where(File.Exists).OrderBy(x => x).ToList();
+                string source = "файлы последнего экспорта";
+                if (files.Count == 0)
+                {
+                    var fdlg = new Microsoft.Win32.OpenFolderDialog
+                    {
+                        Title = "F143: папка с XML для проверки привязки карточек"
+                    };
+                    if (fdlg.ShowDialog() != true) return;
+                    files = Directory.GetFiles(fdlg.FolderName, "*.xml").OrderBy(x => x).ToList();
+                    source = fdlg.FolderName;
+                    if (files.Count == 0)
+                    {
+                        StatusText = $"F143: в папке «{fdlg.FolderName}» нет XML-файлов для проверки.";
+                        return;
+                    }
+                }
+
+                var report = ScadaCardAuditService.AuditFiles(files);
+                foreach (var w in report.Warnings) _s.Log.Info(w);
+                foreach (var e in report.Errors) _s.Log.Warn(e);
+                string head = $"{report.Summary} — {source}.";
+                StatusText = head;
+                // ошибки — в красную панель (как «ИМЯ:»), замечания — только в журнал
+                SetNameWarnings(report.Errors);
+
+                var msg = new System.Text.StringBuilder(head);
+                if (report.Errors.Count > 0)
+                {
+                    msg.AppendLine().AppendLine("Ошибки (блок ↔ чужая карточка):");
+                    foreach (var e in report.Errors.Take(10)) msg.AppendLine("• " + e);
+                    if (report.Errors.Count > 10)
+                        msg.AppendLine($"… ещё {report.Errors.Count - 10} (см. журнал)");
+                }
+                if (report.Warnings.Count > 0)
+                {
+                    msg.AppendLine().AppendLine("Замечания:");
+                    foreach (var w in report.Warnings.Take(5)) msg.AppendLine("• " + w);
+                    if (report.Warnings.Count > 5)
+                        msg.AppendLine($"… ещё {report.Warnings.Count - 5} (см. журнал)");
+                }
+                System.Windows.MessageBox.Show(msg.ToString(), "F143: привязка карточек",
+                    System.Windows.MessageBoxButton.OK,
+                    report.Errors.Count > 0
+                        ? System.Windows.MessageBoxImage.Error
+                        : System.Windows.MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                StatusText = $"F143: проверка привязки карточек не выполнена — {ex.Message}";
+                _s.Log.Warn(StatusText);
+            }
+        }
+
         private string? ResolveRtuTemplateText()
         {
             if (string.IsNullOrWhiteSpace(Settings.MasterRtuTemplateName)) return null;
@@ -1832,6 +1909,9 @@ namespace IO_PJT.ViewModels
 
             int stSel53 = SlaveRules.Count(r => r.Generate); // F53
             int stationsTotal53 = SlaveRules.Count;
+            // F143: запомнить файлы последнего экспорта — вход кнопки «Проверить привязку карточек…»
+            _lastExportFiles.Clear();
+            _lastExportFiles.AddRange(written);
             _s.Log.Info($"F37: split-экспорт в «{dir}»: файлов {written.Count} " +
                         $"(станций: {stSel53}/{stationsTotal53}, пакетов: {packets.Count}): " +
                         string.Join(", ", written.Select(Path.GetFileName)));

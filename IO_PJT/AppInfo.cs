@@ -350,6 +350,22 @@
         /// рендерера. Границы подтверждённого формата: тел внешних блоков (TACSfbl/Системная) в
         /// экспорте нет, штатного экспорта экземпляра POU нет — модуль только показывает структуру.
         /// Test 40 (812 checks).
-        public const string Version = "1.49";
+        /// 1.50 = F143: исправлена неверная привязка карточек Modbus-блоков (блок .DataIn/.DataOut
+        /// мастера AOR32/DOR ссылался на карточку ЧУЖОГО объекта AIR32). Причина: в склейке
+        /// проходов WriteProtocolSplit (разные мастер-шаблоны по Typno) второй проход начинал
+        /// счётчик cardId с того же значения (ShiftSettingsForSecondPass читал cardId через
+        /// MaxIntAttr(Block/@cardId), а он лежит в Block/Params → всегда 0), поэтому
+        /// MergeSplitResults перенумеровывал карточки второго документа, а MasterMeta оставался
+        /// старым — .DataIn/.DataOut получали чужой cardId. Исправление: ShiftSettingsForSecondPass
+        /// использует MaxCardId (Block/Params/@cardId + rec/@ID) и сдвигает BaseCardId за первый
+        /// результат; MergeSplitResults пересчитывает MasterMeta по карте перенумерации и
+        /// сверяет её с фактическими мастер-блоками PousXml (SyncMasterMetaWithPousXml);
+        /// WriteMulti пишет в ISACARDSINFO только используемые карточки (было 7–14 лишних rec
+        /// на data-файл); отсутствие мастера в метаданных даёт предупреждение F143; в окне
+        /// «Генерация блоков Modbus» появилась кнопка «Проверить привязку карточек…»
+        /// (Services/ScadaCardAuditService.cs: блок с cardId без rec, чужая карточка, дубли rec,
+        /// неиспользуемые карточки). Проверено на рабочей БД 1130-K-301AB: было 226 ошибок
+        /// привязки и 84 лишние карточки, после исправления — 0 и 0. Test 41 (827 checks).
+        public const string Version = "1.50";
     }
 }

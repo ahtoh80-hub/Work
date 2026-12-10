@@ -1771,12 +1771,19 @@ namespace IO_PJT.Services
         }
 
         /// <summary>F22: настройки второго прохода — BaseT11Id/BaseCardId выше максимумов
-        /// первого результата (блоки и привязки), чтобы клоны RTU не пересекались с TCP.</summary>
+        /// первого результата (блоки и привязки), чтобы клоны RTU не пересекались с TCP.
+        /// F143: cardId читается через <see cref="MaxCardId"/> (Block/Params/@cardId и
+        /// rec ISACARDSINFO/@ID) — прежний MaxIntAttr искал атрибут у самого Block и всегда
+        /// давал 0, поэтому второй проход (другой мастер-шаблон в паре) начинал счётчик
+        /// карточек с того же значения, что первый, и MergeSplitResults перенумеровывал его
+        /// карточки — после чего MasterMeta переставал соответствовать PousXml.</summary>
         private static ScadaMbGenSettings ShiftSettingsForSecondPass(ScadaMbGenSettings s, GeneratedXml first)
         {
             var s2 = s.Clone();
             s2.BaseT11Id = Math.Max(s.BaseT11Id, MaxT11(first.PousXml, first.BindingsXml) + 1);
-            s2.BaseCardId = Math.Max(s.BaseCardId, MaxIntAttr(first.PousXml, "cardId") + 1);
+            int maxCard = MaxCardId(first.PousXml, first.BindingsXml);
+            if (maxCard > 0)
+                s2.BaseCardId = Math.Max(s.BaseCardId, maxCard + 1);
             return s2;
         }
 
@@ -1799,19 +1806,27 @@ namespace IO_PJT.Services
             return max;
         }
 
-        /// <summary>F22: максимум атрибута (числа) среди Block в куске XML (0 — нет).</summary>
+        /// <summary>F22: максимум cardId среди Block в куске XML (Block/Params/@cardId) и
+        /// rec ISACARDSINFO (0 — нет).
+        /// F143: раньше здесь читался атрибут cardId у самого Block — такого атрибута в формате
+        /// нет (cardId лежит в Params), функция всегда возвращала 0. Оставлена как обёртка над
+        /// <see cref="MaxCardId"/>, чтобы не разъезжались правила чтения cardId.</summary>
         private static int MaxIntAttr(string xml, string attr)
         {
-            int max = 0;
-            if (string.IsNullOrWhiteSpace(xml)) return max;
-            try
+            if (!string.Equals(attr, "cardId", StringComparison.OrdinalIgnoreCase))
             {
-                var root = XDocument.Parse(xml).Root;
-                foreach (var b in root?.Descendants("Block") ?? Enumerable.Empty<XElement>())
-                    if (int.TryParse((string?)b.Attribute(attr), out int t) && t > max) max = t;
+                int m = 0;
+                if (string.IsNullOrWhiteSpace(xml)) return m;
+                try
+                {
+                    var root = XDocument.Parse(xml).Root;
+                    foreach (var b in root?.Descendants("Block") ?? Enumerable.Empty<XElement>())
+                        if (int.TryParse((string?)b.Attribute(attr), out int t) && t > m) m = t;
+                }
+                catch (System.Xml.XmlException) { }
+                return m;
             }
-            catch (System.Xml.XmlException) { }
-            return max;
+            return MaxCardId(xml);
         }
 
         /// <summary>F37: максимум cardId во всех кусках XML — Block/@cardId, Block/Params/@cardId
@@ -2213,8 +2228,10 @@ namespace IO_PJT.Services
                     usedCard.Add(c);
             }
             int maxT11 = usedT11.Count > 0 ? usedT11.Max() : 0;
+            // F143: максимум cardId второго документа — по Block/Params и rec (MaxCardId),
+            // иначе новая нумерация могла «сесть» на уже занятый id внутри второго документа
             int nextCard = Math.Max(usedCard.Count > 0 ? usedCard.Max() : 0,
-                MaxIntAttr(g2.PousXml, "cardId")) + 10;
+                MaxCardId(g2.PousXml, g2.BindingsXml)) + 10;
 
             // —— сдвиг T11 части второго документа вверх (общие блоки шаблона — шаблонные T11) ——
             int minT11 = int.MaxValue;
@@ -2310,10 +2327,56 @@ namespace IO_PJT.Services
                 ClusterCount = g1.ClusterCount // F132: число кластеров не теряется при склейке групп
             };
             foreach (var kv in g1.MasterMeta) merged.MasterMeta[kv.Key] = kv.Value;
-            foreach (var kv in g2.MasterMeta) merged.MasterMeta[kv.Key] = kv.Value;
+            // F143: карточки второго документа могли быть перенумерованы (cardRemap2) —
+            // метаданные мастеров обязаны идти за документом, иначе .DataIn/.DataOut
+            // получат cardId чужого объекта (AIR32 вместо AOR32/DOR)
+            foreach (var kv in g2.MasterMeta)
+                merged.MasterMeta[kv.Key] =
+                    cardRemap2.TryGetValue(kv.Value.CardId, out int remapped2) &&
+                    remapped2 != kv.Value.CardId
+                        ? (remapped2, kv.Value.Iv)
+                        : kv.Value;
             foreach (var w in g1.Warnings) merged.Warnings.Add(w);
             foreach (var w in g2.Warnings) merged.Warnings.Add(w);
+            // F143: страховка — метаданные мастеров сверяются с фактическими блоками
+            // склеенного PousXml (расхождение исправляется по документу + предупреждение)
+            SyncMasterMetaWithPousXml(merged);
             return merged;
+        }
+
+        /// <summary>F143: привести <see cref="GeneratedXml.MasterMeta"/> к карточкам склеенного
+        /// PousXml. Источник истины — блок самого мастера (Info строго равен ключу метаданных),
+        /// члены цепочки (.DataIn[…], .DataOut[…], .Busy/.Error) не учитываются — иначе
+        /// испорченная привязка «легализовала» бы себя. Нужно потому, что MergeSplitResults
+        /// перенумеровывает cardId второго документа, а метаданные мастеров остаются старыми.</summary>
+        private static void SyncMasterMetaWithPousXml(GeneratedXml gen)
+        {
+            if (gen.MasterMeta.Count == 0 || string.IsNullOrWhiteSpace(gen.PousXml)) return;
+            XElement? root;
+            try { root = XDocument.Parse(gen.PousXml).Root; }
+            catch (System.Xml.XmlException) { return; }
+            if (root == null) return;
+            var byInfo = new Dictionary<string, (int CardId, string Iv)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var b in root.Descendants("Block"))
+            {
+                string info = ((string?)b.Attribute("Info") ?? "").Trim();
+                if (info.Length == 0 || !gen.MasterMeta.ContainsKey(info) || byInfo.ContainsKey(info))
+                    continue;
+                var pr = b.Element("Params");
+                if (pr == null || !int.TryParse((string?)pr.Attribute("cardId"), out int cid) || cid <= 0)
+                    continue;
+                byInfo[info] = (cid, pr.Element("IV")?.Value ?? "");
+            }
+            foreach (var key in gen.MasterMeta.Keys.ToList())
+            {
+                if (!byInfo.TryGetValue(key, out var actual)) continue;
+                var meta = gen.MasterMeta[key];
+                if (meta.CardId == actual.CardId) continue;
+                gen.MasterMeta[key] = (actual.CardId, actual.Iv);
+                gen.Warnings.Add($"F143: карточка мастера «{key}»: метаданные ({meta.CardId}) " +
+                    $"не совпадали с документом ({actual.CardId}) — исправлено по PousXml " +
+                    "(иначе блоки .DataIn/.DataOut ссылались на чужую карточку)");
+            }
         }
 
         /// <summary>F22: вторая половина склейки — NAME POU, перенос блоков/связей/примитивов,

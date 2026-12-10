@@ -905,8 +905,15 @@ namespace IO_PJT.Services
             if (f68SplitChains > 0)
                 warnings.Add($"F68: цепочек разделено main/reserve (верхняя половина " +
                     $"источников → main, нижняя → reserve): {f68SplitChains}");
+            // F143: только карточки мастеров, реально используемые блоками файла — раньше в
+            // ISACARDSINFO попадали карточки ВСЕХ мастеров пары (7–14 лишних rec), а лишняя
+            // карточка при импорте SCADA превращается в лишнюю переменную POU
+            var usedCardIds = new HashSet<int>();
+            foreach (var b in outPous.Descendants("Block"))
+                if (int.TryParse((string?)b.Element("Params")?.Attribute("cardId"), out int uc) && uc > 0)
+                    usedCardIds.Add(uc);
             foreach (var kv in masterMeta)
-                if (seenCards.Add(kv.Value.CardId))
+                if (usedCardIds.Contains(kv.Value.CardId) && seenCards.Add(kv.Value.CardId))
                     outCards.Add(NewCard(kv.Value.CardId, kv.Key));
 
             var outRoot = new XElement("BufScadaPOUS",
@@ -1376,6 +1383,13 @@ namespace IO_PJT.Services
                         if (ivW != null) ivW.Value = metaW.Iv;
                         else prW?.Add(new XElement("IV", metaW.Iv));
                     }
+                    // F143: мастера нет в метаданных — блок остаётся с cardId шаблона
+                    // (молчаливая подстановка чужой карточки больше не проходит незамеченной)
+                    else if (warnings != null &&
+                             (noMapWarned == null || noMapWarned.Add($"F143IN|{srcW}")))
+                        warnings.Add($"F143: {p.MasterName}: блок «{srcW}.DataIn[{newOffset}]» — " +
+                            "мастер не найден в метаданных генерации, cardId остался шаблонным " +
+                            "(проверьте пару main/reserve пакета и мастер-шаблон Typno)");
                     return true;
                 }
                 if (ReferenceEquals(blk, ex.SourceTpl) && !rootVarRow46)
@@ -1416,6 +1430,12 @@ namespace IO_PJT.Services
                     if (iv != null) iv.Value = meta.Iv;
                     else pr?.Add(new XElement("IV", meta.Iv));
                 }
+                // F143: мастера нет в метаданных — cardId остаётся шаблонным (предупреждение)
+                else if (warnings != null &&
+                         (noMapWarned == null || noMapWarned.Add($"F143OUT|{srcBlock}")))
+                    warnings.Add($"F143: {p.MasterName}: блок «{srcBlock}.DataOut[{newOffset}]» — " +
+                        "мастер не найден в метаданных генерации, cardId остался шаблонным " +
+                        "(проверьте пару main/reserve пакета и мастер-шаблон Typno)");
                 return true;
             }
 
