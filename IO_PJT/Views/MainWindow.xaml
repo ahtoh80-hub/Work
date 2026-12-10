@@ -40,6 +40,9 @@
                           ToolTip="Формирование BufScadaPOUS XML с блоками опроса MB_TCP_MASTER по точкам с адресацией Modbus: пакеты адресов по политике (непрерывные диапазоны/покрытие/фиксированные), IP/порт из M_SlaveIdMain, SlaveId по правилам «станция → SlaveId» — F13" />
                 <MenuItem Header="Генерация экземпляров типовых алгоритмов..." Command="{Binding ScadaAlgoInstancesCommand}"
                           ToolTip="Генерация XML логических схем по шаблону (BufScadaPOUS): экземпляр = контур Loop IO_LIST, привязки «сигнал шаблона → строка TYPNO» задают марку, пагинация по InstancesPerFile экземпляров на файл — F65" />
+                <Separator />
+                <MenuItem Header="Генерация технологических объектов на POU..." Command="{Binding ScadaPouGenerationCommand}"
+                          ToolTip="Библиотека типов SCADA (экспорт .xml, SCADATA_VER 29) + перечень тех.объектов (.xlsx, лист TEHOBJ): типы → шаблоны схем (TEMPLATES) → примитивы CONTENTS/grprim, связи FP/LP/PL, состав ISA и каналы; схема шаблона открывается в окне предпросмотра POU — F142" />
             </MenuItem>
             <MenuItem Header="_Справка">
                 <MenuItem Header="Руководство пользователя..." Click="Help_Click" />

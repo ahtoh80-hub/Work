@@ -1,0 +1,209 @@
+<Window x:Class="IO_PJT.Views.ScadaPouGenerationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="clr-namespace:IO_PJT.Models"
+        Title="Генерация технологических объектов на POU (F142)" Width="1420" Height="860"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+
+    <!-- F142: библиотека типов SCADA (.xml, SCADATA_VER 29) + перечень технологических объектов
+         (.xlsx, лист TEHOBJ). Показывается СТРУКТУРА схемы: группы → типы → шаблоны (TEMPLATES) →
+         примитивы (CONTENTS/grprim, он же структурный XML, а не «плотная строка») и связи
+         [FP]/[LP]/[PL]. Схема открывается в окне предпросмотра POU (F128/F136). Только чтение. -->
+    <DockPanel Margin="8">
+
+        <!-- Верх: два файла + сводка -->
+        <Border DockPanel.Dock="Top" Padding="4" Margin="0,0,0,6">
+            <StackPanel>
+                <WrapPanel>
+                    <Button Content="Открыть библиотеку SCADA (.xml)…" Command="{Binding OpenLibraryCommand}"
+                            Width="230" Margin="0,0,6,0" FontWeight="SemiBold"
+                            ToolTip="Экспорт библиотеки типов SCADA (например «Библиотека.xml», SCADATA_VER 29): типы, шаблоны схем, состав ISA, каналы, HMI" />
+                    <Button Content="Закрыть библиотеку" Command="{Binding ClearLibraryCommand}" Width="140" Margin="0,0,10,0"
+                            ToolTip="Снять разобранную библиотеку (файл не изменяется)" />
+                    <TextBlock Text="{Binding LibraryPath}" VerticalAlignment="Center" Foreground="#446" />
+                </WrapPanel>
+                <TextBlock Text="{Binding LibrarySummary}" FontWeight="SemiBold" Foreground="#1F4E79"
+                           TextWrapping="Wrap" Margin="0,4,0,0" />
+                <TextBlock Text="{Binding LibraryHash}" FontSize="11" Foreground="#666666" TextWrapping="Wrap" />
+                <WrapPanel Margin="0,6,0,0">
+                    <Button Content="Открыть перечень тех.объектов (.xlsx)…" Command="{Binding OpenTechObjectsCommand}"
+                            Width="270" Margin="0,0,6,0"
+                            ToolTip="Файл формата F12: лист TEHOBJ, шапка 1–4 строки (русские заголовки + имена колонок), данные с 5-й строки" />
+                    <Button Content="Схема по выбранной строке" Command="{Binding ShowSchemeForRowCommand}" Width="200" Margin="0,0,10,0"
+                            ToolTip="Найти библиотечный тип по «Тип объекта»/«Шаблон» строки и показать схему его шаблона по умолчанию" />
+                    <TextBlock Text="{Binding TechObjectsSummary}" VerticalAlignment="Center" Foreground="#446" TextWrapping="Wrap" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Низ: статус + предупреждения разбора -->
+        <Border DockPanel.Dock="Bottom" Padding="4,6">
+            <StackPanel>
+                <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="#1F4E79" />
+                <Border BorderBrush="#C8A200" BorderThickness="1,0,0,0" Margin="0,3,0,0" Padding="4,2"
+                        MaxHeight="96">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding LibraryWarnings}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <TextBlock Text="{Binding LibraryWarnings}" TextWrapping="Wrap" Foreground="#8A6D00" />
+                    </ScrollViewer>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="290" />
+                <ColumnDefinition Width="330" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <!-- 1. Дерево: группы типов → типы -->
+            <DockPanel Grid.Column="0" Margin="0,0,6,0">
+                <TextBlock DockPanel.Dock="Top" Text="Типы библиотеки" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <TreeView x:Name="LibraryTree" ItemsSource="{Binding Groups}"
+                          SelectedItemChanged="LibraryTree_SelectedItemChanged"
+                          VirtualizingPanel.IsVirtualizing="True" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                    <TreeView.Resources>
+                        <HierarchicalDataTemplate DataType="{x:Type models:ScadaLibraryGroup}" ItemsSource="{Binding Types}">
+                            <TextBlock Text="{Binding Display}" FontWeight="Bold" ToolTip="{Binding Disc}" />
+                        </HierarchicalDataTemplate>
+                        <DataTemplate DataType="{x:Type models:ScadaLibraryType}">
+                            <TextBlock Text="{Binding Display}" ToolTip="{Binding CountsText}" />
+                        </DataTemplate>
+                    </TreeView.Resources>
+                </TreeView>
+            </DockPanel>
+
+            <!-- 2. Шаблоны выбранного типа -->
+            <DockPanel Grid.Column="1" Margin="0,0,6,0">
+                <TextBlock DockPanel.Dock="Top" Text="Шаблоны схемы (TEMPLATES)" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
+                    <TextBlock Text="{Binding TypeDetails}" TextWrapping="Wrap" FontSize="11" Foreground="#444444" Margin="0,0,0,4" />
+                    <TextBlock Text="{Binding TemplateDetails}" TextWrapping="Wrap" FontSize="11" Foreground="#444444" Margin="0,0,0,6" />
+                    <Button Content="Показать схему…" Command="{Binding ShowSchemeCommand}" Height="28"
+                            FontWeight="SemiBold"
+                            ToolTip="Открыть схему шаблона в окне предпросмотра POU (блоки, связи, подписи)" />
+                </StackPanel>
+                <DataGrid ItemsSource="{Binding Templates}" SelectedItem="{Binding SelectedTemplate}"
+                          AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal" SelectionMode="Single">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="60" />
+                        <DataGridTextColumn Header="Шаблон" Binding="{Binding Name}" Width="*" />
+                        <DataGridTextColumn Header="ПМ" Binding="{Binding Primitives.Count}" Width="45" />
+                        <DataGridTextColumn Header="СВ" Binding="{Binding Edges.Count}" Width="45" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+            <!-- 3. Структура выбранного шаблона: примитивы, связи, состав, каналы, тех.объекты -->
+            <TabControl Grid.Column="2">
+                <TabItem Header="Структура схемы">
+                    <DockPanel Margin="4">
+                        <TextBlock DockPanel.Dock="Top" Text="Примитивы CONTENTS/grprim: вид, что вызывает, геометрия, ID"
+                                   FontSize="11" Foreground="#444444" Margin="0,0,0,4" />
+                        <DataGrid ItemsSource="{Binding Primitives}" AutoGenerateColumns="False" IsReadOnly="True"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="85" />
+                                <DataGridTextColumn Header="Вид" Binding="{Binding KindText}" Width="90" />
+                                <DataGridTextColumn Header="GT" Binding="{Binding GroBjType}" Width="45" />
+                                <DataGridTextColumn Header="Вызов / текст" Binding="{Binding TargetText}" Width="180" />
+                                <DataGridTextColumn Header="Библ." Binding="{Binding LibName}" Width="110" />
+                                <DataGridTextColumn Header="Стр." Binding="{Binding PageId}" Width="50" />
+                                <DataGridTextColumn Header="X" Binding="{Binding X}" Width="50" />
+                                <DataGridTextColumn Header="Y" Binding="{Binding Y}" Width="50" />
+                                <DataGridTextColumn Header="Ш" Binding="{Binding W}" Width="45" />
+                                <DataGridTextColumn Header="В" Binding="{Binding H}" Width="45" />
+                                <DataGridTextColumn Header="CI" Binding="{Binding Ci}" Width="40" />
+                                <DataGridTextColumn Header="CO" Binding="{Binding Co}" Width="40" />
+                                <DataGridTextColumn Header="Card" Binding="{Binding CardId}" Width="70" />
+                                <DataGridTextColumn Header="FIELDSID" Binding="{Binding FieldSId}" Width="75" />
+                                <DataGridTextColumn Header="PARAMS" Binding="{Binding Values.Summary}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Связи (FP/LP/PL)">
+                    <DockPanel Margin="4">
+                        <TextBlock DockPanel.Dock="Top"
+                                   Text="Соединения GROBJTYPE 20/21: концы [FP] → [LP] (статус: resolved / empty / zero / missing) и точки [PL]"
+                                   FontSize="11" Foreground="#444444" Margin="0,0,0,4" />
+                        <DataGrid ItemsSource="{Binding Edges}" AutoGenerateColumns="False" IsReadOnly="True"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="ID связи" Binding="{Binding PrimitiveId}" Width="85" />
+                                <DataGridTextColumn Header="Стр." Binding="{Binding PageId}" Width="50" />
+                                <DataGridTextColumn Header="Начало [FP]" Binding="{Binding From.Display}" Width="200" />
+                                <DataGridTextColumn Header="Конец [LP]" Binding="{Binding To.Display}" Width="200" />
+                                <DataGridTextColumn Header="Точек" Binding="{Binding Points.Count}" Width="60" />
+                                <DataGridTextColumn Header="«*»" Binding="{Binding StarPoints}" Width="45" />
+                                <DataGridCheckBoxColumn Header="OK" Binding="{Binding IsResolved}" Width="45" />
+                                <DataGridTextColumn Header="[PL]" Binding="{Binding RawPl}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                </TabItem>
+
+                <TabItem Header="Состав типа (ISA)">
+                    <DataGrid ItemsSource="{Binding IsaObjects}" AutoGenerateColumns="False" IsReadOnly="True"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" Margin="4">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="80" />
+                            <DataGridTextColumn Header="ISATNAME" Binding="{Binding IsaTName}" Width="160" />
+                            <DataGridTextColumn Header="LIBNAME" Binding="{Binding LibName}" Width="140" />
+                            <DataGridTextColumn Header="KINDOBJ" Binding="{Binding KindObj}" Width="80" />
+                            <DataGridTextColumn Header="Prefix" Binding="{Binding Prefix}" Width="90" />
+                            <DataGridTextColumn Header="Local" Binding="{Binding Local}" Width="60" />
+                            <DataGridTextColumn Header="SSIZE" Binding="{Binding SSize}" Width="60" />
+                            <DataGridTextColumn Header="Начальное" Binding="{Binding InitialValue}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </TabItem>
+                <TabItem Header="Каналы типа">
+                    <DataGrid ItemsSource="{Binding Channels}" AutoGenerateColumns="False" IsReadOnly="True"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" Margin="4">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="80" />
+                            <DataGridTextColumn Header="Имя" Binding="{Binding Name}" Width="170" />
+                            <DataGridTextColumn Header="PLC_VARNAME" Binding="{Binding PlcVarName}" Width="150" />
+                            <DataGridTextColumn Header="VALTYPE" Binding="{Binding ValType}" Width="70" />
+                            <DataGridTextColumn Header="PGROUPID" Binding="{Binding PGroupId}" Width="85" />
+                            <DataGridTextColumn Header="владелец" Binding="{Binding GroupKind}" Width="80" />
+                            <DataGridTextColumn Header="Описание" Binding="{Binding Disc}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </TabItem>
+
+                <TabItem Header="Тех.объекты (TEHOBJ)">
+                    <DataGrid ItemsSource="{Binding TechObjectRows}" SelectedItem="{Binding SelectedTechObject}"
+                              AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                              GridLinesVisibility="Horizontal" Margin="4">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Марка" Binding="{Binding Marka}" Width="180" />
+                            <DataGridTextColumn Header="Тип объекта" Binding="{Binding ObjType}" Width="100" />
+                            <DataGridTextColumn Header="Наименование" Binding="{Binding Name}" Width="160" />
+                            <DataGridTextColumn Header="Описание" Binding="{Binding Disc}" Width="150" />
+                            <DataGridTextColumn Header="KKS" Binding="{Binding Kks}" Width="170" />
+                            <DataGridTextColumn Header="Контроллер" Binding="{Binding PlcName}" Width="140" />
+                            <DataGridTextColumn Header="Адрес" Binding="{Binding PlcAdress}" Width="60" />
+                            <DataGridTextColumn Header="Доп.параметр" Binding="{Binding ObjDParam}" Width="150" />
+                            <DataGridTextColumn Header="Шаблон" Binding="{Binding Template}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </TabItem>
+
+            </TabControl>
+
+
+
+        </Grid>
+    </DockPanel>
+</Window>

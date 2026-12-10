@@ -339,6 +339,17 @@
         /// row contains {M_Marka} or a literal; only Address mode keeps them. This
         /// includes var objects, receivers and write/simple template roots. The
         /// removal decision is made before card creation; smoke Test 11 extended.</summary>
-        public const string Version = "1.48";
+        /// 1.49 = F142: новый модуль «SCADA → Генерация технологических объектов на POU…» — окно
+        /// открывает библиотеку типов SCADA (экспорт .xml, SCADATA_VER 29: 48 типов, 241 шаблон)
+        /// и перечень тех.объектов (.xlsx, лист TEHOBJ) и показывает СТРУКТУРУ схемы: группы →
+        /// типы → шаблоны (TEMPLATES) → примитивы CONTENTS/grprim → связи [FP]/[LP]/[PL] со
+        /// статусами resolved/empty/zero/missing; вкладки «Состав типа (ISA)», «Каналы типа»,
+        /// «Тех.объекты (TEHOBJ)». Разбор потоковый (XmlReader + ReadSubtree) — 44 МБ не держатся
+        /// в памяти; схема шаблона собирается в BufScadaPOUS (ScadaLibraryService.BuildPouXml) и
+        /// открывается существующим окном предпросмотра POU (F128/F136), т.е. без второго
+        /// рендерера. Границы подтверждённого формата: тел внешних блоков (TACSfbl/Системная) в
+        /// экспорте нет, штатного экспорта экземпляра POU нет — модуль только показывает структуру.
+        /// Test 40 (812 checks).
+        public const string Version = "1.49";
     }
 }

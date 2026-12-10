@@ -33,6 +33,7 @@ namespace IO_PJT.Views
             _vm.OpenScadaTechObjectsWindow = ShowScadaTechObjects;
             _vm.OpenScadaModbusBlocksWindow = ShowScadaModbusBlocks;
             _vm.OpenScadaAlgoInstancesWindow = ShowScadaAlgoInstances;
+            _vm.OpenScadaPouGenerationWindow = ShowScadaPouGeneration; // F142: библиотека SCADA + TEHOBJ
             _vm.OpenHistoryWindow = ShowHistory;
             _vm.OpenDeletedArchiveWindow = ShowDeletedArchive; // F140: архив IO_LIST_DEL + восстановление
             _vm.OpenCardWindow = ShowCard;
@@ -85,6 +86,21 @@ namespace IO_PJT.Views
             var window = new ScadaModbusBlocksWindow { DataContext = vm, Owner = this };
             window.ShowDialog();
             _vm.Refresh(); // данные не меняются — только планирование и выгрузка XML
+        }
+
+        /// <summary>F142: окно «Генерация технологических объектов на POU» — библиотека типов
+        /// SCADA (.xml) и перечень тех.объектов (лист TEHOBJ); схема открывается в окне
+        /// предпросмотра POU (F128). База данных не изменяется.</summary>
+        private void ShowScadaPouGeneration()
+        {
+            var vm = new ScadaPouGenerationViewModel();
+            vm.ShowPreview = (title, body, summary, warnings) =>
+            {
+                var preview = new TemplatePouPreviewWindow(title, body, summary, warnings) { Owner = this };
+                preview.ShowDialog();
+            };
+            var window = new ScadaPouGenerationWindow { DataContext = vm, Owner = this };
+            window.ShowDialog();
         }
 
         /// <summary>F65: окно «Генерация экземпляров типовых алгоритмов» (меню SCADA).</summary>

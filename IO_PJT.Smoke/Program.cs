@@ -83,6 +83,7 @@ namespace IO_PJT.Smoke
             RunTest("37. F139: идентичность документа «файл + вкладка»", Test37_F139DocumentIdentity);
             RunTest("38. F140: архив IO_LIST_DEL — просмотр и восстановление", Test38_F140DeletedRestore);
             RunTest("39. F141: поля, участвующие в аудите импорта", Test39_F141AuditFields);
+            RunTest("40. F142: библиотека типов SCADA и структура схем", Test40_F142ScadaLibrary);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }
