@@ -26,6 +26,7 @@
                             ToolTip="F37: при включённой опции справа — папка и файлы «Контроллер_Станция_№»/«Контроллер_Станция_Typno_№»; выключено — сводный BufScadaPOUS + «{имя}_bindings.xml» рядом" />
                     <Button Content="Проверить привязку карточек…" Command="{Binding CardAuditCommand}" Width="215" Margin="0,0,6,0"
                             ToolTip="F143: проверка файлов последнего экспорта (или выбранной папки): каждый блок с карточкой обязан ссылаться на карточку СВОЕГО объекта — .DataIn/.DataOut мастера не должны указывать на карточку чужого мастера (AIR32 вместо AOR32); заодно — неиспользуемые карточки в ISACARDSINFO" />
+                    <CheckBox Content="Файлами: контроллер/станция/Typno" IsChecked="{Binding Settings.SplitByControllerStation, Mode=TwoWay}"
                               VerticalAlignment="Center" Margin="0,0,6,0"
                               ToolTip="F37: экспорт отдельными файлами на пару (Контроллер, Станция): блоки Modbus «Контроллер_Станция_№» + data-объекты «Контроллер_Станция_Typno_№» в выбранную папку; снимите галочку — сводный экспорт (один файл + _bindings, как раньше) — настройка сохраняется кнопкой «Сохранить настройки»" />
                     <Button Content="Сохранить настройки" Command="{Binding SaveAllSettingsCommand}" Width="140" Margin="0,0,6,0"

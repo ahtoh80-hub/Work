@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using IO_PJT.Models;
@@ -119,6 +120,31 @@ namespace IO_PJT.Smoke
                 typnoMapB, named, null, null, "", null, null);
             Check(wEmpty.Any(w => w.StartsWith("F143")),
                 "F143: без метаданных мастера — предупреждение (cardId шаблонный, не молча)");
+
+            // 7) регресс разметки: правка XAML окна F13 потеряла открывающий тег CheckBox —
+            // «осиротевшие» атрибуты давали исключение UIElementCollection при открытии окна
+            string viewsDir = @"IO_PJT\Views";
+            if (!Directory.Exists(viewsDir)) viewsDir = @"..\IO_PJT\Views";
+            var xamlFiles = Directory.Exists(viewsDir)
+                ? Directory.GetFiles(viewsDir, "*.xaml") : Array.Empty<string>();
+            var badXaml = new List<string>();
+            foreach (var file in xamlFiles)
+            {
+                try { XDocument.Parse(File.ReadAllText(file)); }
+                catch (System.Xml.XmlException ex)
+                {
+                    badXaml.Add($"{Path.GetFileName(file)}: {ex.Message}");
+                }
+            }
+            foreach (var b in badXaml) Log("F143 XAML: " + b);
+            Check(xamlFiles.Length > 0 && badXaml.Count == 0,
+                $"F143: разметка окон — корректный XML ({xamlFiles.Length} файлов .xaml)");
+
+            string f13Path = Path.Combine(viewsDir, "ScadaModbusBlocksWindow.xaml");
+            string f13Text = File.Exists(f13Path) ? File.ReadAllText(f13Path) : "";
+            Check(f13Text.Contains("CardAuditCommand") &&
+                  f13Text.Contains("<CheckBox Content=\"Файлами: контроллер/станция/Typno\""),
+                "F143: окно F13 — кнопка «Проверить привязку карточек…» и галочка «Файлами: …» на месте");
         }
 
         /// <summary>F143: cardId блока мастера (Info строго равен имени мастера) в документе.</summary>
