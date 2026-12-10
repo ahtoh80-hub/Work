@@ -1014,13 +1014,6 @@ namespace IO_PJT.Services
             return v;
         }
 
-        /// <summary>F35: колонки IO_LIST точки привязки — источник разрешения маппинга
-        /// «Объекты data-шаблонов» для ЭТОЙ привязки (пер-точечные значения: M_Marka
-        /// адреса 579 ≠ M_Marka адреса 580); пусто — колонки первой точки пакета
-        /// (историческое поведение F23/F33).</summary>
-        private static IReadOnlyDictionary<string, string> BindColumns(MbBinding b, MbPacketPlan p) =>
-            b.ColumnValues != null && b.ColumnValues.Count > 0 ? b.ColumnValues : p.ColumnValues;
-
         /// <summary>F75: колонки точки с нужным M_Bit для объекта Bit0..Bit15:
         /// колонки строки привязки и всех точек её адреса (SharedColumns, F75);
         /// нет бита — null (объект остаётся шаблонным).</summary>
@@ -1202,7 +1195,8 @@ namespace IO_PJT.Services
                         else
                         {
                             dval = ResolveDataVarValue(drow.IoColumn, drow.Literal,
-                                bitCols75 ?? BindColumns(b, p), out dUnresolved, out dFromName);
+                                ModbusBlockPlannerService.PlanColumns(b, p, bitCols75, warnings, noMapWarned),
+                                out dUnresolved, out dFromName);
                         }
                         // F69: подмена токенов и в значении маппинга (литерал/колонка может
                         // содержать токен имени блока мастера)
@@ -1521,7 +1515,8 @@ namespace IO_PJT.Services
                 {
                     litRow49 = (drowT.Literal ?? "").Trim();
                     mappedName = ResolveDataVarValue(drowT.IoColumn, drowT.Literal,
-                        bitColsT75 ?? BindColumns(b, p), out string? dUnT, out mappedFromName);
+                        ModbusBlockPlannerService.PlanColumns(b, p, bitColsT75, warnings, noMapWarned),
+                        out string? dUnT, out mappedFromName);
                     if (dUnT != null && !bitSkipT75)
                         warnings?.Add($"F35: {b.Tag}: приёмник «{objName}» — колонка/шаблон " +
                             $"«{dUnT}» не разрешился — значение не подставлено");
@@ -1637,7 +1632,9 @@ namespace IO_PJT.Services
                 return;
             }
             string text = ScadaDataOutXmlService.ResolveDataVarValue(
-                row.IoColumn, row.Literal, BindColumns(b, p), out string? unres, out _);
+                row.IoColumn, row.Literal,
+                ModbusBlockPlannerService.PlanColumns(b, p, null, warnings, warned),
+                out string? unres, out _);
             if (unres != null && warned.Add($"{p.No}|{ident}|unres"))
                 warnings?.Add($"F44: {p.MasterName}: примитив цепочки — текст «{ident}» — " +
                     $"колонка/шаблон «{row.IoColumn}» не разрешился ({unres}) — фолбэк на литерал");

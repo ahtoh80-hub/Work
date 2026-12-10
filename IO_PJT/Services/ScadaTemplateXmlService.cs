@@ -1933,7 +1933,8 @@ namespace IO_PJT.Services
             }
 
             var colVals = p.Bindings != null && p.Bindings.Count > 0
-                ? p.Bindings[0].ColumnValues : null;
+                ? ModbusBlockPlannerService.PlanColumns(p.Bindings[0], p, null, warnings, textWarned)
+                : null;
             string text = ScadaDataOutXmlService.ResolveDataVarValue(
                 row.IoColumn, row.Literal, colVals, out string? unres, out _);
             if (unres != null && textWarned.Add(warnKey + "|unres"))
@@ -1992,7 +1993,8 @@ namespace IO_PJT.Services
             }
 
             var colVals = p.Bindings != null && p.Bindings.Count > 0
-                ? p.Bindings[0].ColumnValues : null;
+                ? ModbusBlockPlannerService.PlanColumns(p.Bindings[0], p, null, warnings, warned)
+                : null;
             string dval = ScadaDataOutXmlService.ResolveDataVarValue(
                 row.IoColumn, row.Literal, colVals, out string? unres, out bool fromName);
             if (unres != null && warned.Add(objName + "|unres"))
@@ -2149,7 +2151,8 @@ namespace IO_PJT.Services
             List<string> warnings, HashSet<string> warned, string objName)
         {
             var colVals = p.Bindings != null && p.Bindings.Count > 0
-                ? p.Bindings[0].ColumnValues : null;
+                ? ModbusBlockPlannerService.PlanColumns(p.Bindings[0], p, null, warnings, warned)
+                : null;
             string dval = ScadaDataOutXmlService.ResolveDataVarValue(
                 row.IoColumn, row.Literal, colVals, out string? unres, out _);
             if (unres != null && warned.Add(objName + "|f101unres"))

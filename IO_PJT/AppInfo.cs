@@ -385,6 +385,18 @@
         /// генерация файлов с раскладкой по контроллерам (поле «КОНТРОЛЛЕР») и шаблонам
         /// «Контроллер_Тип_Шаблон_N.xml» с пагинацией «POU в файле»; лист перечня читается и как
         /// «TEHOBJ», и как «Техн.объекты». Test 42 (916 checks).
-        public const string Version = "1.52";
+        /// 1.53 = F145: имена объектов data-шаблонов по токену {M_BusBlock} больше не зависят
+        /// от устаревших колонок IO_LIST. Колонки M_BusBlock/M_BusDataOut/M_BusBlockRes/
+        /// M_BusDataOutRes пишутся только кнопкой «Записать привязки в IO_LIST»; после смены
+        /// BlockNamePattern (…_{Typno} → …_{Typno}_M) в базе осталось прежнее имя, и объект
+        /// NAME_PACK_TCP_MAINE_LINK получал «_MB_2622_PK_102_AI32_LINK» вместо
+        /// «_MB_2622_PK_102_AI32_M_LINK» (источники DataOut при этом были уже плановыми).
+        /// Добавлен ModbusBlockPlannerService.PlanColumns: четыре plan-поля берутся из плана
+        /// (BlockName/DataOutExpr/резервная пара), пусто в плане — колонка убирается (явное
+        /// F33 вместо ссылки на несуществующий блок), расхождение с IO_LIST — предупреждение
+        /// F145 один раз на (пакет, колонку). Используется в ScadaDataOutXmlService (объекты
+        /// data-шаблонов, приёмники, тексты [TEXT]) и ScadaTemplateXmlService (F38/F52/F101).
+        /// Test 43 (932 checks).
+        public const string Version = "1.53";
     }
 }

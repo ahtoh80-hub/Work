@@ -1306,6 +1306,52 @@ namespace IO_PJT.Services
             return d;
         }
 
+        /// <summary>F145: колонки IO_LIST для резолва «{ИмяКолонки}»-токенов в объектах
+        /// шаблонов. Четырьмя полями привязки управляет ПЛАН: M_BusBlock/M_BusDataOut —
+        /// блок и путь текущего пакета (BlockName/DataOutExpr), M_BusBlockRes/
+        /// M_BusDataOutRes — резервная пара (twin F68). Колонки IO_LIST пишутся только
+        /// кнопкой «Записать привязки в IO_LIST» и могут отставать от плана (смена
+        /// BlockNamePattern, суффикс уникальности, снятие резерва) — тогда
+        /// «{M_BusBlock}_LINK» получал имя блока от ПРЕЖНЕЙ настройки
+        /// («_MB_…_AI32_LINK» вместо «_MB_…_AI32_M_LINK»). Плановое значение
+        /// приоритетно; пусто в плане — колонка убирается (токен не разрешается →
+        /// явное предупреждение F33/F44 вместо ссылки на несуществующий блок).
+        /// Расхождение непустых значений — предупреждение F145 один раз на
+        /// (пакет, колонку), если передан warned. overrides — колонки своей точки
+        /// (битовой строки F75), null — колонки привязки с fallback на колонки
+        /// пакета (F35/F23).</summary>
+        public static IReadOnlyDictionary<string, string> PlanColumns(MbBinding b, MbPacketPlan p,
+            IReadOnlyDictionary<string, string>? overrides = null,
+            List<string>? warnings = null, HashSet<string>? warned = null)
+        {
+            var src = overrides ?? (b.ColumnValues != null && b.ColumnValues.Count > 0
+                ? b.ColumnValues : p.ColumnValues);
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (src != null)
+                foreach (var kv in src)
+                    if (!string.IsNullOrWhiteSpace(kv.Value)) d[kv.Key] = kv.Value;
+
+            void Put(string col, string? value)
+            {
+                string v = (value ?? "").Trim();
+                d.TryGetValue(col, out var old);
+                d.Remove(col);
+                if (v.Length == 0) return;
+                if (!string.IsNullOrEmpty(old) &&
+                    !string.Equals(old, v, StringComparison.Ordinal) &&
+                    warnings != null && (warned == null || warned.Add($"F145|{p.No}|{col}")))
+                    warnings.Add($"F145: {(b.Tag ?? "").Trim()}: колонка {col} — в IO_LIST " +
+                        $"«{old}», в плане «{v}» — для объектов шаблона взято значение плана");
+                d[col] = v;
+            }
+
+            Put("M_BusBlock", b.BlockName);
+            Put("M_BusBlockRes", p.ReserveTwin?.MasterName ?? b.ReserveBlockName);
+            Put("M_BusDataOut", b.DataOutExpr);
+            Put("M_BusDataOutRes", b.ReserveDataOutExpr);
+            return d;
+        }
+
         /// <summary>F32: резолв строкового шаблона привязки «{M_DcsTag} Adress: {M_Address}» —
         /// токены {ИмяКолонки} заменяются значениями колонок точки, литералы между нами
         /// сохраняются; неизвестная/пустая колонка → её токен остаётся литералом и попадает
