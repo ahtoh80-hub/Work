@@ -68,7 +68,9 @@ namespace IO_PJT.Services
                 [Schema.ScadaDataInTemplatesTable] =
                     "Именованные XML-шаблоны привязок DataIn (вход записи в Slave; без генерации)",
                 [Schema.ScadaTemplateVarsTable] =
-                    "Маппинг переменных XML-шаблонов на колонки IO_LIST или литералы; Scope — masterobj/dataout/datain/logic",
+                    "Маппинг переменных XML-шаблонов на колонки IO_LIST или литералы; Scope — masterobj/dataout/datain/logic/pouobj",
+                [Schema.ScadaPouTypnoMapTable] =
+                    "Привязка TYPNO к шаблону библиотеки SCADA (режим генерации логики по IO_LIST)",
                 [Schema.ScadaAlgoSettingsTable] =
                     "Настройки генерации экземпляров типовых алгоритмов (Name/Value)",
                 [Schema.ScadaAlgoTemplatesTable] =
@@ -271,14 +273,21 @@ namespace IO_PJT.Services
                 },
                 [Schema.ScadaTemplateVarsTable] = new(StringComparer.OrdinalIgnoreCase)
                 {
-                    ["Scope"] = "Область: master, dataout или datain",
-                    ["TemplateName"] = "Имя шаблона",
-                    ["Var"] = "Имя переменной XML-шаблона",
+                    ["Scope"] = "Область: masterobj, dataout, datain, logic или pouobj (объекты шаблона библиотеки)",
+                    ["TemplateName"] = "Имя шаблона; для scope pouobj — ключ «Тип|ID» шаблона библиотеки",
+                    ["Var"] = "Имя переменной XML-шаблона (для pouobj — имя объекта шаблона)",
                     ["IoColumn"] = "Колонка IO_LIST — источник значения",
                     ["Literal"] = "Литерал, если колонка не задана",
                     ["BitMode"] = "Режим: адрес или адрес/бит",
                     ["BitNo"] = "Номер бита",
                     ["NameSuffix"] = "Суффикс имени объекта мастер-шаблона",
+                    ["Source"] = "Источник значения объекта шаблона (F144): {var}, IO_LIST или Литерал",
+                },
+                [Schema.ScadaPouTypnoMapTable] = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Typno"] = "Typno из IO_LIST (ключ привязки)",
+                    ["Template"] = "Шаблон библиотеки SCADA: «Тип|ID», имя шаблона или имя типа",
+                    ["Note"] = "Примечание к привязке (источник, автор, дата)",
                 },
                 [Schema.ScadaAlgoBindingsTable] = new(StringComparer.OrdinalIgnoreCase)
                 {

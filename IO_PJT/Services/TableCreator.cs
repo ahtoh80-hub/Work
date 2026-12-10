@@ -298,7 +298,14 @@ namespace IO_PJT.Services
                 // F101: окончание имени объекта мастер-шаблона
                 if (!tvCols.Contains("NameSuffix"))
                     Execute($"ALTER TABLE [{Schema.ScadaTemplateVarsTable}] ADD COLUMN [NameSuffix] TEXT(255)");
+                // F144: режим привязки объекта шаблона библиотеки (scope «pouobj»)
+                if (!tvCols.Contains("Source"))
+                    Execute($"ALTER TABLE [{Schema.ScadaTemplateVarsTable}] ADD COLUMN [Source] TEXT(30)");
             }
+            // F144: привязка TYPNO → шаблон библиотеки SCADA (режим генерации логики по IO_LIST)
+            if (!tables.Contains(Schema.ScadaPouTypnoMapTable))
+                Execute(Schema.CreateScadaPouTypnoMapTable);
+
             // F65: генерация экземпляров типовых алгоритмов — настройки, шаблоны, привязки,
             // таблица описаний TYPNO (создаётся только при отсутствии — в рабочих базах
             // уже заполнена, существующие строки не трогаются)

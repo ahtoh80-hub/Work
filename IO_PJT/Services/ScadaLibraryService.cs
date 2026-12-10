@@ -402,7 +402,42 @@ namespace IO_PJT.Services
         /// берутся из тех же записей.</summary>
         public static string BuildPouXml(ScadaLibraryTemplate? template)
         {
-            if (template == null) return "";
+            var pou = BuildOnePouElement(template);
+            return pou == null ? "" : new XElement("BufScadaPOUS", new XElement("POUS", pou)).ToString();
+        }
+
+        /// <summary>F144: собрать POU шаблона с подстановкой имён объектов (генерация по
+        /// тех.объектам: <c>{var}</c> → Марка, авто-префикс каналов). <paramref name="nameOf"/>
+        /// возвращает имя объекта для блока (иначе — <c>[TEXT]</c> шаблона),
+        /// <paramref name="valueOf"/> — значение <c>IV</c>. <paramref name="includeLabels"/>
+        /// = false убирает подписи (GROBJTYPE 1).</summary>
+        public static string BuildPouXml(ScadaLibraryTemplate? template, string? pouName, string? disc,
+            Func<ScadaSchemePrimitive, string>? nameOf, Func<ScadaSchemePrimitive, string>? valueOf,
+            bool includeLabels = true)
+        {
+            var pou = BuildOnePouElement(template, pouName, disc, nameOf, valueOf, includeLabels);
+            return pou == null ? "" : new XElement("BufScadaPOUS", new XElement("POUS", pou)).ToString();
+        }
+
+        /// <summary>F144: документ <c>BufScadaPOUS</c> из нескольких POU — раскладка файлов
+        /// по контроллерам и шаблонам библиотеки.</summary>
+        public static string BuildPousDocument(IEnumerable<XElement>? pous)
+        {
+            var list = pous?.Where(p => p != null).ToList() ?? new List<XElement>();
+            if (list.Count == 0) return "";
+            return new XElement("BufScadaPOUS", new XElement("POUS", list)).ToString();
+        }
+
+        /// <summary>F142/F144: элемент <c>OnePOU</c> шаблона — тот же формат, что читает окно
+        /// предпросмотра POU (F128/F136): блоки, связи (<c>FP</c>/<c>LP</c>/<c>PL</c>), подписи
+        /// <c>[TEXT]</c>. Связи получают ID концов как в источнике, поэтому имена пинов берутся
+        /// из тех же записей. <paramref name="pouName"/> — имя POU (по умолчанию имя шаблона),
+        /// <paramref name="disc"/> — <c>Disc</c> (по умолчанию имя библиотечного типа).</summary>
+        public static XElement? BuildOnePouElement(ScadaLibraryTemplate? template, string? pouName = null,
+            string? disc = null, Func<ScadaSchemePrimitive, string>? nameOf = null,
+            Func<ScadaSchemePrimitive, string>? valueOf = null, bool includeLabels = true)
+        {
+            if (template == null) return null;
             var blocks = new XElement("Blocks");
             var links = new XElement("Links");
             var prims = new XElement("GrObj");
@@ -419,15 +454,17 @@ namespace IO_PJT.Services
                 }
                 if (p.IsFunctional || p.GroBjType == "31" || p.GroBjType == "34")
                 {
+                    string text = nameOf?.Invoke(p) ?? p.Text;
+                    string iv = valueOf?.Invoke(p) ?? p.Iv;
                     string info = p.TypeName.Length > 0
                         ? (p.LibName.Length > 0 ? p.LibName + "." + p.TypeName : p.TypeName)
-                        : p.Text;
+                        : text;
                     var par = new XElement("Params",
-                        new XAttribute("T11Text", p.Text),
+                        new XAttribute("T11Text", text),
                         new XAttribute("cardId", p.CardId),
                         new XAttribute("CI", p.Ci),
                         new XAttribute("CO", p.Co));
-                    if (p.Iv.Length > 0) par.Add(new XElement("IV", p.Iv));
+                    if (iv.Length > 0) par.Add(new XElement("IV", iv));
                     blocks.Add(new XElement("Block",
                         new XAttribute("T11ID", p.Id),
                         new XAttribute("Info", info),
@@ -438,21 +475,25 @@ namespace IO_PJT.Services
                         par));
                     continue;
                 }
+                if (!includeLabels && p.GroBjType == "1") continue;
                 prims.Add(new XElement("OnePrim",
                     new XAttribute("X", p.X), new XAttribute("Y", p.Y),
                     new XAttribute("WIDTH", p.W), new XAttribute("HEIGHT", p.H),
                     new XElement("PARAMS", p.Params)));
             }
 
-            string name = template.Name.Length > 0 ? template.Name : "tpl_" + template.Id;
-            var pou = new XElement("OnePOU",
+            string name = !string.IsNullOrWhiteSpace(pouName)
+                ? pouName!.Trim()
+                : template.Name.Length > 0 ? template.Name : "tpl_" + template.Id;
+            string d = !string.IsNullOrWhiteSpace(disc)
+                ? disc!.Trim()
+                : template.OwnerTypeName.Length > 0 ? template.OwnerTypeName : name;
+            return new XElement("OnePOU",
                 new XAttribute("NAME", name),
-                new XAttribute("Disc", template.OwnerTypeName.Length > 0 ? template.OwnerTypeName : name),
+                new XAttribute("Disc", d),
                 new XAttribute("isFBD", "1"),
                 new XElement("ISAGraf", blocks, links),
                 prims);
-            var doc = new XElement("BufScadaPOUS", new XElement("POUS", pou));
-            return doc.ToString();
         }
     }
 }

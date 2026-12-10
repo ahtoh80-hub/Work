@@ -2,13 +2,15 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:models="clr-namespace:IO_PJT.Models"
-        Title="Генерация технологических объектов на POU (F142)" Width="1420" Height="860"
+        Title="Генерация технологических объектов на POU (F142–F144)" Width="1420" Height="860"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
 
     <!-- F142: библиотека типов SCADA (.xml, SCADATA_VER 29) + перечень технологических объектов
          (.xlsx, лист TEHOBJ). Показывается СТРУКТУРА схемы: группы → типы → шаблоны (TEMPLATES) →
-         примитивы (CONTENTS/grprim, он же структурный XML, а не «плотная строка») и связи
-         [FP]/[LP]/[PL]. Схема открывается в окне предпросмотра POU (F128/F136). Только чтение. -->
+         примитивы (CONTENTS/grprim) и связи [FP]/[LP]/[PL]; схема открывается в окне предпросмотра
+         POU (F128/F136). F144: режимы «Технологические объекты» (шаблон строки — поле «Шаблон»,
+         {var} → Марка, генерация POU с раскладкой по контроллерам и шаблонам) и «IO_LIST»
+         (привязки объектов шаблона и TYPNO → шаблон библиотеки; генерация XML — следующий шаг). -->
     <DockPanel Margin="8">
 
         <!-- Верх: два файла + сводка -->
@@ -33,12 +35,36 @@
                             ToolTip="Найти библиотечный тип по «Тип объекта»/«Шаблон» строки и показать схему его шаблона по умолчанию" />
                     <TextBlock Text="{Binding TechObjectsSummary}" VerticalAlignment="Center" Foreground="#446" TextWrapping="Wrap" />
                 </WrapPanel>
+                <WrapPanel Margin="0,6,0,0">
+                    <TextBlock Text="Режим (F144):" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}" Width="210"
+                              Margin="0,0,10,0"
+                              ToolTip="«Технологические объекты» — генерация POU по перечню TEHOBJ (шаблон из поля «Шаблон», токен марки → Марка); «IO_LIST» — привязки объектов шаблона и TYPNO → шаблон библиотеки (генерация XML из IO_LIST — следующий шаг)" />
+                    <TextBlock Text="{Binding ModeHint}" VerticalAlignment="Center" Foreground="#446"
+                               TextWrapping="Wrap" MaxWidth="980" />
+                </WrapPanel>
             </StackPanel>
         </Border>
 
         <!-- Низ: статус + предупреждения разбора -->
         <Border DockPanel.Dock="Bottom" Padding="4,6">
             <StackPanel>
+                <WrapPanel Margin="0,0,0,4">
+                    <CheckBox Content="Подписи схемы" IsChecked="{Binding IncludeLabels}" VerticalAlignment="Center"
+                              Margin="0,0,12,0"
+                              ToolTip="Включать подписи (GROBJTYPE 1) в генерируемый POU" />
+                    <TextBlock Text="POU в файле:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                    <TextBox Text="{Binding PouPerFileText}" Width="46" VerticalAlignment="Center" Margin="0,0,12,0"
+                             ToolTip="0 — все POU пары «контроллер × шаблон» в одном файле" />
+                    <Button Content="Предпросмотр POU по строке…" Command="{Binding ShowPouPreviewCommand}"
+                            Width="220" Margin="0,0,6,0"
+                            ToolTip="POU по шаблону строки (поле «Шаблон») с подстановкой Марки" />
+                    <Button Content="Сформировать XML по перечню…" Command="{Binding GenerateXmlCommand}"
+                            Width="240" FontWeight="SemiBold"
+                            ToolTip="Файлы «Контроллер_Тип_Шаблон_N.xml»: раскладка по контроллерам и шаблонам библиотеки (только режим «Технологические объекты»)" />
+                    <TextBlock Text="{Binding GenerationReport}" VerticalAlignment="Center" Margin="10,0,0,0"
+                               FontSize="11" Foreground="#444444" TextWrapping="Wrap" MaxWidth="620" />
+                </WrapPanel>
                 <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="#1F4E79" />
                 <Border BorderBrush="#C8A200" BorderThickness="1,0,0,0" Margin="0,3,0,0" Padding="4,2"
                         MaxHeight="96">
@@ -198,6 +224,85 @@
                             <DataGridTextColumn Header="Шаблон" Binding="{Binding Template}" Width="*" />
                         </DataGrid.Columns>
                     </DataGrid>
+                </TabItem>
+
+                <TabItem Header="Объекты шаблона (F144)">
+                    <DockPanel Margin="4">
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <Button Content="Заполнить из шаблона" Command="{Binding FillObjectsCommand}"
+                                    Width="155" Margin="0,0,6,0"
+                                    ToolTip="Именованные объекты выбранного шаблона: каналы (31), константы (34), вызовы ФБ/функции (37/36/35), подписи (1)" />
+                            <Button Content="Вся библиотека" Command="{Binding FillAllObjectsCommand}"
+                                    Width="120" Margin="0,0,6,0"
+                                    ToolTip="Объекты всех шаблонов библиотеки (шаблон-владелец — в подсказке строки)" />
+                            <Button Content="Сохранить привязки" Command="{Binding SaveObjectsCommand}"
+                                    Width="150" Margin="0,0,6,0"
+                                    ToolTip="Сохранить привязки объектов выбранного шаблона в SCADA_TEMPLATE_VARS (scope pouobj)" />
+                            <Button Content="Сбросить строки" Command="{Binding ResetObjectsCommand}"
+                                    Width="120" Margin="0,0,10,0"
+                                    ToolTip="Перечитать объекты шаблона и сохранённые привязки из базы" />
+                            <CheckBox Content="Авто-префикс марки для каналов" IsChecked="{Binding AutoPrefixChannels}"
+                                      VerticalAlignment="Center" Margin="0,0,10,0"
+                                      ToolTip="Каналы без токена марки получают марку префиксом: .IN0 → МАРКА.IN0" />
+                            <TextBlock Text="{Binding ObjectsScope}" VerticalAlignment="Center"
+                                       Foreground="#446" TextWrapping="Wrap" MaxWidth="520" />
+                        </WrapPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding ObjectsSummary}" FontSize="11"
+                                   Foreground="#444444" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        <DataGrid ItemsSource="{Binding PouObjects}" AutoGenerateColumns="False"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal" Margin="0"
+                                  CanUserAddRows="False" SelectionMode="Single">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Объект" Binding="{Binding Display}" Width="170" IsReadOnly="True" />
+                                <DataGridTextColumn Header="Вид" Binding="{Binding Kind}" Width="90" IsReadOnly="True" />
+                                <DataGridTextColumn Header="GT" Binding="{Binding GroBjType}" Width="42" IsReadOnly="True" />
+                                <DataGridTextColumn Header="Card" Binding="{Binding CardId}" Width="70" IsReadOnly="True" />
+                                <DataGridTextColumn Header="Стр." Binding="{Binding PageId}" Width="48" IsReadOnly="True" />
+                                <DataGridTextColumn Header="Кол-во" Binding="{Binding Occurrences}" Width="56" IsReadOnly="True" />
+                                <DataGridTextColumn Header="Правило имени" Binding="{Binding RuleText}" Width="140" IsReadOnly="True" />
+                                <DataGridTemplateColumn Header="Источник" Width="110">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox ItemsSource="{Binding DataContext.ObjectSources, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      SelectedItem="{Binding Source, UpdateSourceTrigger=PropertyChanged}"
+                                                      IsEnabled="{Binding DataContext.IsIoListMode, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Колонка IO_LIST" Binding="{Binding IoColumn, UpdateSourceTrigger=PropertyChanged}" Width="140" />
+                                <DataGridTextColumn Header="Литерал / шаблон" Binding="{Binding Literal, UpdateSourceTrigger=PropertyChanged}" Width="150" />
+                                <DataGridTextColumn Header="Окончание" Binding="{Binding NameSuffix, UpdateSourceTrigger=PropertyChanged}" Width="100" />
+                                <DataGridTextColumn Header="Имя после подстановки" Binding="{Binding NamePreview}" Width="190" IsReadOnly="True" />
+                                <DataGridTextColumn Header="Значение" Binding="{Binding ValuePreview}" Width="*" IsReadOnly="True" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                </TabItem>
+
+                <TabItem Header="TYPNO → шаблон (F144)">
+                    <DockPanel Margin="4">
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <Button Content="Заполнить из TYPNO" Command="{Binding FillTypnoCommand}"
+                                    Width="170" Margin="0,0,6,0"
+                                    ToolTip="Добавить строки справочника TYPNO — шаблон библиотеки указывается вручную" />
+                            <Button Content="Сохранить привязки" Command="{Binding SaveTypnoCommand}"
+                                    Width="160" Margin="0,0,10,0"
+                                    ToolTip="Сохранить таблицу SCADA_POU_TYPNO_MAP (полная замена)" />
+                            <TextBlock Text="Шаблон: «Тип|Шаблон», имя шаблона или имя типа библиотеки"
+                                       VerticalAlignment="Center" FontSize="11" Foreground="#444444" />
+                        </WrapPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding TypnoSummary}" FontSize="11"
+                                   Foreground="#444444" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        <DataGrid ItemsSource="{Binding TypnoBindings}" AutoGenerateColumns="False"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal" Margin="0"
+                                  CanUserAddRows="True">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="TYPNO" Binding="{Binding Typno, UpdateSourceTrigger=PropertyChanged}" Width="200" />
+                                <DataGridTextColumn Header="Шаблон библиотеки" Binding="{Binding Template, UpdateSourceTrigger=PropertyChanged}" Width="*" />
+                                <DataGridTextColumn Header="Примечание" Binding="{Binding Note, UpdateSourceTrigger=PropertyChanged}" Width="240" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
                 </TabItem>
 
             </TabControl>

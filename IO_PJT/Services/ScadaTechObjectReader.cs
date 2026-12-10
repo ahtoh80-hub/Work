@@ -46,6 +46,10 @@ namespace IO_PJT.Services
         /// <summary>Имя листа перечня.</summary>
         public const string DefaultSheet = "TEHOBJ";
 
+        /// <summary>F144: допустимые имена листа перечня (в файлах пользователя встречается
+        /// русское имя листа «Техн.объекты»).</summary>
+        private static readonly string[] SheetAliases = { "TEHOBJ", "Техн.объекты", "Техн объекты", "Технологические объекты" };
+
         /// <summary>Колонки F12 в порядке A..T (совпадают с <see cref="ScadaTechObjectService.FieldNames"/>).</summary>
         private static readonly string[] Fields = ScadaTechObjectService.FieldNames;
 
@@ -70,9 +74,9 @@ namespace IO_PJT.Services
             {
                 using var wb = new XLWorkbook(path);
                 var ws = wb.Worksheets.FirstOrDefault(w =>
-                             string.Equals(w.Name, DefaultSheet, StringComparison.OrdinalIgnoreCase))
+                             SheetAliases.Any(a => string.Equals(w.Name, a, StringComparison.OrdinalIgnoreCase)))
                          ?? wb.Worksheets.FirstOrDefault(w =>
-                             w.Name.Contains(DefaultSheet, StringComparison.OrdinalIgnoreCase));
+                             SheetAliases.Any(a => w.Name.Contains(a, StringComparison.OrdinalIgnoreCase)));
                 if (ws == null)
                 {
                     file.Error = "в файле нет листа " + DefaultSheet + " (листы: " +

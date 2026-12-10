@@ -93,7 +93,8 @@ namespace IO_PJT.Views
         /// предпросмотра POU (F128). База данных не изменяется.</summary>
         private void ShowScadaPouGeneration()
         {
-            var vm = new ScadaPouGenerationViewModel();
+            // F144: модулю нужны база (привязки объектов scope pouobj и TYPNO → шаблон)
+            var vm = new ScadaPouGenerationViewModel(_vm.Services);
             vm.ShowPreview = (title, body, summary, warnings) =>
             {
                 var preview = new TemplatePouPreviewWindow(title, body, summary, warnings) { Owner = this };

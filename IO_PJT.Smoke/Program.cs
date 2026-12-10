@@ -85,6 +85,7 @@ namespace IO_PJT.Smoke
             RunTest("39. F141: поля, участвующие в аудите импорта", Test39_F141AuditFields);
             RunTest("40. F142: библиотека типов SCADA и структура схем", Test40_F142ScadaLibrary);
             RunTest("41. F143: привязка карточек мастеров (склейка проходов)", Test41_F143CardBinding);
+            RunTest("42. F144: объекты шаблонов библиотеки и генерация POU", Test42_F144PouObjects);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

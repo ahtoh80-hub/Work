@@ -168,6 +168,11 @@ CREATE TABLE [SCADA_LINK_SETTINGS] (
         /// logic — логические шаблоны; применяется при генерации).</summary>
         public const string ScadaTemplateVarsTable = "SCADA_TEMPLATE_VARS";
 
+    /// <summary>F144: привязка TYPNO к шаблону библиотеки SCADA (режим генерации логики
+    /// по IO_LIST: Typno → «Тип|ID» шаблона). Отдельная от Modbus-таблицы SCADA_TYPNO_MAP,
+    /// чтобы не менять правила F135.</summary>
+    public const string ScadaPouTypnoMapTable = "SCADA_POU_TYPNO_MAP";
+
         // ================== F65: генерация экземпляров типовых алгоритмов ==================
 
         /// <summary>F65: настройки окна «Генерация экземпляров типовых алгоритмов»
@@ -346,8 +351,21 @@ CREATE TABLE [{ScadaTemplateVarsTable}] (
   [Literal] TEXT(255),
   [BitMode] TEXT(10),
   [BitNo] TEXT(4),
-  [NameSuffix] TEXT(255)
+  [NameSuffix] TEXT(255),
+  [Source] TEXT(30)
 )";
+
+        /// <summary>DDL F144: привязка TYPNO к шаблону библиотеки SCADA (режим генерации
+        /// логики по IO_LIST). Template — «Тип|ID» (TEMPLATE/@ID) либо имя шаблона/типа
+        /// библиотеки; отдельная от Modbus-таблицы SCADA_TYPNO_MAP (правила F135 не меняются).</summary>
+        public static string CreateScadaPouTypnoMapTable => $@"
+CREATE TABLE [{ScadaPouTypnoMapTable}] (
+  ID COUNTER PRIMARY KEY,
+  [Typno] TEXT(255),
+  [Template] TEXT(255),
+  [Note] TEXT(255)
+)";
+
 
 
         /// <summary>F12: маппинг типов по умолчанию (раздел 2.5.4 спецификации;
