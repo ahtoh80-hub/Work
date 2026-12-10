@@ -307,6 +307,13 @@ namespace IO_PJT.Smoke
             Check(noPrefixTexts.Contains(".IN0") && !noPrefixTexts.Contains("_AVR_1.IN0"),
                 "F144: авто-префикс выключен — имена каналов как в шаблоне");
 
+            var withLabels = plan.BuildFiles(new ScadaPouGenSettings { IncludeLabels = true })
+                .First(f => f.FileName == "PLC1_AVR_D_AVR_1.xml").Xml;
+            var labelParams = XDocument.Parse(withLabels).Descendants("OnePrim")
+                .Select(p => (string?)p.Element("PARAMS")).ToList();
+            Check(labelParams.Any(t => t != null && t.Contains("Подпись _AVR_1")),
+                "F144: подпись схемы с {var} получает марку в PARAMS");
+
             var paged = plan.BuildFiles(new ScadaPouGenSettings { PouPerFile = 1 });
             Check(paged.Count == 5 && paged.Any(f => f.FileName == "PLC1_AVR_D_AVR_2.xml"),
                 $"F144: пагинация «POU в файле» ({paged.Count} файлов)");

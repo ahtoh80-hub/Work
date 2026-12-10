@@ -413,9 +413,9 @@ namespace IO_PJT.Services
         /// = false убирает подписи (GROBJTYPE 1).</summary>
         public static string BuildPouXml(ScadaLibraryTemplate? template, string? pouName, string? disc,
             Func<ScadaSchemePrimitive, string>? nameOf, Func<ScadaSchemePrimitive, string>? valueOf,
-            bool includeLabels = true)
+            bool includeLabels = true, string? marka = null)
         {
-            var pou = BuildOnePouElement(template, pouName, disc, nameOf, valueOf, includeLabels);
+            var pou = BuildOnePouElement(template, pouName, disc, nameOf, valueOf, includeLabels, marka);
             return pou == null ? "" : new XElement("BufScadaPOUS", new XElement("POUS", pou)).ToString();
         }
 
@@ -435,7 +435,8 @@ namespace IO_PJT.Services
         /// <paramref name="disc"/> — <c>Disc</c> (по умолчанию имя библиотечного типа).</summary>
         public static XElement? BuildOnePouElement(ScadaLibraryTemplate? template, string? pouName = null,
             string? disc = null, Func<ScadaSchemePrimitive, string>? nameOf = null,
-            Func<ScadaSchemePrimitive, string>? valueOf = null, bool includeLabels = true)
+            Func<ScadaSchemePrimitive, string>? valueOf = null, bool includeLabels = true,
+            string? marka = null)
         {
             if (template == null) return null;
             var blocks = new XElement("Blocks");
@@ -476,10 +477,13 @@ namespace IO_PJT.Services
                     continue;
                 }
                 if (!includeLabels && p.GroBjType == "1") continue;
+                string rawParams = marka != null && marka.Length > 0
+                    ? ScadaPouObjectRules.Substitute(p.Params, marka)
+                    : p.Params;
                 prims.Add(new XElement("OnePrim",
                     new XAttribute("X", p.X), new XAttribute("Y", p.Y),
                     new XAttribute("WIDTH", p.W), new XAttribute("HEIGHT", p.H),
-                    new XElement("PARAMS", p.Params)));
+                    new XElement("PARAMS", rawParams)));
             }
 
             string name = !string.IsNullOrWhiteSpace(pouName)

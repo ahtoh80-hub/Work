@@ -334,7 +334,7 @@ namespace IO_PJT.Services
                 template.OwnerTypeName,
                 p => NameOf(p, name, s.AutoPrefixChannels),
                 p => ScadaPouObjectRules.RenderValue(p.Iv, name),
-                s.IncludeLabels);
+                s.IncludeLabels, name.Length > 0 ? name : null);
         }
 
         /// <summary>F37-правило имени файла: недопустимые символы → «_», пробелы → «_»,
@@ -746,7 +746,7 @@ namespace IO_PJT.Services
                             e.Template?.OwnerTypeName,
                             p => ScadaPouObjectService.NameOf(p, e.Marka, s.AutoPrefixChannels),
                             p => ScadaPouObjectRules.RenderValue(p.Iv, e.Marka),
-                            s.IncludeLabels))
+                            s.IncludeLabels, e.Marka))
                         .OfType<XElement>()
                         .ToList();
                     string xml = ScadaLibraryService.BuildPousDocument(pous);
