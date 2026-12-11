@@ -110,10 +110,11 @@ namespace IO_PJT.Services
         }
 
         /// <summary>F146/F146.1: выгрузка аудита «по полям» — первый лист «Сводка» с таблицей
-        /// «поле — количество изменений» (каждая строка — кликабельная ссылка на вкладку поля,
-        /// т.к. Excel допускает одну гиперссылку на ячейку), итогами по действиям и ссылками,
-        /// далее по листу на каждое изменённое поле («Tag | Поле | Было | Стало | Действие | Дата |
-        /// Файл | Вкладка»).</summary>
+        /// «файл | поле — количество изменений» (каждая строка поля — кликабельная ссылка на
+        /// вкладку поля, т.к. Excel допускает одну гиперссылку на ячейку), итогами по действиям
+        /// и ссылками, далее по листу на каждое изменённое поле («Файл | Tag | Поле | Было |
+        /// Стало | Действие | Дата | Вкладка | Система | Автор»).
+        /// F146.2: первая колонка сводки и вкладок полей — имя файла полученных данных.</summary>
         public AuditFieldExportResult ExportAuditByFields(IEnumerable<AuditRecord> rows,
                                                           string sourceName, string filterText, string filePath)
         {
@@ -146,8 +147,9 @@ namespace IO_PJT.Services
             };
         }
 
-        /// <summary>F146/F146.1: таблица сводки — по строке на поле: «поле — N» (гиперссылка на
-        /// вкладку поля), счётчики действий, имя вкладки (тоже ссылка) и строка итогов.</summary>
+        /// <summary>F146/F146.1: таблица сводки — по строке на поле: имя файла данных, «поле — N»
+        /// (гиперссылка на вкладку поля), счётчики действий, имя вкладки (тоже ссылка) и строка итогов.
+        /// F146.2: файл данных — первая колонка, «поле — N» — вторая, счётчики — с третьей.</summary>
         private static void FillAuditSummaryTable(IXLWorksheet summary,
             List<(AuditFieldGroup Group, IXLWorksheet Sheet)> fieldSheets, int headerRow)
         {
@@ -160,29 +162,35 @@ namespace IO_PJT.Services
             int r = headerRow + 1;
             foreach (var (g, sheet) in fieldSheets)
             {
+                // F146.2: имя файла полученных данных — первая колонка (несколько — перечисление)
+                summary.Cell(r, AuditFieldExport.SummaryFileColumn).Value = AuditFieldExport.FileLabel(g);
                 // F146.1: строка сводки «поле — количество изменений» — кликабельна целиком
-                summary.Cell(r, 1).Value = g.SummaryLine;
-                summary.Cell(r, 1).Style.Font.Bold = true;
+                summary.Cell(r, AuditFieldExport.SummaryLabelColumn).Value = g.SummaryLine;
+                summary.Cell(r, AuditFieldExport.SummaryLabelColumn).Style.Font.Bold = true;
                 for (int i = 0; i < AuditFieldExport.SummaryActions.Length; i++)
-                    summary.Cell(r, i + 2).Value = g.CountOf(AuditFieldExport.SummaryActions[i]);
+                    summary.Cell(r, AuditFieldExport.SummaryActionsColumn + i).Value =
+                        g.CountOf(AuditFieldExport.SummaryActions[i]);
                 summary.Cell(r, headers.Length).Value = g.SheetName;
 
                 var target = sheet.Cell(1, 1);
-                LinkCell(summary.Cell(r, 1), new XLHyperlink(target) { Tooltip = $"Изменения поля {g.Field}" });
+                LinkCell(summary.Cell(r, AuditFieldExport.SummaryLabelColumn),
+                    new XLHyperlink(target) { Tooltip = $"Изменения поля {g.Field}" });
                 LinkCell(summary.Cell(r, headers.Length), new XLHyperlink(target) { Tooltip = "Перейти на вкладку поля" });
                 r++;
             }
 
             if (fieldSheets.Count == 0)
             {
-                summary.Cell(r, 1).Value = "Изменений нет";
+                summary.Cell(r, AuditFieldExport.SummaryLabelColumn).Value = "Изменений нет";
             }
             else
             {
-                summary.Cell(r, 1).Value = AuditFieldExport.TotalLine(fieldSheets.Select(x => x.Group));
-                summary.Cell(r, 1).Style.Font.Bold = true;
+                // F146.2: общие цифры изменений — как есть (строка «Итого — N» и те же суммы)
+                summary.Cell(r, AuditFieldExport.SummaryLabelColumn).Value =
+                    AuditFieldExport.TotalLine(fieldSheets.Select(x => x.Group));
+                summary.Cell(r, AuditFieldExport.SummaryLabelColumn).Style.Font.Bold = true;
                 for (int i = 0; i < AuditFieldExport.SummaryActions.Length; i++)
-                    summary.Cell(r, i + 2).Value = AuditFieldExport.TotalOf(
+                    summary.Cell(r, AuditFieldExport.SummaryActionsColumn + i).Value = AuditFieldExport.TotalOf(
                         fieldSheets.Select(x => x.Group), AuditFieldExport.SummaryActions[i]);
                 summary.Range(r, 1, r, headers.Length).Style.Fill.BackgroundColor = XLColor.FromHtml("#F2F2F2");
                 summary.Range(r, 1, r, headers.Length).Style.Font.Bold = true;
@@ -190,13 +198,16 @@ namespace IO_PJT.Services
 
             if (fieldSheets.Count > 0) summary.Range(headerRow, 1, r - 1, headers.Length).SetAutoFilter();
             summary.SheetView.FreezeRows(headerRow);
-            summary.Column(1).Width = 34;
-            for (int c = 2; c <= headers.Length - 1; c++) summary.Column(c).Width = 13;
+            summary.Column(AuditFieldExport.SummaryFileColumn).Width = 34;
+            summary.Column(AuditFieldExport.SummaryLabelColumn).Width = 34;
+            for (int c = AuditFieldExport.SummaryActionsColumn; c <= headers.Length - 1; c++)
+                summary.Column(c).Width = 13;
             summary.Column(headers.Length).Width = 22;
         }
 
-        /// <summary>F146: вкладка поля — «Tag | Поле | Было | Стало | Действие | Дата | Файл | Вкладка»,
-        /// цветовая разметка действий как в общей истории (F2.11/F9.1/F9.8/F140).</summary>
+        /// <summary>F146/F146.2: вкладка поля — «Файл | Tag | Поле | Было | Стало | Действие | Дата |
+        /// Вкладка | Система | Автор» (имя файла данных — первая колонка), цветовая разметка
+        /// действий как в общей истории (F2.11/F9.1/F9.8/F140).</summary>
         private static void FillAuditFieldSheet(IXLWorksheet sheet, AuditFieldGroup group,
             string sourceName, string filterText, IXLWorksheet summary)
         {
@@ -208,8 +219,7 @@ namespace IO_PJT.Services
             LinkCell(sheet.Cell(3, 3), new XLHyperlink(summary.Cell(1, 1)) { Tooltip = "Вернуться к сводке" });
             sheet.Cell(3, 3).Value = "← в сводку";
 
-            string[] headers = { "Tag", "Поле", "Было", "Стало", "Действие", "Дата и время",
-                                 "Файл", "Вкладка", "Система", "Автор" };
+            string[] headers = AuditFieldExport.FieldHeaders;
             const int headerRow = 5;
             for (int i = 0; i < headers.Length; i++)
                 sheet.Cell(headerRow, i + 1).Value = headers[i];
@@ -219,13 +229,13 @@ namespace IO_PJT.Services
             int r = headerRow + 1;
             foreach (var a in group.Rows)
             {
-                sheet.Cell(r, 1).Value = a.Tag ?? "";
-                sheet.Cell(r, 2).Value = a.FieldName;
-                sheet.Cell(r, 3).Value = a.OldValue ?? "";
-                sheet.Cell(r, 4).Value = a.NewValue ?? "";
-                sheet.Cell(r, 5).Value = a.Action.ToString();
-                sheet.Cell(r, 6).Value = a.ChangedAt.ToString("yyyy-MM-dd HH:mm:ss");
-                sheet.Cell(r, 7).Value = a.FileName ?? "";
+                sheet.Cell(r, 1).Value = AuditFieldExport.FileLabel(a); // F146.2: файл данных — первый
+                sheet.Cell(r, 2).Value = a.Tag ?? "";
+                sheet.Cell(r, 3).Value = a.FieldName;
+                sheet.Cell(r, 4).Value = a.OldValue ?? "";
+                sheet.Cell(r, 5).Value = a.NewValue ?? "";
+                sheet.Cell(r, 6).Value = a.Action.ToString();
+                sheet.Cell(r, 7).Value = a.ChangedAt.ToString("yyyy-MM-dd HH:mm:ss");
                 sheet.Cell(r, 8).Value = a.Sheet ?? "";
                 sheet.Cell(r, 9).Value = a.System ?? "";
                 sheet.Cell(r, 10).Value = a.ChangedBy;
@@ -235,8 +245,8 @@ namespace IO_PJT.Services
             if (group.Rows.Count > 0) sheet.Range(headerRow, 1, r - 1, headers.Length).SetAutoFilter();
             sheet.SheetView.FreezeRows(headerRow);
 
-            int[] widths = { 24, 18, 45, 45, 14, 20, 34, 14, 12, 24 };
-            for (int i = 0; i < widths.Length; i++) sheet.Column(i + 1).Width = widths[i];
+            int[] widths = { 34, 24, 18, 45, 45, 14, 20, 14, 12, 24 };
+            for (int i = 0; i < widths.Length && i < headers.Length; i++) sheet.Column(i + 1).Width = widths[i];
         }
 
         /// <summary>F146: оформление ячейки-перехода (синий подчёркнутый текст со ссылкой).</summary>

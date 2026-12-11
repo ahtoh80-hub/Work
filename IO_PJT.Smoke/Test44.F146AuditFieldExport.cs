@@ -12,11 +12,12 @@ namespace IO_PJT.Smoke
     {
         // ===== 44. F146: выгрузка аудита в Excel по полям =====
 
-        /// <summary>F146/F146.1: кнопка «📊 По полям (аудит)...» окна истории (и пункт меню/кнопка
+        /// <summary>F146/F146.1/F146.2: кнопка «📊 По полям (аудит)...» окна истории (и пункт меню/кнопка
         /// «Аудит по полям» главного окна) создаёт книгу «источник_Audit.xlsx»: первый лист
         /// «Сводка» — по строке «поле — N» на каждое изменённое поле (каждая строка — гиперссылка
         /// на вкладку поля) плюс итоги по действиям, далее вкладка на каждое изменённое поле
-        /// («Tag | Поле | Было | Стало | Действие | Дата | Файл | Вкладка»). Источник имени файла —
+        /// («Файл | Tag | Поле | Было | Стало | Действие | Дата | Вкладка»). F146.2: первой колонкой
+        /// сводки и вкладок полей идёт имя файла полученных данных. Источник имени файла выгрузки —
         /// фильтр «Файл» (REV_FileName), при пустом фильтре — имя базы. Проверяются: имя файла,
         /// группировка и санитизация имён вкладок, сама книга (листы, строки-ссылки сводки, шапка,
         /// итоги, значения, гиперссылки), пустой набор, связка слоёв и версия/документация.</summary>
@@ -25,6 +26,7 @@ namespace IO_PJT.Smoke
             Log("=== Тест 44: F146 — выгрузка аудита в Excel по полям ===");
             FileNameChecks();
             GroupingChecks();
+            FileLabelChecks();
             ExportChecks();
             EmptyExportChecks();
             UiAndDocChecks44();
@@ -99,6 +101,53 @@ namespace IO_PJT.Smoke
                 "F146: в именах вкладок нет запрещённых Excel символов");
         }
 
+        /// <summary>F146.2: имя файла данных в первой колонке — шапки, подпись одного файла,
+        /// перечисление нескольких файлов, пустое имя.</summary>
+        private static void FileLabelChecks()
+        {
+            Check(AuditFieldExport.SummaryHeaders[0] == "Файл" &&
+                  AuditFieldExport.FieldHeaders[0] == "Файл",
+                "F146.2: «Файл» — первая колонка сводки и вкладок полей");
+            Check(AuditFieldExport.SummaryHeaders[1] == "Поле — изменений" &&
+                  AuditFieldExport.SummaryActionsColumn == 3 &&
+                  AuditFieldExport.SummaryHeaders.Length == AuditFieldExport.FieldHeaders.Length + 4,
+                "F146.2: после «Файл» — «Поле — изменений», счётчики — с третьей колонки");
+
+            var one = AuditFieldExport.Build(new[]
+            {
+                AuditRec("Title", "T-1", AuditAction.Update, "A", "B", 1)
+            });
+            Check(AuditFieldExport.FileLabel(one[0]) == "IOLIST_2026_12_09.xlsx",
+                $"F146.2: один файл — имя как есть ({AuditFieldExport.FileLabel(one[0])})");
+
+            var two = AuditFieldExport.Build(new[]
+            {
+                AuditRec("Title", "T-1", AuditAction.Update, "A", "B", 1),
+                new AuditRecord
+                {
+                    TableName = "IO_LIST", FieldName = "Title", Tag = "T-2",
+                    Action = AuditAction.Update, ChangedBy = "smoke",
+                    ChangedAt = new DateTime(2026, 12, 10, 10, 0, 0),
+                    FileName = "IOLIST_OLD.xlsx"
+                }
+            });
+            Check(AuditFieldExport.FileLabel(two[0]) == "IOLIST_2026_12_09.xlsx; IOLIST_OLD.xlsx",
+                $"F146.2: несколько файлов — перечисление по алфавиту ({AuditFieldExport.FileLabel(two[0])})");
+
+            var noFile = AuditFieldExport.Build(new[]
+            {
+                new AuditRecord
+                {
+                    TableName = "IO_LIST", FieldName = "Title", Tag = "T-3",
+                    Action = AuditAction.Update, ChangedBy = "smoke",
+                    ChangedAt = new DateTime(2026, 12, 10, 10, 0, 0), FileName = "   "
+                }
+            });
+            Check(AuditFieldExport.FileLabel(noFile[0]) == "" &&
+                  AuditFieldExport.FileLabel((AuditFieldGroup?)null) == "",
+                "F146.2: пустое имя файла — пустая ячейка (не «(без файла)»)");
+        }
+
         /// <summary>F146.1: сама книга — первый лист «Сводка», по строке «поле — N» на каждое поле
         /// (каждая строка — гиперссылка на вкладку поля), итоги по действиям, вкладки полей
         /// с «Было/Стало».</summary>
@@ -129,48 +178,58 @@ namespace IO_PJT.Smoke
                 Check(ws.Cell(5, 1).GetString() == AuditFieldExport.SummaryHeaderText(2) &&
                       ws.Cell(5, 1).GetString().Contains("клик"),
                     "F146.1: над таблицей — подпись «клик по строке открывает вкладку поля»");
-                Check(ws.Cell(headerRow, 1).GetString() == "Поле — изменений" &&
+                Check(ws.Cell(headerRow, AuditFieldExport.SummaryFileColumn).GetString() == AuditFieldExport.FileHeader &&
+                      ws.Cell(headerRow, AuditFieldExport.SummaryLabelColumn).GetString() == "Поле — изменений" &&
                       ws.Cell(headerRow, AuditFieldExport.SummaryHeaders.Length).GetString() == "Вкладка",
-                    "F146.1: шапка сводки — «Поле — изменений» … «Вкладка»");
-                Check(ws.Cell(headerRow, 2).GetString() == "Insert",
-                    "F146.1: количество изменений вынесено в первую колонку, счётчики — со второй");
+                    "F146.2: шапка сводки — «Файл» первой, далее «Поле — изменений» … «Вкладка»");
+                Check(ws.Cell(headerRow, AuditFieldExport.SummaryActionsColumn).GetString() == "Insert" &&
+                      ws.Cell(headerRow, AuditFieldExport.SummaryActionsColumn - 1).GetString() == "Поле — изменений",
+                    "F146.2: счётчики действий начинаются с третьей колонки («Insert»)");
 
                 // F146.1: каждая строка сводки — отдельная кликабельная ячейка «поле — N»
-                Check(ws.Cell(firstRow, 1).GetString() == "Title — 2" &&
-                      ws.Cell(firstRow + 1, 1).GetString() == "Service — 1",
+                Check(ws.Cell(firstRow, AuditFieldExport.SummaryLabelColumn).GetString() == "Title — 2" &&
+                      ws.Cell(firstRow + 1, AuditFieldExport.SummaryLabelColumn).GetString() == "Service — 1",
                     "F146.1: сводка — по строке «поле — N» на каждое поле");
-                Check(!ws.Cell(firstRow, 1).GetString().Contains("\n") &&
-                      !ws.Cell(firstRow, 1).Style.Alignment.WrapText,
+                Check(!ws.Cell(firstRow, AuditFieldExport.SummaryLabelColumn).GetString().Contains("\n") &&
+                      !ws.Cell(firstRow, AuditFieldExport.SummaryLabelColumn).Style.Alignment.WrapText,
                     "F146.1: строка поля — обычная ячейка (без многострочного текста)");
-                Check(ws.Cell(firstRow, 1).HasHyperlink && ws.Cell(firstRow + 1, 1).HasHyperlink,
+                Check(ws.Cell(firstRow, AuditFieldExport.SummaryFileColumn).GetString() == "IOLIST_2026_12_09.xlsx" &&
+                      ws.Cell(firstRow + 1, AuditFieldExport.SummaryFileColumn).GetString() == "IOLIST_2026_12_09.xlsx",
+                    "F146.2: первой колонкой сводки — имя файла полученных данных");
+                Check(ws.Cell(firstRow, AuditFieldExport.SummaryLabelColumn).HasHyperlink &&
+                      ws.Cell(firstRow + 1, AuditFieldExport.SummaryLabelColumn).HasHyperlink,
                     "F146.1: каждая строка сводки — гиперссылка");
-                Check(ws.Cell(firstRow, 1).GetHyperlink().InternalAddress.Contains("Title"),
-                    $"F146.1: клик по строке ведёт на вкладку поля ({ws.Cell(firstRow, 1).GetHyperlink().InternalAddress})");
-                Check(ws.Cell(firstRow + 1, 1).GetHyperlink().InternalAddress.Contains("Service"),
+                Check(ws.Cell(firstRow, AuditFieldExport.SummaryLabelColumn).GetHyperlink()
+                          .InternalAddress.Contains("Title"),
+                    $"F146.1: клик по строке ведёт на вкладку поля ({ws.Cell(firstRow, AuditFieldExport.SummaryLabelColumn).GetHyperlink().InternalAddress})");
+                Check(ws.Cell(firstRow + 1, AuditFieldExport.SummaryLabelColumn).GetHyperlink()
+                          .InternalAddress.Contains("Service"),
                     "F146.1: у каждой строки — своя вкладка (Service)");
-                Check(ws.Cell(firstRow, 3).GetValue<int>() == 2 && ws.Cell(firstRow, 2).GetValue<int>() == 0,
+                Check(ws.Cell(firstRow, 4).GetValue<int>() == 2 && ws.Cell(firstRow, 3).GetValue<int>() == 0,
                     "F146.1: в строке поля — разбивка по действиям (Update=2, Insert=0)");
-                Check(ws.Cell(firstRow + 2, 1).GetString() == "Итого — 3" &&
-                      ws.Cell(firstRow + 2, 3).GetValue<int>() == 3,
-                    "F146.1: под списком — строка итогов «Итого — 3» с суммой по действиям");
-                Check(!ws.Cell(firstRow + 2, 1).HasHyperlink,
+                Check(ws.Cell(firstRow + 2, AuditFieldExport.SummaryLabelColumn).GetString() == "Итого — 3" &&
+                      ws.Cell(firstRow + 2, 4).GetValue<int>() == 3,
+                    "F146.2: под списком — строка итогов «Итого — 3» с суммой по действиям");
+                Check(!ws.Cell(firstRow + 2, AuditFieldExport.SummaryLabelColumn).HasHyperlink,
                     "F146.1: строка итогов не является ссылкой");
 
                 var fieldSheet = wb.Worksheet("Title");
                 Check(fieldSheet != null && fieldSheet.Cell(1, 1).GetString().Contains("Поле: Title"),
                     "F146: вкладка поля подписана его именем");
-                Check(fieldSheet!.Cell(5, 1).GetString() == "Tag" &&
-                      fieldSheet.Cell(5, 3).GetString() == "Было" &&
-                      fieldSheet.Cell(5, 4).GetString() == "Стало",
-                    "F146: на вкладке поля — колонки Tag/Было/Стало");
-                Check(fieldSheet.Cell(6, 1).GetString() == "T-1" &&
-                      fieldSheet.Cell(6, 3).GetString() == "A" &&
-                      fieldSheet.Cell(6, 4).GetString() == "B" &&
-                      fieldSheet.Cell(6, 5).GetString() == "Update",
-                    "F146: на вкладке поля — строка изменения (было → стало)");
+                Check(fieldSheet!.Cell(5, 1).GetString() == AuditFieldExport.FileHeader &&
+                      fieldSheet.Cell(5, 2).GetString() == "Tag" &&
+                      fieldSheet.Cell(5, 4).GetString() == "Было" &&
+                      fieldSheet.Cell(5, 5).GetString() == "Стало",
+                    "F146.2: на вкладке поля первой идёт колонка «Файл», затем Tag/Было/Стало");
+                Check(fieldSheet.Cell(6, 1).GetString() == "IOLIST_2026_12_09.xlsx" &&
+                      fieldSheet.Cell(6, 2).GetString() == "T-1" &&
+                      fieldSheet.Cell(6, 4).GetString() == "A" &&
+                      fieldSheet.Cell(6, 5).GetString() == "B" &&
+                      fieldSheet.Cell(6, 6).GetString() == "Update",
+                    "F146.2: строка вкладки поля — файл, тег, было → стало, действие");
                 Check(fieldSheet.LastRowUsed()!.RowNumber() == 7,
                     "F146: на вкладке поля ровно две строки изменений");
-                Check(wb.Worksheet("Service")!.Cell(6, 3).GetString() == "S1",
+                Check(wb.Worksheet("Service")!.Cell(6, 4).GetString() == "S1",
                     "F146: у каждого поля — своя вкладка");
             }
             finally
@@ -190,10 +249,14 @@ namespace IO_PJT.Smoke
                 using var wb = new XLWorkbook(xlsx);
                 var ws = wb.Worksheet(AuditFieldExport.SummarySheetName);
                 Check(empty.FieldCount == 0 && wb.Worksheets.Count == 1 &&
-                      ws.Cell(AuditFieldExport.SummaryFirstRow, 1).GetString() == "Изменений нет",
+                      ws.Cell(AuditFieldExport.SummaryFirstRow, AuditFieldExport.SummaryLabelColumn)
+                          .GetString() == "Изменений нет",
                     "F146: пустой набор — книга со сводкой без вкладок полей");
-                Check(ws.Cell(AuditFieldExport.SummaryHeaderRow, 1).GetString() == "Поле — изменений",
-                    "F146.1: шапка сводки есть и при пустом наборе");
+                Check(ws.Cell(AuditFieldExport.SummaryHeaderRow, AuditFieldExport.SummaryFileColumn)
+                          .GetString() == AuditFieldExport.FileHeader &&
+                      ws.Cell(AuditFieldExport.SummaryHeaderRow, AuditFieldExport.SummaryLabelColumn)
+                          .GetString() == "Поле — изменений",
+                    "F146.1: шапка сводки есть и при пустом наборе («Файл» первой)");
             }
             finally
             {
@@ -219,20 +282,24 @@ namespace IO_PJT.Smoke
                 "F146.1: code-behind сразу запускает ExportByFieldsCommand в окне истории");
             string fields = ReadRepoFile(@"IO_PJT\Models\AuditFieldExport.cs");
             Check(fields.Contains("SummaryHeaderText") && fields.Contains("TotalLine") &&
-                  fields.Contains("SummaryHeaders"),
+                  fields.Contains("SummaryHeaders") && fields.Contains("FieldHeaders") &&
+                  fields.Contains("SummaryFileColumn"),
                 "F146.1: раскладка сводки (шапка, подпись, итоги) — в AuditFieldExport");
+            Check(fields.Contains("FileLabel") && fields.Contains("FileHeader"),
+                "F146.2: имя файла данных для первой колонки считает AuditFieldExport.FileLabel");
             string vm = ReadRepoFile(@"IO_PJT\ViewModels\HistoryViewModel.cs");
             Check(vm.Contains("ExportAuditByFields") && vm.Contains("AuditFieldExport.BuildFileName") &&
                   vm.Contains("AuditFieldExport.SourceTitle"),
                 "F146: команда окна берёт имя файла из фильтра/базы и вызывает экспорт");
             string svc = ReadRepoFile(@"IO_PJT\Services\ExcelExportService.cs");
             Check(svc.Contains("ExportAuditByFields") && svc.Contains("XLHyperlink") &&
-                  svc.Contains("FillAuditFieldSheet") && svc.Contains("g.SummaryLine"),
+                  svc.Contains("FillAuditFieldSheet") && svc.Contains("g.SummaryLine") &&
+                  svc.Contains("AuditFieldExport.SummaryFileColumn"),
                 "F146.1: сервис экспорта строит сводку строками, вкладки и гиперссылки");
             string iface = ReadRepoFile(@"IO_PJT\Services\Interfaces.cs");
             Check(iface.Contains("AuditFieldExportResult ExportAuditByFields"),
                 "F146: метод выгрузки объявлен в IExcelExportService");
-            Check(AppInfo.Version == "1.60", $"F146: версия программы 1.60 (факт {AppInfo.Version})");
+            Check(AppInfo.Version == "1.61", $"F146: версия программы 1.61 (факт {AppInfo.Version})");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F146:"), "F146: запись в перечне изменений ТЗ");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F146"), "F146: раздел журнала в IOclass.md");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F146"), "F146: веха в AI_SPEC.md");

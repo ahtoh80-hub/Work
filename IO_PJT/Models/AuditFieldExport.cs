@@ -96,16 +96,62 @@ namespace IO_PJT.Models
         /// <summary>F146.1: первая строка данных сводки — по строке на поле.</summary>
         public const int SummaryFirstRow = SummaryHeaderRow + 1;
 
+        /// <summary>F146.2: колонка имени файла данных — первая на сводке и на вкладках полей.</summary>
+        public const int SummaryFileColumn = 1;
+
+        /// <summary>F146.2: колонка «Поле — изменений» (кликабельная строка поля) — вторая.</summary>
+        public const int SummaryLabelColumn = 2;
+
+        /// <summary>F146.2: первая колонка счётчиков действий (Insert) — третья.</summary>
+        public const int SummaryActionsColumn = 3;
+
+        /// <summary>F146.2: ограничение длины подписи файла в ячейке (несколько файлов — перечисление).</summary>
+        public const int MaxFileLabelLength = 80;
+
+        /// <summary>F146.2: шапка колонки имени файла данных.</summary>
+        public const string FileHeader = "Файл";
+
         /// <summary>F146.1: подпись строки итогов внизу сводки.</summary>
         public const string TotalPrefix = "Итого";
 
-        /// <summary>F146.1: шапка таблицы сводки: первая колонка — кликабельная строка «поле — N»,
-        /// далее счётчики действий и имя вкладки поля (F147: + TagRenamed, всего 13 колонок).</summary>
+        /// <summary>F146.2: шапка таблицы сводки — первой идёт колонка **файла данных** (требование
+        /// заказчика: «первым столбцом — имя файла полученных данных»), затем кликабельная строка
+        /// «поле — N», счётчики действий и имя вкладки поля.</summary>
         public static readonly string[] SummaryHeaders =
         {
+            FileHeader,
             "Поле — изменений", "Insert", "Update", "Delete", "CriticalError", "MarkedDelete",
             "TagCleaned", "Duplicate", "ModbusWarning", "ModbusError", "Restore", "TagRenamed", "Вкладка"
         };
+
+        /// <summary>F146.2: шапка вкладки поля — первой идёт колонка **файла данных**
+        /// («Файл | Tag | Поле | Было | Стало | Действие | Дата и время | Вкладка | Система | Автор»).</summary>
+        public static readonly string[] FieldHeaders =
+        {
+            FileHeader, "Tag", "Поле", "Было", "Стало", "Действие", "Дата и время",
+            "Вкладка", "Система", "Автор"
+        };
+
+        /// <summary>F146.2: имя файла полученных данных для строки сводки (группы поля): единственный
+        /// файл — как есть, несколько — перечисление через «; » в алфавитном порядке (с обрезкой),
+        /// пусто — ячейка пустая.</summary>
+        public static string FileLabel(AuditFieldGroup? group)
+        {
+            var names = (group?.Rows ?? new List<AuditRecord>())
+                .Select(r => (r.FileName ?? "").Trim())
+                .Where(n => n.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+            if (names.Count == 0) return "";
+            string text = string.Join("; ", names);
+            if (text.Length > MaxFileLabelLength)
+                text = text.Substring(0, MaxFileLabelLength - 1).TrimEnd(' ', ';') + "…";
+            return text;
+        }
+
+        /// <summary>F146.2: подпись файла для строки вкладки поля (пустое имя — пустая ячейка).</summary>
+        public static string FileLabel(AuditRecord? record) => (record?.FileName ?? "").Trim();
 
         /// <summary>F146.1: порядок счётчиков действий в колонках 2…12 сводки — тот же, что в шапке.</summary>
         public static readonly AuditAction[] SummaryActions =
