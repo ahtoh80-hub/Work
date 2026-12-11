@@ -187,11 +187,21 @@ namespace IO_PJT.Views
 
         private void Exit_Click(object sender, RoutedEventArgs e) => Close();
 
-        /// <summary>A3: окно «Руководство пользователя».</summary>
+        /// <summary>A3: окно «Руководство пользователя» (краткая справка внутри программы).</summary>
         private void Help_Click(object sender, RoutedEventArgs e)
         {
             var window = new HelpWindow { Owner = this };
             window.ShowDialog();
+        }
+
+        /// <summary>F153: полное руководство в HTML — кнопка «❓ Help» на панели инструментов и
+        /// пункт меню «Справка → Руководство пользователя (HTML)…». Файл <c>Help\manual.html</c>
+        /// лежит рядом с программой и открывается в браузере по умолчанию; база не меняется.</summary>
+        private void HtmlHelp_Click(object sender, RoutedEventArgs e)
+        {
+            if (HelpService.Open(null, out string? error)) return;
+            MessageBox.Show("Не удалось открыть руководство пользователя: " + error,
+                "Help — руководство пользователя", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         private void About_Click(object sender, RoutedEventArgs e) =>

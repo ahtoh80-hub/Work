@@ -9,7 +9,11 @@
         <StackPanel>
 
             <TextBlock Text="IO_PJT — импорт IO List из Excel в Access" FontSize="18" FontWeight="Bold" Margin="0,0,0,4" />
-            <TextBlock Text="Краткое руководство пользователя" FontSize="13" Foreground="#555" Margin="0,0,0,14" />
+            <TextBlock Text="Краткое руководство пользователя" FontSize="13" Foreground="#555" Margin="0,0,0,10" />
+            <!-- F153: полное руководство в HTML — тот же файл, что открывает кнопка «Help» -->
+            <Button Content="📖 Открыть полное руководство (HTML) в браузере…" HorizontalAlignment="Left"
+                    Padding="10,4" Margin="0,0,0,12" Click="OpenHtmlHelp_Click"
+                    ToolTip="F153: файл Help\manual.html рядом с программой открывается в браузере по умолчанию" />
 
             <!-- 1 -->
             <TextBlock Text="1. Открытие базы данных" FontSize="14" FontWeight="Bold" Margin="0,8,0,4" />

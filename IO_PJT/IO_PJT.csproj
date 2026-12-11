@@ -21,4 +21,12 @@
     <PackageReference Include="System.Data.OleDb" Version="8.0.0" />
   </ItemGroup>
 
+  <!-- F153: руководство пользователя в HTML рядом с exe (кнопка «Help» открывает его
+       в браузере по умолчанию — WebView2/IE не требуются) -->
+  <ItemGroup>
+    <Content Include="Help\manual.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
 </Project>

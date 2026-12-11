@@ -47,7 +47,10 @@
                           ToolTip="Библиотека типов SCADA (экспорт .xml, SCADATA_VER 29) + перечень тех.объектов (.xls 97-2003/.xlsx, лист TEHOBJ): типы → шаблоны схем (TEMPLATES) → примитивы CONTENTS/grprim, связи FP/LP/PL, состав ISA и каналы; схема шаблона открывается в окне предпросмотра POU — F142, форматы — F148" />
             </MenuItem>
             <MenuItem Header="_Справка">
-                <MenuItem Header="Руководство пользователя..." Click="Help_Click" />
+                <MenuItem Header="Руководство пользователя (HTML)..." Click="HtmlHelp_Click"
+                          ToolTip="F153: полное руководство в формате HTML (файл Help\manual.html рядом с программой) — открывается в браузере по умолчанию: установка, импорт IO LIST и карты Modbus, аудит, архивы, генерация XML для SCADA, предпросмотр POU" />
+                <MenuItem Header="Руководство пользователя (кратко)..." Click="Help_Click"
+                          ToolTip="A3: краткая справка внутри программы" />
                 <Separator />
                 <MenuItem Header="О программе" Click="About_Click" />
             </MenuItem>
@@ -73,6 +76,10 @@
                 <Separator />
                 <Button Content="🔄 Обновить" Command="{Binding RefreshCommand}" />
                 <Button Content="📤 Выгрузить" Command="{Binding ExportExcelCommand}" />
+                <Separator />
+                <!-- F153: руководство пользователя в HTML (открывается в браузере по умолчанию) -->
+                <Button Content="❓ Help" Click="HtmlHelp_Click" FontWeight="SemiBold"
+                        ToolTip="F153: руководство пользователя в HTML — открывается в браузере по умолчанию (файл Help\manual.html рядом с программой); в разделе «О программе» — версия" />
             </ToolBar>
         </ToolBarTray>
 
