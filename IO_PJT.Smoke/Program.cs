@@ -93,6 +93,7 @@ namespace IO_PJT.Smoke
             RunTest("46. F148: перечень тех.объектов в .xls (97-2003)", Test46_F148TechObjectXls);
             RunTest("47. F149: замена шаблона при импорте (ревизия, маппинг, разделители)", Test47_F149TemplateReplace);
             RunTest("48. F150: одна кнопка сохранения, имя мастера в шаблонах, «По шаблону»", Test48_F150MasterNames);
+            RunTest("49. F152: «рука» и зум колесом мыши в предпросмотре POU", Test49_F152PouPreviewPan);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

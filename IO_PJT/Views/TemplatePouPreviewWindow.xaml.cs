@@ -47,15 +47,91 @@ namespace IO_PJT.Views
             if (PageCombo.Items.Count > 0) PageCombo.SelectedIndex = 0;
             Loaded += (_, _) => RenderPage();
             SizeChanged += (_, _) => { if (ZoomCombo.SelectedIndex == 0) ApplyZoom(); };
-            Scroller.PreviewMouseWheel += (_, e) =>
-            {
-                if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
-                e.Handled = true;
-                int i = ZoomCombo.SelectedIndex + (e.Delta > 0 ? 1 : -1);
-                if (i < 0) i = 0;
-                if (i > 5) i = 5;
-                ZoomCombo.SelectedIndex = i;
-            };
+            // F152: колесо мыши и перетаскивание «рукой» — обработчики в XAML
+            // (Scroller_PreviewMouseWheel / Scroller_PreviewMouseLeftButtonDown и далее)
+        }
+
+        // ================== F152: «рука» (панорамирование) и зум колесом ==================
+
+        /// <summary>F152: идёт перетаскивание холста левой кнопкой («рука» включена).</summary>
+        private bool _panning;
+
+        /// <summary>F152: точка нажатия и смещения прокрутки на момент начала перетаскивания.</summary>
+        private Point _panStart;
+        private double _panStartH;
+        private double _panStartV;
+
+        /// <summary>F152: включение/выключение «руки» — курсор и сброс начатого перетаскивания.</summary>
+        private void HandCheck_Changed(object sender, RoutedEventArgs e)
+        {
+            if (HandCheck.IsChecked != true) EndPan();
+            Scroller.Cursor = HandCheck.IsChecked == true ? Cursors.Hand : null;
+        }
+
+        private void Scroller_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (HandCheck.IsChecked != true) return; // обычный режим — клики по объектам работают
+            _panning = true;
+            _panStart = e.GetPosition(Scroller);
+            _panStartH = Scroller.HorizontalOffset;
+            _panStartV = Scroller.VerticalOffset;
+            Scroller.Cursor = Cursors.SizeAll;
+            Scroller.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void Scroller_PreviewMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_panning) return;
+            Point p = e.GetPosition(Scroller);
+            if (!PouPreviewNavigation.IsDragStarted(p.X - _panStart.X, p.Y - _panStart.Y))
+                return; // щелчок без движения холст не сдвигает
+            Scroller.ScrollToHorizontalOffset(
+                PouPreviewNavigation.PanOffset(_panStartH, _panStart.X, p.X));
+            Scroller.ScrollToVerticalOffset(
+                PouPreviewNavigation.PanOffset(_panStartV, _panStart.Y, p.Y));
+            e.Handled = true;
+        }
+
+        private void Scroller_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_panning) return;
+            EndPan();
+            e.Handled = true;
+        }
+
+        private void Scroller_LostMouseCapture(object sender, MouseEventArgs e) => EndPan(false);
+
+        /// <summary>F152: завершить перетаскивание (снять захват мыши и вернуть курсор-«руку»).</summary>
+        private void EndPan(bool releaseCapture = true)
+        {
+            if (!_panning && !releaseCapture) return;
+            _panning = false;
+            if (releaseCapture && Scroller.IsMouseCaptured) Scroller.ReleaseMouseCapture();
+            Scroller.Cursor = HandCheck.IsChecked == true ? Cursors.Hand : null;
+        }
+
+        /// <summary>F152: колесо мыши — масштаб (раньше зум был только с Ctrl): шаг берётся из
+        /// списка «Масштаб», точка под курсором остаётся на месте (зум «в курсор»).</summary>
+        private void Scroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            e.Handled = true;
+            Point pointer = e.GetPosition(Scroller);
+            double before = ZoomTransform.ScaleX;
+            int next = PouPreviewNavigation.ZoomStepAfterWheel(ZoomCombo.SelectedIndex, e.Delta);
+            if (next == ZoomCombo.SelectedIndex) return;
+            double contentX = PouPreviewNavigation.ContentCoordinate(
+                Scroller.HorizontalOffset, pointer.X, before);
+            double contentY = PouPreviewNavigation.ContentCoordinate(
+                Scroller.VerticalOffset, pointer.Y, before);
+            ZoomCombo.SelectedIndex = next;
+            ApplyZoom();
+            double after = ZoomTransform.ScaleX;
+            Scroller.UpdateLayout();
+            Scroller.ScrollToHorizontalOffset(
+                PouPreviewNavigation.ZoomAnchorOffset(contentX, pointer.X, after));
+            Scroller.ScrollToVerticalOffset(
+                PouPreviewNavigation.ZoomAnchorOffset(contentY, pointer.Y, after));
         }
 
         /// <summary>F137: строка «что показано» (пакет/привязка, шаблон, адресация, оговорка
@@ -290,7 +366,7 @@ namespace IO_PJT.Views
                 scale = Math.Min(1.0, Math.Min(vw / sw, vh / sh));
                 if (scale < 0.15) scale = 0.15;
             }
-            else scale = idx == 1 ? 0.5 : idx == 2 ? 0.75 : idx == 3 ? 1.0 : idx == 4 ? 1.5 : 2.0;
+            else scale = PouPreviewNavigation.ScaleForStep(idx); // F152: 50/75/100/150/200 %
             ZoomTransform.ScaleX = scale;
             ZoomTransform.ScaleY = scale;
         }

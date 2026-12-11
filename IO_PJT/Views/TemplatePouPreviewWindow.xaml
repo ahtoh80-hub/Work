@@ -21,6 +21,11 @@
                 <CheckBox x:Name="PrimsCheck" Content="Подписи" IsChecked="True" Click="RenderOption_Click" Margin="8,0,0,0" VerticalAlignment="Center" />
                 <CheckBox x:Name="PortsCheck" Content="Порты" IsChecked="True" Click="RenderOption_Click" Margin="8,0,0,0" VerticalAlignment="Center" />
                 <CheckBox x:Name="ParamsCheck" Content="Параметры" IsChecked="False" Click="RenderOption_Click" Margin="8,0,0,0" VerticalAlignment="Center" />
+                <!-- F152: «рука» — панорамирование холста левой кнопкой мыши; колесо мыши — масштаб -->
+                <ToggleButton x:Name="HandCheck" Content="✋ Рука" Width="86" Margin="12,0,0,0"
+                              VerticalAlignment="Center"
+                              ToolTip="F152: режим панорамирования — включите и тяните холст ЛЕВОЙ кнопкой мыши (курсор-«рука»); колесо мыши — увеличить/уменьшить масштаб в точку под курсором"
+                              Checked="HandCheck_Changed" Unchecked="HandCheck_Changed" />
                 <Button Content="Обновить" Click="Refresh_Click" Width="90" Margin="12,0,0,0" />
             </StackPanel>
         </Border>
@@ -39,7 +44,12 @@
             </ScrollViewer>
         </Border>
         <TextBlock DockPanel.Dock="Bottom" x:Name="StatusText" Margin="2,4,2,0" TextWrapping="Wrap" Foreground="#444444" />
-        <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="#FAFAFA">
+        <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="#FAFAFA"
+                      PreviewMouseLeftButtonDown="Scroller_PreviewMouseLeftButtonDown"
+                      PreviewMouseMove="Scroller_PreviewMouseMove"
+                      PreviewMouseLeftButtonUp="Scroller_PreviewMouseLeftButtonUp"
+                      LostMouseCapture="Scroller_LostMouseCapture"
+                      PreviewMouseWheel="Scroller_PreviewMouseWheel">
             <Canvas x:Name="Surface" Background="White">
                 <Canvas.LayoutTransform>
                     <ScaleTransform x:Name="ZoomTransform" ScaleX="1" ScaleY="1" />
