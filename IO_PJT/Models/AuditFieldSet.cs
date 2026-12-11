@@ -11,6 +11,9 @@ namespace IO_PJT.Models
     /// не попадают. Служебные события аудита (CriticalError, MarkedDelete, Restore, Duplicate,
     /// TagCleaned, «(все записи)», «Строка карты» и т.п.) не являются колонками профиля
     /// (Known) и записываются всегда — иначе история теряла бы критичные записи.
+    /// F147.1: генерируемые программой колонки (PTag_*, REV_FileName/Sheet/RowNumber/Author/
+    /// DateEntered/DateModified — Schema.AutoColumns) в набор не входят (их нет в профиле) и в
+    /// историю изменений не пишутся никогда: аудируется Tag и поля данных.
     /// </summary>
     public sealed class AuditFieldSet
     {

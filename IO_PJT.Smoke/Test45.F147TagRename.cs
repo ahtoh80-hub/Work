@@ -290,6 +290,11 @@ namespace IO_PJT.Smoke
                 Check(history.Any(h => h.Action == AuditAction.Delete &&
                                        h.FieldName == "(объединение переименования)"),
                     "F147: аудит Delete — новая строка поглощена переименованием");
+                Check(!history.Any(h => (h.Action == AuditAction.Insert || h.Action == AuditAction.Update ||
+                                         h.Action == AuditAction.Delete) &&
+                                        Schema.AutoColumns.Contains(h.FieldName,
+                                            StringComparer.OrdinalIgnoreCase)),
+                    "F147.1: аудит склейки не содержит производных PTag_*/REV_*");
 
                 // идемпотентность: архивной строки уже нет — повторная пара пропускается
                 var again = app.Repo.MergeRenamedTags(new List<TagRenamePair> { candidate.ToPair() }, mapped);
@@ -437,7 +442,10 @@ namespace IO_PJT.Smoke
             string export = ReadRepoFile(@"IO_PJT\Services\ExcelExportService.cs");
             Check(export.Contains("Совпадение, %") && export.Contains("TagRenamed"),
                 "F147: выгрузки Excel содержат процент совпадения и действие TagRenamed");
-            Check(AppInfo.Version == "1.56", $"F147: версия программы 1.56 (факт {AppInfo.Version})");
+            string audit = ReadRepoFile(@"IO_PJT\Services\AuditService.cs");
+            Check(audit.Contains("IsGeneratedColumn") && audit.Contains("Schema.AutoColumns"),
+                "F147.1: аудит отбрасывает производные поля (PTag_*/генерируемые REV_*)");
+            Check(AppInfo.Version == "1.57", $"F147: версия программы 1.57 (факт {AppInfo.Version})");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F147:"), "F147: запись в перечне изменений ТЗ");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F147"), "F147: раздел журнала в IOclass.md");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F147"), "F147: веха в AI_SPEC.md");

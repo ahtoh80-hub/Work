@@ -27,6 +27,7 @@ namespace IO_PJT.Smoke
             SettingsStorageChecks();
             RepositoryFilterChecks();
             ImportFilterChecks();
+            GeneratedFieldsChecks();
             ModbusFilterChecks();
             UiAndDocChecks39();
         }
@@ -374,6 +375,79 @@ namespace IO_PJT.Smoke
         }
 
         /// <summary>F141: элементы интерфейса, связка слоёв и документация.</summary>
+        /// <summary>F147.1: генерируемые поля (PTag_* из Tag, REV_FileName/Sheet/RowNumber/Author/
+        /// DateEntered/DateModified из документа) в аудит не пишутся: достаточно Tag и полей данных;
+        /// в списке «Поля аудита» их нет; служебные события (MarkedDelete с REV_Description) остаются.</summary>
+        private static void GeneratedFieldsChecks()
+        {
+            string db = NewDbPath();
+            try
+            {
+                CreateDb(db);
+                var app = new AppServices(db);
+                app.UseTable(Schema.DefaultTable);
+                var generated = new HashSet<string>(Schema.AutoColumns, StringComparer.OrdinalIgnoreCase);
+
+                Check(generated.Contains("PTag_TagArea") && generated.Contains("REV_FileName") &&
+                      generated.Contains("REV_Author"),
+                    "F147.1: AutoColumns — PTag_* и генерируемые REV_* (файл, вкладка, строка, автор, даты)");
+                Check(!ImportTargets.IoList.Columns.Any(c => generated.Contains(c)),
+                    "F147.1: в списке «Поля аудита» нет PTag_*/генерируемых REV_*");
+
+                // Insert: Tag и поля данных — в историю, производные — нет
+                var p = MakePoint("F1471-INS", "AI-COM", "S1");
+                FieldRegistry.SetValue(p, "Title", "Заголовок");
+                FieldRegistry.SetValue(p, "M_Address", 123);
+                long id = app.Repo.Insert(p);
+                var hist = app.Audit.GetHistory(tag: "F1471-INS");
+                Check(hist.Any(h => h.Action == AuditAction.Insert && h.FieldName == "Tag"),
+                    "F147.1: Insert пишет Tag в историю");
+                Check(hist.Any(h => h.FieldName == "Title") && hist.Any(h => h.FieldName == "M_Address"),
+                    "F147.1: поля данных в историю попадают");
+                Check(!hist.Any(h => generated.Contains(h.FieldName)),
+                    $"F147.1: Insert не пишет PTag_*/REV_* (записей {hist.Count})");
+
+                // Delete: тоже без производных
+                app.Repo.Delete(id);
+                hist = app.Audit.GetHistory(tag: "F1471-INS");
+                Check(hist.Any(h => h.Action == AuditAction.Delete && h.FieldName == "Tag"),
+                    "F147.1: Delete пишет Tag (строка удалена)");
+                Check(!hist.Any(h => h.Action == AuditAction.Delete && generated.Contains(h.FieldName)),
+                    "F147.1: Delete не пишет PTag_*/REV_*");
+
+                // служебное событие с FieldName = REV_Description сохраняется
+                var gone = MakePoint("F1471-GONE", "DI", "S2");
+                gone.Revision!.FileName = "old.xlsx";
+                gone.Revision.Sheet = "ALL";
+                app.Repo.Insert(gone);
+                app.Repo.MarkMissingTagsForDeletion(
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "F1471-KEEP" },
+                    new List<(string FileName, string? Sheet)> { ("old.xlsx", "ALL") }, "new.xlsx", "ALL");
+                var goneHist = app.Audit.GetHistory(tag: "F1471-GONE");
+                Check(goneHist.Any(h => h.Action == AuditAction.MarkedDelete && h.FieldName == "REV_Description"),
+                    "F147.1: служебная запись MarkedDelete (REV_Description) сохраняется");
+
+                // перелиновка выжившего тега: документ меняется, но Update REV_FileName не пишется
+                var keep = MakePoint("F1471-KEEP", "DI", "S3");
+                keep.Revision!.FileName = "old2.xlsx";
+                keep.Revision.Sheet = "ALL";
+                app.Repo.Insert(keep);
+                app.Repo.MarkMissingTagsForDeletion(
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "F1471-KEEP" },
+                    new List<(string FileName, string? Sheet)> { ("old2.xlsx", "ALL") }, "new.xlsx", "ALL");
+                var keepHist = app.Audit.GetHistory(tag: "F1471-KEEP");
+                Check(!keepHist.Any(h => h.Action == AuditAction.Update && h.FieldName == "REV_FileName"),
+                    "F147.1: перелиновка документа не пишется как Update REV_FileName");
+                Check(Fld(app.Repo.GetByTag("F1471-KEEP")!, "REV_FileName") == "new.xlsx",
+                    "F147.1: документ выжившей строки при этом перелинован");
+            }
+            finally
+            {
+                DeleteDb(db);
+            }
+        }
+
+
         private static void UiAndDocChecks39()
         {
             string importXaml = ReadRepoFile(@"IO_PJT\Views\ImportWindow.xaml");

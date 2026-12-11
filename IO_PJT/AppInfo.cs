@@ -431,7 +431,18 @@
         /// TagRenamed (старый → новый тег + MatchPercent, новая колонка IO_LIST_Audit), Update по
         /// отличающимся полям, Restore и Delete поглощённой строки; действие видно в истории
         /// (зелёным, колонка «Совпадение, %»), выгрузках Excel и отчёте F7.8 (колонка TagRenamed).
-        /// Test 45 (1086 checks).
-        public const string Version = "1.56";
+        /// Test 45 (1098 checks).
+        /// 1.57 = F147.1: аудит не ведётся по производным полям. По замечанию заказчика: `PTag_*`
+        /// дублируют Tag (достаточно отслеживать сам Tag), а генерируемые `REV_*` (REV_FileName,
+        /// REV_Sheet, REV_RowNumber, REV_Author, REV_DateEntered, REV_DateModified) являются
+        /// производными от документа и служебных дат. AuditService.IsFieldAudited для действий
+        /// Insert/Update/Delete отбрасывает колонки Schema.AutoColumns — в IO_LIST_Audit идут только
+        /// Tag и поля данных, отмеченные в «Полях аудита»; служебные события с FieldName =
+        /// «REV_Description» (MarkedDelete), CriticalError, Restore, Duplicate, TagCleaned,
+        /// TagRenamed сохраняются. Перелиновка документа (F2.16) в историю как Update REV_FileName
+        /// больше не пишется (видна в данных и в счётчике Relined отчёта F139). В списке «Поля
+        /// аудита» генерируемых колонок не было и нет (профиль = AvailableColumns без AutoColumns).
+        /// Test 39 расширен (+11 проверок), Test 45 (+1). Test 45 (1098 checks).
+        public const string Version = "1.57";
     }
 }

@@ -5,6 +5,7 @@ using System.Data;
 using System.Data.OleDb;
 using System.Globalization;
 using System.Linq;
+using IO_PJT.Data;
 using IO_PJT.Models;
 
 namespace IO_PJT.Services
@@ -129,16 +130,34 @@ namespace IO_PJT.Services
                 (TableName, Tag, ChangeAction, FieldName, OldValue, NewValue, REV_FileName, REV_Sheet, [System], MatchPercent, ChangedBy, ChangedAt)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-        /// <summary>F141: пропуск записи аудита по настройке «Поля аудита…». Фильтр применяется
+        /// <summary>F141/F147.1: пропуск записи аудита по настройке «Поля аудита…». Фильтр применяется
         /// только к изменениям полей данных (Insert/Update/Delete): служебные действия и поля вне
-        /// набора Known (критичные ошибки, пометки удаления, восстановление, задвоения) пишутся всегда.</summary>
+        /// набора Known (критичные ошибки, пометки удаления, восстановление, задвоения) пишутся всегда.
+        /// F147.1: генерируемые программой колонки (Schema.AutoColumns — PTag_* из значения Tag и
+        /// REV_FileName/REV_Sheet/REV_RowNumber/REV_Author/REV_DateEntered/REV_DateModified из
+        /// документа) в историю изменений НЕ пишутся никогда: они производные от Tag и файла-источника,
+        /// отслеживание Tag и документа достаточно. Служебные события с FieldName = «REV_Description»
+        /// (MarkedDelete) — это действие, а не изменение колонки, и сохраняются.</summary>
         private bool IsFieldAudited(string field, AuditAction action)
         {
-            var set = Fields;
-            if (set == null) return true; // не настроено — все поля (прежнее поведение)
             if (action != AuditAction.Insert && action != AuditAction.Update && action != AuditAction.Delete)
                 return true; // событие, а не «шум» изменения полей
+            if (IsGeneratedColumn(field))
+                return false; // F147.1: PTag_*/REV_* — производные, в аудите не нужны
+            var set = Fields;
+            if (set == null) return true; // не настроено — все поля (прежнее поведение)
             return set.IsAudited(field);
+        }
+
+        /// <summary>F147.1: колонка генерируется программой (Schema.AutoColumns): PTag_* рассчитываются
+        /// из Tag, REV_FileName/REV_Sheet/REV_RowNumber/REV_Author/REV_DateEntered/REV_DateModified —
+        /// из документа и служебных дат. Аудит таких полей не ведётся (достаточно Tag и документа).</summary>
+        private static bool IsGeneratedColumn(string field)
+        {
+            if (string.IsNullOrWhiteSpace(field)) return false;
+            foreach (var c in Schema.AutoColumns)
+                if (string.Equals(c, field.Trim(), StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         private void InsertRecord(string tableName, string? tag, AuditAction action,
