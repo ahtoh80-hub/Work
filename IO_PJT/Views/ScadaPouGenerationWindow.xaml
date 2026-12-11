@@ -6,7 +6,7 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
 
     <!-- F142: библиотека типов SCADA (.xml, SCADATA_VER 29) + перечень технологических объектов
-         (.xlsx, лист TEHOBJ). Показывается СТРУКТУРА схемы: группы → типы → шаблоны (TEMPLATES) →
+         (.xlsx, лист TEHOBJ; F148 — также .xls 97-2003 и любой лист с шапкой F12). Показывается СТРУКТУРА схемы: группы → типы → шаблоны (TEMPLATES) →
          примитивы (CONTENTS/grprim) и связи [FP]/[LP]/[PL]; схема открывается в окне предпросмотра
          POU (F128/F136). F144: режимы «Технологические объекты» (шаблон строки — поле «Шаблон»,
          {var} → Марка, генерация POU с раскладкой по контроллерам и шаблонам) и «IO_LIST»
@@ -28,9 +28,9 @@
                            TextWrapping="Wrap" Margin="0,4,0,0" />
                 <TextBlock Text="{Binding LibraryHash}" FontSize="11" Foreground="#666666" TextWrapping="Wrap" />
                 <WrapPanel Margin="0,6,0,0">
-                    <Button Content="Открыть перечень тех.объектов (.xlsx)…" Command="{Binding OpenTechObjectsCommand}"
-                            Width="270" Margin="0,0,6,0"
-                            ToolTip="Файл формата F12: лист TEHOBJ, шапка 1–4 строки (русские заголовки + имена колонок), данные с 5-й строки" />
+                    <Button Content="Открыть перечень тех.объектов (.xls, .xlsx)…" Command="{Binding OpenTechObjectsCommand}"
+                            Width="290" Margin="0,0,6,0"
+                            ToolTip="Файл формата F12: .xls (Excel 97-2003) или .xlsx; лист TEHOBJ или любой лист с шапкой F12 (1–4 строки русских заголовков и имён колонок), данные с 5-й строки" />
                     <Button Content="Схема по выбранной строке" Command="{Binding ShowSchemeForRowCommand}" Width="200" Margin="0,0,10,0"
                             ToolTip="Найти библиотечный тип по «Тип объекта»/«Шаблон» строки и показать схему его шаблона по умолчанию" />
                     <TextBlock Text="{Binding TechObjectsSummary}" VerticalAlignment="Center" Foreground="#446" TextWrapping="Wrap" />

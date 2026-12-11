@@ -9,10 +9,15 @@
     <RootNamespace>IO_PJT</RootNamespace>
     <AssemblyName>IO_PJT</AssemblyName>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
+    <!-- NPOI 2.8 требует явного принятия лицензии OSMF EULA (для чтения .xls) -->
+    <AcceptNPOIOSMFLicense>true</AcceptNPOIOSMFLicense>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="ClosedXML" Version="0.104.1" />
+    <!-- F148: чтение книг Excel 97-2003 (.xls, BIFF8/OLE2) — ClosedXML понимает только OOXML.
+         NPOI читает .xls (HSSF) и .xlsx (XSSF) без установленного Excel/Office. -->
+    <PackageReference Include="NPOI" Version="2.8.1" />
     <PackageReference Include="System.Data.OleDb" Version="8.0.0" />
   </ItemGroup>
 

@@ -10,7 +10,8 @@ using IO_PJT.Services;
 namespace IO_PJT.ViewModels
 {
     /// <summary>F142/F144: окно «Генерация технологических объектов на POU» — открывает библиотеку
-    /// типов SCADA (<c>.xml</c>) и перечень технологических объектов (<c>.xlsx</c>, лист <c>TEHOBJ</c>)
+    /// типов SCADA (<c>.xml</c>) и перечень технологических объектов (<c>.xls</c> 97-2003 или
+    /// <c>.xlsx</c>, лист <c>TEHOBJ</c> либо любой лист с шапкой F12 — F148)
     /// и показывает СТРУКТУРУ схемы: типы → шаблоны (TEMPLATES) → примитивы (CONTENTS/grprim),
     /// связи с концами FP/LP/PL, состав типа (ISA) и каналы. Схема открывается в окне предпросмотра
     /// POU (F128/F136) — тот же рендерер, что у шаблонов из БД.
@@ -289,7 +290,7 @@ namespace IO_PJT.ViewModels
 
         // ================== статус ==================
 
-        private string _statusText = "Откройте библиотеку типов SCADA (.xml) и/или перечень технологических объектов (.xlsx, лист TEHOBJ)";
+        private string _statusText = "Откройте библиотеку типов SCADA (.xml) и/или перечень технологических объектов (.xls/.xlsx, лист TEHOBJ или лист с шапкой F12)";
         public string StatusText { get => _statusText; private set => Set(ref _statusText, value, nameof(StatusText)); }
 
         // ================== F144: объекты шаблона, предпросмотр и генерация ==================
@@ -455,7 +456,7 @@ namespace IO_PJT.ViewModels
             }
             if (TechObjectRows.Count == 0)
             {
-                StatusText = "откройте перечень технологических объектов (.xlsx, лист TEHOBJ)";
+                StatusText = "откройте перечень технологических объектов (.xls/.xlsx, лист TEHOBJ)";
                 return;
             }
             var dlg = new Microsoft.Win32.OpenFolderDialog
@@ -626,8 +627,10 @@ namespace IO_PJT.ViewModels
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                Filter = "Перечень тех.объектов (*.xlsx)|*.xlsx|Все файлы (*.*)|*.*",
-                Title = "Перечень технологических объектов (лист TEHOBJ)"
+                Filter = "Перечень тех.объектов (*.xls;*.xlsx;*.xlsm)|*.xls;*.xlsx;*.xlsm|" +
+                         "Книга Excel 97-2003 (*.xls)|*.xls|Книга Excel (*.xlsx;*.xlsm)|*.xlsx;*.xlsm|" +
+                         "Все файлы (*.*)|*.*",
+                Title = "Перечень технологических объектов (.xls 97-2003 / .xlsx, лист TEHOBJ)"
             };
             if (dlg.ShowDialog() != true) return;
             var file = _reader.Read(dlg.FileName);
@@ -639,7 +642,9 @@ namespace IO_PJT.ViewModels
                                  (file.Warnings.Count > 0 ? " — " + string.Join("; ", file.Warnings) : "");
             StatusText = file.Error.Length > 0
                 ? file.Error
-                : $"перечень открыт: строк {file.Count} (с Маркой: {file.WithMarka})";
+                : $"перечень открыт: строк {file.Count} (с Маркой: {file.WithMarka}), лист «{file.SheetName}»" +
+                  (file.SheetPickedByHeader ? $" — выбран по шапке F12 (листа {ScadaTechObjectReader.DefaultSheet} нет)" : "") +
+                  (file.Format.Length > 0 ? $", формат {file.Format}" : "");
             CommandManager.InvalidateRequerySuggested();
         }
         private void ShowScheme()

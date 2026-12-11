@@ -44,7 +44,7 @@
                           ToolTip="Генерация XML логических схем по шаблону (BufScadaPOUS): экземпляр = контур Loop IO_LIST, привязки «сигнал шаблона → строка TYPNO» задают марку, пагинация по InstancesPerFile экземпляров на файл — F65" />
                 <Separator />
                 <MenuItem Header="Генерация технологических объектов на POU..." Command="{Binding ScadaPouGenerationCommand}"
-                          ToolTip="Библиотека типов SCADA (экспорт .xml, SCADATA_VER 29) + перечень тех.объектов (.xlsx, лист TEHOBJ): типы → шаблоны схем (TEMPLATES) → примитивы CONTENTS/grprim, связи FP/LP/PL, состав ISA и каналы; схема шаблона открывается в окне предпросмотра POU — F142" />
+                          ToolTip="Библиотека типов SCADA (экспорт .xml, SCADATA_VER 29) + перечень тех.объектов (.xls 97-2003/.xlsx, лист TEHOBJ): типы → шаблоны схем (TEMPLATES) → примитивы CONTENTS/grprim, связи FP/LP/PL, состав ISA и каналы; схема шаблона открывается в окне предпросмотра POU — F142, форматы — F148" />
             </MenuItem>
             <MenuItem Header="_Справка">
                 <MenuItem Header="Руководство пользователя..." Click="Help_Click" />
