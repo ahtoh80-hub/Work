@@ -464,7 +464,7 @@ namespace IO_PJT.Smoke
             string spec = ReadRepoFile(@"IO_PJT\AI_SPEC.md");
             Check(spec.Contains("ScadaPouObjectService"), "F144: AI_SPEC описывает сервис объектов шаблонов");
             string appInfo = ReadRepoFile(@"IO_PJT\AppInfo.cs");
-            Check(appInfo.Contains("1.54"), "F144: версия программы 1.54");
+            Check(appInfo.Contains("1.55"), "F144: версия программы 1.55");
 
             // реальная библиотека (44 МБ) — если есть в рабочей папке
             string dir = Path.Combine("Work", "_Генерация POU по таблице техн.объектов");

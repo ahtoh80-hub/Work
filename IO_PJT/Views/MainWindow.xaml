@@ -23,6 +23,8 @@
                           ToolTip="F99: единое окно — обновление связей (полное/только пустые), запись M_-полей IO_LIST (F9.4), правила связывания MODBUS_LINK_RULES (F9.11) и проверка маски на теге" />
                 <Separator />
                 <MenuItem Header="История изменений..." Command="{Binding HistoryCommand}" />
+                <MenuItem Header="Аудит по полям (Excel)..." Command="{Binding AuditExportCommand}"
+                          ToolTip="F146: выгрузка результатов аудита «по полям» — книга «источник_Audit.xlsx»: первый лист «Сводка» (строка «поле — N» на каждое поле, клик открывает вкладку поля) и вкладка на каждое изменённое поле: Tag, было, стало, действие, дата, документ" />
             </MenuItem>
             <MenuItem Header="_Таблица">
                 <MenuItem Header="Создать таблицу с нуля..." Command="{Binding CreateTableCommand}" />
@@ -64,6 +66,8 @@
                 <Button Content="Заполнить M_bit из M_Address" Command="{Binding FillBitsFromAddressCommand}"
                         ToolTip="F113: для выбранных строк разобрать совмещённый M_Address «регистр+бит» (32.1, 32,1, 32_1) → M_Address=32, M_Bit=1" />
                 <Button Content="🕘 История" Command="{Binding HistoryCommand}" />
+                <Button Content="📊 Аудит по полям" Command="{Binding AuditExportCommand}"
+                        ToolTip="F146: книга «источник_Audit.xlsx» — сводка «поле — количество изменений» (клик по строке открывает вкладку поля) и вкладка на каждое изменённое поле" />
                 <Button Content="🗄 Архив IO_LIST_DEL" Command="{Binding DeletedArchiveCommand}"
                         ToolTip="F140: строки, перенесённые из таблицы при импорте (замена документа / «Заменить») — просмотр и восстановление в таблицу" />
                 <Separator />

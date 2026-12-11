@@ -84,6 +84,9 @@ namespace IO_PJT.ViewModels
         public RelayCommand ClearTableCommand { get; }
         /// <summary>F140: окно «Архив удалённых сигналов (IO_LIST_DEL)» — просмотр и восстановление строк.</summary>
         public RelayCommand DeletedArchiveCommand { get; }
+        /// <summary>F146.1: выгрузка аудита в Excel «по полям» прямо из главного окна —
+        /// окно истории открывается с уже запущенным диалогом сохранения книги.</summary>
+        public RelayCommand AuditExportCommand { get; }
         public RelayCommand ExportExcelCommand { get; }
         public RelayCommand OpenDatabaseCommand { get; }
         public RelayCommand CopyLogCommand { get; }
@@ -126,6 +129,9 @@ namespace IO_PJT.ViewModels
         /// <summary>F142: окно «Генерация технологических объектов на POU» (меню SCADA).</summary>
         public Action? OpenScadaPouGenerationWindow { get; set; }
         public Action? OpenHistoryWindow { get; set; }
+        /// <summary>F146.1: пункт меню/кнопка «Аудит по полям» — открыть окно истории сразу
+        /// с диалогом выгрузки «источник_Audit.xlsx» (строки сводки ведут на вкладки полей).</summary>
+        public Action? OpenAuditExportWindow { get; set; }
         /// <summary>F140: окно «Архив удалённых сигналов (IO_LIST_DEL)» — просмотр и восстановление строк.</summary>
         public Action? OpenDeletedArchiveWindow { get; set; }
         public Action<IoPoint, bool>? OpenCardWindow { get; set; }
@@ -171,6 +177,8 @@ namespace IO_PJT.ViewModels
             ClearTableCommand = new RelayCommand(ClearTable, () => _services.Creator.TableExists(_services.CurrentTable));
             // F140: архив перенесённых строк (F138) — окно просмотра и восстановления в таблицу
             DeletedArchiveCommand = new RelayCommand(() => OpenDeletedArchiveWindow?.Invoke());
+            // F146.1: выгрузка аудита по полям доступна и из главного окна (окно истории не нужно искать)
+            AuditExportCommand = new RelayCommand(() => OpenAuditExportWindow?.Invoke());
             ExportExcelCommand = new RelayCommand(ExportExcel, () => Points.Count > 0);
             OpenDatabaseCommand = new RelayCommand(OpenDatabase);
             CopyLogCommand = new RelayCommand(CopyLog, () => LogEntries.Count > 0);

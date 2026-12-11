@@ -88,6 +88,31 @@ namespace IO_PJT.Models
         /// <summary>Ограничение длины основы имени файла (удобство и длина пути Windows).</summary>
         private const int MaxFileStemLength = 100;
 
+        /// <summary>F146.1: строка шапки таблицы сводки на первом листе (данные — со следующей).</summary>
+        public const int SummaryHeaderRow = 6;
+
+        /// <summary>F146.1: первая строка данных сводки — по строке на поле.</summary>
+        public const int SummaryFirstRow = SummaryHeaderRow + 1;
+
+        /// <summary>F146.1: подпись строки итогов внизу сводки.</summary>
+        public const string TotalPrefix = "Итого";
+
+        /// <summary>F146.1: шапка таблицы сводки: первая колонка — кликабельная строка «поле — N»,
+        /// далее счётчики действий и имя вкладки поля (всего 12 колонок).</summary>
+        public static readonly string[] SummaryHeaders =
+        {
+            "Поле — изменений", "Insert", "Update", "Delete", "CriticalError", "MarkedDelete",
+            "TagCleaned", "Duplicate", "ModbusWarning", "ModbusError", "Restore", "Вкладка"
+        };
+
+        /// <summary>F146.1: порядок счётчиков действий в колонках 2…11 сводки — тот же, что в шапке.</summary>
+        public static readonly AuditAction[] SummaryActions =
+        {
+            AuditAction.Insert, AuditAction.Update, AuditAction.Delete, AuditAction.CriticalError,
+            AuditAction.MarkedDelete, AuditAction.TagCleaned, AuditAction.Duplicate,
+            AuditAction.ModbusWarning, AuditAction.ModbusError, AuditAction.Restore
+        };
+
         private static readonly string[] KnownExtensions = { ".xlsx", ".xlsm", ".xlsb", ".xls", ".accdb", ".mdb" };
 
         /// <summary>F146: сгруппировать записи аудита по полю. Порядок групп — по убыванию количества
@@ -121,6 +146,21 @@ namespace IO_PJT.Models
         public static string SummaryText(IEnumerable<AuditFieldGroup>? groups) =>
             string.Join(Environment.NewLine,
                 (groups ?? Enumerable.Empty<AuditFieldGroup>()).Select(g => g.SummaryLine));
+
+        /// <summary>F146.1: подпись над таблицей сводки. Excel допускает ОДНУ гиперссылку на ячейку
+        /// (внутри части текста ссылку задать нельзя), поэтому «поле — N» выводится отдельной
+        /// кликабельной строкой на каждое поле, а не одной многострочной ячейкой.</summary>
+        public static string SummaryHeaderText(int fieldCount) =>
+            "Изменения по полям — клик по строке «поле — N» открывает вкладку этого поля" +
+            (fieldCount > 0 ? $" (полей: {fieldCount})" : "");
+
+        /// <summary>F146.1: подпись строки итогов сводки — «Итого — N».</summary>
+        public static string TotalLine(IEnumerable<AuditFieldGroup>? groups) =>
+            $"{TotalPrefix} — {(groups ?? Enumerable.Empty<AuditFieldGroup>()).Sum(g => g.Total)}";
+
+        /// <summary>F146.1: сумма строк группы с указанным действием по всем полям (итоговая строка).</summary>
+        public static int TotalOf(IEnumerable<AuditFieldGroup>? groups, AuditAction action) =>
+            (groups ?? Enumerable.Empty<AuditFieldGroup>()).Sum(g => g.CountOf(action));
 
         /// <summary>F146: имя листа поля — запрещённые Excel символы заменяются на «_», имя
         /// обрезается до 31 символа, пустое имя становится «(без поля)».</summary>

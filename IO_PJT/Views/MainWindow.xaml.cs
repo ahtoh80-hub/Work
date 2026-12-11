@@ -34,7 +34,8 @@ namespace IO_PJT.Views
             _vm.OpenScadaModbusBlocksWindow = ShowScadaModbusBlocks;
             _vm.OpenScadaAlgoInstancesWindow = ShowScadaAlgoInstances;
             _vm.OpenScadaPouGenerationWindow = ShowScadaPouGeneration; // F142: библиотека SCADA + TEHOBJ
-            _vm.OpenHistoryWindow = ShowHistory;
+            _vm.OpenHistoryWindow = () => ShowHistory(false);
+            _vm.OpenAuditExportWindow = () => ShowHistory(true); // F146.1: сразу диалог выгрузки по полям
             _vm.OpenDeletedArchiveWindow = ShowDeletedArchive; // F140: архив IO_LIST_DEL + восстановление
             _vm.OpenCardWindow = ShowCard;
             _vm.OpenCreateTableDialog = ShowCreateTable;
@@ -113,8 +114,10 @@ namespace IO_PJT.Views
             _vm.Refresh(); // данные не меняются — только генерация XML
         }
 
-        /// <summary>Окно истории изменений (F7) + окно «Формирование отчёта» (F7.8).</summary>
-        private void ShowHistory()
+        /// <summary>Окно истории изменений (F7) + окно «Формирование отчёта» (F7.8).
+        /// F146.1: при exportByFields окно открывается немодально и сразу запускает выгрузку
+        /// «по полям» — диалог сохранения получает владельцем окно истории, а не главное окно.</summary>
+        private void ShowHistory(bool exportByFields)
         {
             var vm = new HistoryViewModel(_vm.Services);
             vm.OpenReport = (rows, filterText) =>
@@ -123,7 +126,14 @@ namespace IO_PJT.Views
                 report.ShowDialog();
             };
             var window = new HistoryWindow { DataContext = vm, Owner = this };
-            window.ShowDialog();
+            if (!exportByFields)
+            {
+                window.ShowDialog();
+                return;
+            }
+            window.Show();
+            window.Dispatcher.BeginInvoke(new Action(() => vm.ExportByFieldsCommand.Execute(null)),
+                System.Windows.Threading.DispatcherPriority.Background);
         }
 
         /// <summary>F140: окно «Архив удалённых сигналов (IO_LIST_DEL)» — просмотр архива перенесённых

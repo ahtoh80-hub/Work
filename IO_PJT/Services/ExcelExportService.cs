@@ -103,11 +103,11 @@ namespace IO_PJT.Services
             wb.SaveAs(filePath);
         }
 
-        /// <summary>F146: выгрузка аудита «по полям» — первый лист «Сводка» с многострочной ячейкой
-        /// «поле — количество изменений» и таблицей действий, далее по листу на каждое изменённое
-        /// поле («Tag | Поле | Было | Стало | Действие | Дата | Файл | Вкладка»). Переход на вкладку
-        /// поля — внутренней гиперссылкой (Excel допускает одну ссылку на ячейку, поэтому ссылками
-        /// служат ячейки таблицы, а не строки сводного текста).</summary>
+        /// <summary>F146/F146.1: выгрузка аудита «по полям» — первый лист «Сводка» с таблицей
+        /// «поле — количество изменений» (каждая строка — кликабельная ссылка на вкладку поля,
+        /// т.к. Excel допускает одну гиперссылку на ячейку), итогами по действиям и ссылками,
+        /// далее по листу на каждое изменённое поле («Tag | Поле | Было | Стало | Действие | Дата |
+        /// Файл | Вкладка»).</summary>
         public AuditFieldExportResult ExportAuditByFields(IEnumerable<AuditRecord> rows,
                                                           string sourceName, string filterText, string filePath)
         {
@@ -124,18 +124,10 @@ namespace IO_PJT.Services
             summary.Cell(2, 1).Value = filterText;
             summary.Cell(3, 1).Value =
                 $"Записей: {total} · полей: {groups.Count} · выгружено: {DateTime.Now:yyyy-MM-dd HH:mm}";
-            summary.Cell(5, 1).Value =
-                "Сводка: поле — количество изменений (клик по полю в таблице ниже открывает вкладку поля)";
+            summary.Cell(5, 1).Value = AuditFieldExport.SummaryHeaderText(groups.Count);
             summary.Cell(5, 1).Style.Font.Bold = true;
 
-            // Требование: сводка одной ячейкой, но с разными строками внутри неё
-            var textCell = summary.Cell(6, 1);
-            textCell.Value = groups.Count == 0 ? "Изменений нет" : AuditFieldExport.SummaryText(groups);
-            textCell.Style.Alignment.WrapText = true;
-            textCell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
-            summary.Row(6).Height = Math.Min(409, Math.Max(20, Math.Max(1, groups.Count) * 15));
-
-            FillAuditSummaryTable(summary, fieldSheets, 8);
+            FillAuditSummaryTable(summary, fieldSheets, AuditFieldExport.SummaryHeaderRow);
             foreach (var (group, sheet) in fieldSheets)
                 FillAuditFieldSheet(sheet, group, sourceName, filterText, summary);
 
@@ -148,13 +140,12 @@ namespace IO_PJT.Services
             };
         }
 
-        /// <summary>F146: таблица сводки — счётчики по действиям и внутренние ссылки на вкладки полей.</summary>
+        /// <summary>F146/F146.1: таблица сводки — по строке на поле: «поле — N» (гиперссылка на
+        /// вкладку поля), счётчики действий, имя вкладки (тоже ссылка) и строка итогов.</summary>
         private static void FillAuditSummaryTable(IXLWorksheet summary,
             List<(AuditFieldGroup Group, IXLWorksheet Sheet)> fieldSheets, int headerRow)
         {
-            string[] headers = { "Поле", "Изменений", "Insert", "Update", "Delete", "CriticalError",
-                                 "MarkedDelete", "TagCleaned", "Duplicate", "ModbusWarning", "ModbusError",
-                                 "Restore", "Вкладка" };
+            string[] headers = AuditFieldExport.SummaryHeaders;
             for (int i = 0; i < headers.Length; i++)
                 summary.Cell(headerRow, i + 1).Value = headers[i];
             summary.Row(headerRow).Style.Font.Bold = true;
@@ -163,31 +154,39 @@ namespace IO_PJT.Services
             int r = headerRow + 1;
             foreach (var (g, sheet) in fieldSheets)
             {
-                summary.Cell(r, 1).Value = g.Field;
-                summary.Cell(r, 2).Value = g.Total;
-                summary.Cell(r, 3).Value = g.InsertCount;
-                summary.Cell(r, 4).Value = g.UpdateCount;
-                summary.Cell(r, 5).Value = g.DeleteCount;
-                summary.Cell(r, 6).Value = g.CriticalErrorCount;
-                summary.Cell(r, 7).Value = g.MarkedDeleteCount;
-                summary.Cell(r, 8).Value = g.TagCleanedCount;
-                summary.Cell(r, 9).Value = g.DuplicateCount;
-                summary.Cell(r, 10).Value = g.ModbusWarningCount;
-                summary.Cell(r, 11).Value = g.ModbusErrorCount;
-                summary.Cell(r, 12).Value = g.RestoreCount;
-                summary.Cell(r, 13).Value = g.SheetName;
+                // F146.1: строка сводки «поле — количество изменений» — кликабельна целиком
+                summary.Cell(r, 1).Value = g.SummaryLine;
+                summary.Cell(r, 1).Style.Font.Bold = true;
+                for (int i = 0; i < AuditFieldExport.SummaryActions.Length; i++)
+                    summary.Cell(r, i + 2).Value = g.CountOf(AuditFieldExport.SummaryActions[i]);
+                summary.Cell(r, headers.Length).Value = g.SheetName;
 
                 var target = sheet.Cell(1, 1);
                 LinkCell(summary.Cell(r, 1), new XLHyperlink(target) { Tooltip = $"Изменения поля {g.Field}" });
-                LinkCell(summary.Cell(r, 13), new XLHyperlink(target) { Tooltip = "Перейти на вкладку поля" });
+                LinkCell(summary.Cell(r, headers.Length), new XLHyperlink(target) { Tooltip = "Перейти на вкладку поля" });
                 r++;
             }
+
+            if (fieldSheets.Count == 0)
+            {
+                summary.Cell(r, 1).Value = "Изменений нет";
+            }
+            else
+            {
+                summary.Cell(r, 1).Value = AuditFieldExport.TotalLine(fieldSheets.Select(x => x.Group));
+                summary.Cell(r, 1).Style.Font.Bold = true;
+                for (int i = 0; i < AuditFieldExport.SummaryActions.Length; i++)
+                    summary.Cell(r, i + 2).Value = AuditFieldExport.TotalOf(
+                        fieldSheets.Select(x => x.Group), AuditFieldExport.SummaryActions[i]);
+                summary.Range(r, 1, r, headers.Length).Style.Fill.BackgroundColor = XLColor.FromHtml("#F2F2F2");
+                summary.Range(r, 1, r, headers.Length).Style.Font.Bold = true;
+            }
+
             if (fieldSheets.Count > 0) summary.Range(headerRow, 1, r - 1, headers.Length).SetAutoFilter();
             summary.SheetView.FreezeRows(headerRow);
             summary.Column(1).Width = 34;
-            summary.Column(2).Width = 11;
-            for (int c = 3; c <= 12; c++) summary.Column(c).Width = 13;
-            summary.Column(13).Width = 22;
+            for (int c = 2; c <= headers.Length - 1; c++) summary.Column(c).Width = 13;
+            summary.Column(headers.Length).Width = 22;
         }
 
         /// <summary>F146: вкладка поля — «Tag | Поле | Было | Стало | Действие | Дата | Файл | Вкладка»,
