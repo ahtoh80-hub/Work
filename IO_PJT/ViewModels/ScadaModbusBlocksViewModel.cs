@@ -861,7 +861,13 @@ namespace IO_PJT.ViewModels
                     var cur = DataOutTemplates.FirstOrDefault(
                         old => string.Equals(t.Name, old.Name, StringComparison.OrdinalIgnoreCase));
                     if (cur == null) DataOutTemplates.Add(t);
-                    else { cur.Id = t.Id; cur.Body = t.Body; cur.FilePath = t.FilePath; cur.Mode = t.Mode; } // F119.9
+                    // F149: версия и время импорта тоже обновляем — раньше перечень
+                    // «Data-шаблоны» показывал значения, прочитанные при открытии окна
+                    else
+                    {
+                        cur.Id = t.Id; cur.Body = t.Body; cur.FilePath = t.FilePath; cur.Mode = t.Mode; // F119.9
+                        cur.Version = t.Version; cur.SavedAt = t.SavedAt;
+                    }
                 }
 
                 // 2) список имён для грида Typno: те же поштучные Add/Remove (без Clear).
@@ -993,9 +999,17 @@ namespace IO_PJT.ViewModels
                 var kind = r.IsWrite
                     ? _s.ModbusBlocks.SaveDataInTemplate(name, text, null, version)
                     : _s.ModbusBlocks.SaveDataOutTemplate(name, text, null, version);
+                // F149: тело заменено — из маппинга объектов убираем строки исчезнувших
+                // объектов (совпавшие по имени сохраняют колонку/литерал/режим)
+                int removedVars = PruneTemplateVarsForBody(name, text, kind, out string parseError);
+                if (parseError.Length > 0)
+                    _s.Log.Warn($"F149: «{name}» — объекты нового тела не разобраны ({parseError}); " +
+                                "маппинг объектов не чистился");
                 LoadAlgoTemplateList();
                 LoadDataOutTemplateList();
                 LoadDataInTemplateList();
+                FillDataTemplateVarsCore(true); // F149: объекты нового тела — без модальных окон
+                DataTemplateVarsView?.Refresh();
                 string expectedKind = kind switch
                 {
                     ScadaDataOutXmlService.TemplateKind.Logic => "логика",
@@ -1018,6 +1032,9 @@ namespace IO_PJT.ViewModels
                 StatusText = (kind == ScadaDataOutXmlService.TemplateKind.Logic
                     ? $"Логический шаблон «{r.Name}» сохранён в SCADA_ALGO_TEMPLATES (в data-шаблоны не пишется)."
                     : $"Шаблон «{r.Name}» сохранён в {where} (версия обновлена).")
+                    + (removedVars > 0
+                        ? $" Из маппинга объектов удалено {removedVars}: таких объектов нет в новом теле."
+                        : "")
                     + (fixNote.Length > 0 ? $" {fixNote}." : "");
             }
             catch (TemplateXmlException txe)
@@ -2966,9 +2983,8 @@ namespace IO_PJT.ViewModels
                     DataOutTemplateNames.Add(t.Name);
         }
 
-        /// <summary>F31/F119: «Открыть шаблон из файла…» — вид шаблона определяется по телу
-        /// (логика → SCADA_ALGO_TEMPLATES, DataIn → запись, DataOut → чтение); файл
-        /// сохраняется в БД и появляется в объединённом перечне (выбирается).</summary>
+        /// <summary>F31/F149: «Из файла…» — выбор XML-файла; импорт делает
+        /// <see cref="ImportDataTemplateFile"/> (тестируемая часть без диалога).</summary>
         private void OpenDataTemplate()
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
@@ -2976,12 +2992,101 @@ namespace IO_PJT.ViewModels
                 Filter = "XML шаблон привязок (*.xml)|*.xml|Все файлы (*.*)|*.*"
             };
             if (dlg.ShowDialog() != true) return;
+            ImportDataTemplateFile(dlg.FileName);
+        }
+
+        /// <summary>F149: подтверждение замены уже существующего шаблона (диалог Да/Нет).
+        /// По умолчанию — MessageBox; смоук-тест подменяет обработчик, чтобы проверить отказ
+        /// («Нет») и согласие («Да») без UI.</summary>
+        public Func<string, bool> ConfirmTemplateReplace { get; set; } = DefaultConfirmReplace;
+
+        private static bool DefaultConfirmReplace(string question) =>
+            System.Windows.MessageBox.Show(question, "Замена шаблона",
+                System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question)
+                == System.Windows.MessageBoxResult.Yes;
+
+        /// <summary>F149: текст вопроса о замене: что уже есть, что станет и что будет
+        /// с маппингом объектов (совпадение имён сохраняет колонку/литерал/режим).</summary>
+        public static string ReplaceTemplateQuestion(string name, string oldKind, int oldVersion,
+            string oldSavedAt, string newKind, int newVersion)
+        {
+            string was = $"{oldKind}, версия {oldVersion}" +
+                         (string.IsNullOrWhiteSpace(oldSavedAt) ? "" : $", сохранён {oldSavedAt.Trim()}");
+            return $"Шаблон «{name}» уже есть в перечне ({was}).\n\n" +
+                   $"Заменить старый шаблон новым ({newKind}, версия {newVersion})?\n\n" +
+                   "При замене: тело шаблона и файл-источник обновятся, версия и время импорта станут " +
+                   "новыми; маппинг объектов сохранится только у объектов с такими же именами — " +
+                   "строки объектов, которых нет в новом шаблоне, будут удалены.";
+        }
+
+        /// <summary>F149: максимальная версия шаблона по перечням (ALGO/DATAOUT/DATAIN) —
+        /// база для «версия станет N» в вопросе о замене (ревизия сквозная).</summary>
+        public int MaxTemplateVersionOf(string name)
+        {
+            string n = (name ?? "").Trim();
+            int max = 0;
+            foreach (var t in AlgoTemplates.Where(t => string.Equals((t.Name ?? "").Trim(), n, StringComparison.OrdinalIgnoreCase)))
+                max = Math.Max(max, t.Version);
+            foreach (var t in DataOutTemplates.Where(t => string.Equals((t.Name ?? "").Trim(), n, StringComparison.OrdinalIgnoreCase)))
+                max = Math.Max(max, t.Version);
+            foreach (var t in DataInTemplates.Where(t => string.Equals((t.Name ?? "").Trim(), n, StringComparison.OrdinalIgnoreCase)))
+                max = Math.Max(max, t.Version);
+            return max;
+        }
+
+        /// <summary>F149: объекты НОВОГО тела шаблона — имена, которые остаются в маппинге
+        /// (объекты + текстовые «(Text)», F38/F44). Пустой набор — тело не разобрано:
+        /// маппинг не чистим, причина в <paramref name="error"/>.</summary>
+        public HashSet<string> VarsOfTemplateBody(string body, out string error)
+        {
+            var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var o in _dataOut.ParseTemplateObjects(body, out error))
+            {
+                string v = (o.Name ?? "").Trim();
+                if (v.Length > 0) allowed.Add(v);
+            }
+            foreach (string t in _dataOut.ParseTextObjects(body))
+            {
+                string v = (t ?? "").Trim();
+                if (v.Length > 0) allowed.Add(v);
+            }
+            return allowed;
+        }
+
+        /// <summary>F149: замена шаблона — из маппинга объектов удаляются строки объектов,
+        /// которых нет в новом теле (скоуп по виду шаблона). Возвращает число удалённых строк;
+        /// при неразобранном теле — 0 (маппинг не теряем) и причина в <paramref name="error"/>.</summary>
+        public int PruneTemplateVarsForBody(string name, string body,
+            ScadaDataOutXmlService.TemplateKind kind, out string error)
+        {
+            string scope = kind switch
+            {
+                ScadaDataOutXmlService.TemplateKind.Logic => ScadaTemplateStore.ScopeLogic,
+                ScadaDataOutXmlService.TemplateKind.Write => ScadaTemplateStore.ScopeDataIn,
+                _ => ScadaTemplateStore.ScopeDataOut
+            };
+            var allowed = VarsOfTemplateBody(body, out error);
+            if (allowed.Count == 0) return 0;
+            return _s.ModbusBlocks.PruneTemplateVars(scope, name, allowed);
+        }
+
+
+        /// <summary>F31: «В редактор» — тело строки перечня: чтение → редактор привязок
+        /// Data_Out (режим «Код»); запись → сводка (генерация цепочек записи автоматическая).</summary>
+        /// <summary>F31/F119/F149: импорт data-шаблона из XML-файла. Вид шаблона определяется
+        /// по телу (логика → SCADA_ALGO_TEMPLATES, DataIn → запись, DataOut → чтение). Если
+        /// шаблон с таким именем уже есть в перечне — спрашиваем о замене; при замене версия
+        /// и время импорта обновляются, а из маппинга объектов удаляются строки объектов,
+        /// которых нет в новом теле (совпавшие по имени сохраняют колонку/литерал/режим).
+        /// false — импорт отменён (в БД ничего не записано).</summary>
+        public bool ImportDataTemplateFile(string path)
+        {
             try
             {
                 // F129: декодирование файла (UTF-8/смешанная cp1251) + проверка недопустимых
                 // для XML символов с окном-отчётом; импорт без решения пользователя не идёт
-                string body = XmlTextGuard.ReadTextFile(dlg.FileName, out var textReport);
-                string name = Path.GetFileNameWithoutExtension(dlg.FileName);
+                string body = XmlTextGuard.ReadTextFile(path, out var textReport);
+                string name = Path.GetFileNameWithoutExtension(path);
                 if (textReport.Notes.Count > 0)
                     _s.Log.Info($"F129: «{name}»: {string.Join("; ", textReport.Notes)}");
                 if (!TemplateXmlUi.ConfirmOrFix(name, ref body, out string fixNote))
@@ -2989,10 +3094,10 @@ namespace IO_PJT.ViewModels
                     var rep = XmlTextGuard.Validate(body);
                     string why = rep.HasIssues ? rep.Message
                         : (textReport.Error.Length > 0 ? textReport.Error : "XML не разбирается");
-                    _s.Log.Error($"F129: импорт data-шаблона «{name}» отменён — {why} ({dlg.FileName})");
+                    _s.Log.Error($"F129: импорт data-шаблона «{name}» отменён — {why} ({path})");
                     StatusText = $"Импорт шаблона «{name}» отменён: {why}. " +
                                  "Шаблон в БД не записан (отчёт — в журнале).";
-                    return;
+                    return false;
                 }
                 if (fixNote.Length > 0)
                 {
@@ -3000,34 +3105,88 @@ namespace IO_PJT.ViewModels
                     StatusText = $"Импорт «{name}»: {fixNote}.";
                 }
                 var kind = ScadaDataOutXmlService.ClassifyTemplate(body);
-                if (kind == ScadaDataOutXmlService.TemplateKind.Write)
-                    _s.ModbusBlocks.SaveDataInTemplate(name, body, dlg.FileName);
-                else
-                    _s.ModbusBlocks.SaveDataOutTemplate(name, body, dlg.FileName); // логика уйдёт в ALGO
+                string newKind = kind switch
+                {
+                    ScadaDataOutXmlService.TemplateKind.Logic => "логика",
+                    ScadaDataOutXmlService.TemplateKind.Write => "запись",
+                    _ => "чтение"
+                };
+                // F149: шаблон с таким именем уже есть — спрашиваем о замене (раньше молча
+                // перезаписывали тело: в перечне оставались старые версия/время и объекты)
+                var existing = DataTemplates.FirstOrDefault(r =>
+                    string.Equals((r.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase));
+                if (existing != null)
+                {
+                    int newVersion = MaxTemplateVersionOf(name) + 1;
+                    if (!ConfirmTemplateReplace(ReplaceTemplateQuestion(name, existing.Kind,
+                            existing.Version, existing.SavedAt, newKind, newVersion)))
+                    {
+                        _s.Log.Info($"F149: импорт «{name}» отменён — шаблон уже есть " +
+                                    $"({existing.Kind}, версия {existing.Version}); файл {path}");
+                        StatusText = $"Импорт отменён: шаблон «{name}» уже есть в перечне " +
+                                     $"({existing.Kind}, версия {existing.Version}); старое тело сохранено.";
+                        return false;
+                    }
+                }
+                int varsBefore = DataTemplateVars.Count(r =>
+                    string.Equals((r.TemplateName ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase));
+                var actualKind = kind == ScadaDataOutXmlService.TemplateKind.Write
+                    ? _s.ModbusBlocks.SaveDataInTemplate(name, body, path)
+                    : _s.ModbusBlocks.SaveDataOutTemplate(name, body, path); // логика уйдёт в ALGO
+                // F149: замена — «старый шаблон удаляется полностью»: объекты, которых нет
+                // в новом теле, из маппинга удаляются (совпавшие по имени остаются)
+                int removedVars = PruneTemplateVarsForBody(name, body, actualKind, out string parseError);
                 LoadAlgoTemplateList();
                 LoadDataOutTemplateList();
                 LoadDataInTemplateList();
-                string kindText = kind == ScadaDataOutXmlService.TemplateKind.Logic ? "логика (SCADA_ALGO_TEMPLATES)"
-                    : kind == ScadaDataOutXmlService.TemplateKind.Write ? "запись DataIn"
-                    : "чтение DataOut";
+                int varsKept = DataTemplateVars.Count(r =>
+                    string.Equals((r.TemplateName ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase));
+                FillDataTemplateVarsCore(true); // F33/F149: объекты нового тела — без модальных окон
+                int addedVars = Math.Max(0, DataTemplateVars.Count(r =>
+                    string.Equals((r.TemplateName ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)) - varsKept);
+                DataTemplateVarsView?.Refresh();
+                string kindText = actualKind == ScadaDataOutXmlService.TemplateKind.Logic
+                    ? "логика (SCADA_ALGO_TEMPLATES)"
+                    : actualKind == ScadaDataOutXmlService.TemplateKind.Write
+                        ? "запись DataIn"
+                        : "чтение DataOut";
                 SelectedDataTemplate = DataTemplates.FirstOrDefault(r =>
                     string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase) &&
-                    ((r.IsLogic && kind == ScadaDataOutXmlService.TemplateKind.Logic) ||
-                     r.IsWrite == (kind == ScadaDataOutXmlService.TemplateKind.Write) && !r.IsLogic));
-                StatusText = $"Шаблон ({kindText}) залит: «{name}» ({body.Length} симв.) — сохранён в БД и добавлен в перечень."
-                             + (fixNote.Length > 0 ? $" {fixNote}." : "");
-                _s.Log.Info($"F31: data-шаблон из файла сохранён «{name}» ({kindText}; {dlg.FileName})");
+                    ((r.IsLogic && actualKind == ScadaDataOutXmlService.TemplateKind.Logic) ||
+                     r.IsWrite == (actualKind == ScadaDataOutXmlService.TemplateKind.Write) && !r.IsLogic));
+                var row = DataTemplates.FirstOrDefault(r =>
+                    string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase));
+                string versionText = row != null ? $"версия {row.Version}, сохранён {row.SavedAt}" : "";
+                // F149: что стало с маппингом объектов — видно в статусе окна
+                string mapText = removedVars > 0 || addedVars > 0 || varsKept > 0
+                    ? $" Маппинг объектов: оставлено {varsKept} (имена совпали), " +
+                      $"удалено {Math.Max(0, varsBefore - varsKept)}, добавлено {addedVars} новых — " +
+                      "проверьте и нажмите «Сохранить маппинг объектов»."
+                    : "";
+                if (parseError.Length > 0)
+                    _s.Log.Warn($"F149: «{name}» — объекты нового тела не разобраны ({parseError}); " +
+                                "маппинг объектов не чистился");
+                StatusText = (existing != null ? "Шаблон заменён" : "Шаблон залит") +
+                             $": «{name}» ({kindText}{(versionText.Length > 0 ? ", " + versionText : "")}; " +
+                             $"{body.Length} симв.)" +
+                             (existing != null
+                                 ? $" — прежняя ревизия {existing.Version} заменена."
+                                 : " — добавлен в перечень.") +
+                             mapText + (fixNote.Length > 0 ? $" {fixNote}." : "");
+                _s.Log.Info($"F149/F31: data-шаблон «{name}» сохранён из файла ({kindText}; {path}); " +
+                            $"{(existing != null ? "замена" : "новый")}, {versionText}, " +
+                            $"маппинг: удалено {removedVars}, добавлено {addedVars}");
+                return true;
             }
             catch (Exception ex)
             {
                 string msg = DbProbe.ClassifyMessage(ex.Message);
                 _s.Log.Error($"F31: ошибка открытия data-шаблона: {msg}");
                 StatusText = $"Ошибка открытия шаблона: {msg}";
+                return false;
             }
         }
 
-        /// <summary>F31: «В редактор» — тело строки перечня: чтение → редактор привязок
-        /// Data_Out (режим «Код»); запись → сводка (генерация цепочек записи автоматическая).</summary>
         /// <summary>F128: тело data-шаблона по строке перечня (ALGO → DATAOUT → DATAIN) —
         /// для окна предпросмотра POU.</summary>
         public string? TemplateBodyOf(MbDataTemplateRow? row)
@@ -3083,6 +3242,8 @@ namespace IO_PJT.ViewModels
 
         /// <summary>F31: «Из файла…» — мастер-шаблон пакетов из XML-файла в SCADA_MASTER_TEMPLATES
         /// (Protocol — эвристика по имени: «RTU» → RTU, иначе TCP; шаблон становится выбранным).</summary>
+        /// <summary>F31/F149: «Из файла…» — выбор XML-файла мастер-шаблона; импорт делает
+        /// <see cref="ImportMasterTemplateFile"/> (тестируемая часть без диалога).</summary>
         private void OpenMasterTemplate()
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
@@ -3090,11 +3251,20 @@ namespace IO_PJT.ViewModels
                 Filter = "XML шаблон пакетов (*.xml)|*.xml|Все файлы (*.*)|*.*"
             };
             if (dlg.ShowDialog() != true) return;
+            ImportMasterTemplateFile(dlg.FileName);
+        }
+
+        /// <summary>F31/F149: импорт мастер-шаблона пакетов из XML-файла в
+        /// SCADA_MASTER_TEMPLATES (Protocol — эвристика по имени: «RTU» → RTU, иначе TCP;
+        /// шаблон становится выбранным). Если мастер-шаблон с таким именем уже есть —
+        /// спрашиваем о замене; при замене версия и время импорта обновляются.</summary>
+        public bool ImportMasterTemplateFile(string path)
+        {
             try
             {
                 // F129: декодирование + проверка недопустимых символов XML (окно с отчётом)
-                string body = XmlTextGuard.ReadTextFile(dlg.FileName, out var textReport);
-                string name = Path.GetFileNameWithoutExtension(dlg.FileName);
+                string body = XmlTextGuard.ReadTextFile(path, out var textReport);
+                string name = Path.GetFileNameWithoutExtension(path);
                 if (textReport.Notes.Count > 0)
                     _s.Log.Info($"F129: мастер-шаблон «{name}»: {string.Join("; ", textReport.Notes)}");
                 if (!TemplateXmlUi.ConfirmOrFix(name, ref body, out string fixNote))
@@ -3102,12 +3272,26 @@ namespace IO_PJT.ViewModels
                     var rep = XmlTextGuard.Validate(body);
                     string why = rep.HasIssues ? rep.Message
                         : (textReport.Error.Length > 0 ? textReport.Error : "XML не разбирается");
-                    _s.Log.Error($"F129: импорт мастер-шаблона «{name}» отменён — {why} ({dlg.FileName})");
+                    _s.Log.Error($"F129: импорт мастер-шаблона «{name}» отменён — {why} ({path})");
                     StatusText = $"Импорт мастер-шаблона «{name}» отменён: {why}. В БД не записан.";
-                    return;
+                    return false;
                 }
                 if (fixNote.Length > 0) _s.Log.Warn($"F129: мастер-шаблон «{name}»: {fixNote}");
-                _s.ModbusBlocks.SaveMasterTemplate(name, body, "", dlg.FileName);
+                // F149: мастер-шаблон с таким именем уже есть — спрашиваем о замене
+                var existing = MasterTemplates.FirstOrDefault(t =>
+                    string.Equals((t.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase));
+                if (existing != null &&
+                    !ConfirmTemplateReplace(ReplaceTemplateQuestion(name,
+                        $"мастер-шаблон {existing.Protocol}", existing.Version, existing.SavedAt,
+                        $"мастер-шаблон {existing.Protocol}", existing.Version + 1)))
+                {
+                    _s.Log.Info($"F149: импорт мастер-шаблона «{name}» отменён — он уже есть " +
+                                $"(версия {existing.Version}); файл {path}");
+                    StatusText = $"Импорт отменён: мастер-шаблон «{name}» уже есть в перечне " +
+                                 $"(версия {existing.Version}); старое тело сохранено.";
+                    return false;
+                }
+                _s.ModbusBlocks.SaveMasterTemplate(name, body, "", path);
                 LoadMasterTemplateList();
                 SelectedMasterTemplate = MasterTemplates.FirstOrDefault(t =>
                     string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -3129,18 +3313,22 @@ namespace IO_PJT.ViewModels
                     RefreshActiveTemplateText();
                     assigned = true;
                 }
-                StatusText = $"Мастер-шаблон «{name}» ({protocol}) залит в БД" +
+                StatusText = (existing != null ? $"Мастер-шаблон «{name}» ({protocol}) заменён" 
+                                               : $"Мастер-шаблон «{name}» ({protocol}) залит в БД") +
                              (assigned ? " и назначен основным для своего протокола."
                                        : " — чтобы использовать его по умолчанию, нажмите «Сделать основным».") +
+                             (existing != null ? $" Прежняя ревизия {existing.Version} заменена." : "") +
                              (fixNote.Length > 0 ? $" {fixNote}." : "");
-                _s.Log.Info($"F31: мастер-шаблон из файла сохранён «{name}» ({dlg.FileName}); " +
-                            $"основной {(assigned ? "назначен" : "не менялся")}");
+                _s.Log.Info($"F31/F149: мастер-шаблон из файла сохранён «{name}» ({path}); " +
+                            $"{(existing != null ? "замена" : "новый")}; основной {(assigned ? "назначен" : "не менялся")}");
+                return true;
             }
             catch (Exception ex)
             {
                 string msg = DbProbe.ClassifyMessage(ex.Message);
                 _s.Log.Error($"F31: ошибка открытия мастер-шаблона: {msg}");
                 StatusText = $"Ошибка открытия мастер-шаблона: {msg}";
+                return false;
             }
         }
         /// <summary>F22: «Удалить» мастер-шаблон (подтверждение; настройки TCP/RTU-выбора
@@ -3411,7 +3599,11 @@ namespace IO_PJT.ViewModels
         /// 31/34 вне цепочки источников; функции — вне таблицы); заведённые строки
         /// (шаблон + объект) не затираются. F34: объекты включают блок-приёмник (DCSTAG);
         /// текущий шаблон редактора обходится, даже если не сохранён в перечне.</summary>
-        private void FillDataTemplateVars()
+        private void FillDataTemplateVars() => FillDataTemplateVarsCore(false);
+
+        /// <summary>F149: ядро «Заполнить из шаблонов» с «тихим» режимом для импорта/замены
+        /// шаблона (не перебивает статус замены и не показывает модальные окна).</summary>
+        private int FillDataTemplateVarsCore(bool quiet)
         {
             try
             {
@@ -3497,6 +3689,7 @@ namespace IO_PJT.ViewModels
                     : "";
                 if (problemText.Length > 0)
                     _s.Log.Warn($"F129: «Заполнить из шаблонов» — {problemText}");
+                if (quiet) return added; // F149: тихий режим — статус замены не перебиваем
                 StatusText = added > 0
                     ? $"Объектов data-шаблонов добавлено: {added} (всего {DataTemplateVars.Count}). " +
                       "Задайте колонку/шаблон или литерал и «Сохранить маппинг объектов»." +
@@ -3513,12 +3706,14 @@ namespace IO_PJT.ViewModels
                         "предлагается замена на \\b.",
                         "Объекты data-шаблонов", System.Windows.MessageBoxButton.OK,
                         System.Windows.MessageBoxImage.Warning);
+                return added;
             }
             catch (Exception ex)
             {
                 string msg = DbProbe.ClassifyMessage(ex.Message);
                 _s.Log.Error($"F33: ошибка заполнения объектов data-шаблонов: {msg}");
                 StatusText = $"Ошибка заполнения объектов data-шаблонов: {msg}";
+                return 0;
             }
         }
 

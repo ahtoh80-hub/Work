@@ -755,10 +755,33 @@ namespace IO_PJT.Models
         /// пусто — токена в имени нет.</summary>
         public string DefaultEnding { get; set; } = "";
     }
-    public sealed class MbDataTemplateRow
+    public sealed class MbDataTemplateRow : INotifyPropertyChanged
     {
-        /// <summary>Направление: «чтение» (DataOut) / «запись» (DataIn).</summary>
-        public string Kind { get; set; } = "чтение";
+        // F149: INPC — после замены шаблона из файла перечень сразу показывает новую
+        // версию и время импорта (раньше ячейки оставались со значениями на момент открытия окна)
+        public event PropertyChangedEventHandler? PropertyChanged;
+        private void OnChanged([CallerMemberName] string? name = null) =>
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+        {
+            if (EqualityComparer<T>.Default.Equals(field, value)) return false;
+            field = value;
+            OnChanged(name);
+            return true;
+        }
+
+        private string _kind = "чтение";
+        /// <summary>Направление: «чтение» (DataOut) / «запись» (DataIn) / «логика» (ALGO).</summary>
+        public string Kind
+        {
+            get => _kind;
+            set
+            {
+                if (!Set(ref _kind, value ?? "чтение")) return;
+                OnChanged(nameof(IsWrite));
+                OnChanged(nameof(IsLogic));
+            }
+        }
 
         /// <summary>true — шаблон записи (SCADA_DATAIN_TEMPLATES).</summary>
         public bool IsWrite => Kind == "запись";
@@ -766,21 +789,27 @@ namespace IO_PJT.Models
         /// <summary>F112: simple logic template (no DataOut/DataIn blocks).</summary>
         public bool IsLogic => Kind == "логика";
 
+        private string _name = "";
         /// <summary>Имя шаблона (ключ SCADA_TYPNO_MAP / идентификатор).</summary>
-        public string Name { get; set; } = "";
+        public string Name { get => _name; set => Set(ref _name, value ?? ""); }
 
+        private string _filePath = "";
         /// <summary>F81: имя файла-источника БЕЗ пути (пусто — сохранён «из кода»).</summary>
-        public string FilePath { get; set; } = "";
+        public string FilePath { get => _filePath; set => Set(ref _filePath, value ?? ""); }
 
-        /// <summary>F81: версия шаблона — +1 при каждом сохранении.</summary>
-        public int Version { get; set; }
+        private int _version;
+        /// <summary>F81: версия шаблона — +1 при каждом сохранении (F149: не сбрасывается
+        /// при смене вида шаблона — ревизия сквозная по трём хранилищам).</summary>
+        public int Version { get => _version; set => Set(ref _version, value); }
 
+        private string _savedAt = "";
         /// <summary>F81: дата последнего сохранения, «yyyy.MM.dd HH:mm».</summary>
-        public string SavedAt { get; set; } = "";
+        public string SavedAt { get => _savedAt; set => Set(ref _savedAt, value ?? ""); }
 
+        private string _mode = "";
         /// <summary>F119.8: режим шаблона («Адрес» / «Адрес/бит» / «Tagname») — для перечня
         /// «Data-шаблоны»; у логики по умолчанию Tagname.</summary>
-        public string Mode { get; set; } = "";
+        public string Mode { get => _mode; set => Set(ref _mode, value ?? ""); }
     }
 
     /// <summary>F13/F71: итог записи привязок в IO_LIST (M_BusBlock / M_BusDataOut /

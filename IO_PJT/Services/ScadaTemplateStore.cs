@@ -72,6 +72,29 @@ namespace IO_PJT.Services
 
         // ================== Сохранение ==================
 
+        /// <summary>F149: максимальная версия шаблона по всем трём хранилищам
+        /// (SCADA_ALGO_/SCADA_DATAOUT_/SCADA_DATAIN_TEMPLATES). Ревизия сквозная: когда
+        /// шаблон меняет вид (логика ↔ чтение ↔ запись), строка уходит в другую таблицу,
+        /// но версия продолжает расти, а не начинается с 1.</summary>
+        public static int MaxVersion(OleDbConnection cn, OleDbTransaction? tr, string name)
+        {
+            int max = 0;
+            foreach (string table in new[]
+                     {
+                         Schema.ScadaAlgoTemplatesTable,
+                         Schema.ScadaDataOutTemplatesTable,
+                         Schema.ScadaDataInTemplatesTable
+                     })
+            {
+                using var sel = new OleDbCommand($"SELECT [Version] FROM [{table}] WHERE [Name] = ?", cn, tr);
+                sel.CommandTimeout = DbProbe.TimeoutSeconds;
+                OleDbArgs.Add(sel, name);
+                object? o = sel.ExecuteScalar();
+                if (o != null && o != DBNull.Value) max = Math.Max(max, Convert.ToInt32(o));
+            }
+            return max;
+        }
+
         /// <summary>F119: сохранить шаблон в хранилище, соответствующее виду тела.
         /// <paramref name="fallback"/> — куда писать нераспознанное тело (историческое
         /// поведение: чтение → DATAOUT, запись → DATAIN).</summary>
@@ -189,6 +212,9 @@ namespace IO_PJT.Services
                     }
                 }
                 string source = Path.GetFileName(filePath.Trim().Length > 0 ? filePath : oldSrc);
+                // F149: ревизия сквозная по трём хранилищам — при смене вида шаблона
+                // (логика → чтение/запись) версия не сбрасывается в 1
+                ver = Math.Max(ver, MaxVersion(cn, tr, name));
                 ver = (version.HasValue && version.Value >= 0) ? version.Value : ver + 1;
                 string savedAt = DateTime.Now.ToString("yyyy.MM.dd HH:mm");
                 // F119.8: режим data-шаблона (по умолчанию «Адрес»)
@@ -239,6 +265,9 @@ namespace IO_PJT.Services
                 }
             }
             string source = Path.GetFileName(filePath.Trim().Length > 0 ? filePath : oldSrc);
+            // F149: сквозная ревизия — при смене вида шаблона (чтение/запись → логика)
+            // версия продолжается, а не начинается с 1
+            ver = Math.Max(ver, MaxVersion(cn, tr, name));
             ver = (version.HasValue && version.Value >= 0) ? version.Value : ver + 1;
             string stamp = string.IsNullOrWhiteSpace(savedAt)
                 ? DateTime.Now.ToString("yyyy.MM.dd HH:mm")

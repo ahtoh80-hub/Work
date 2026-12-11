@@ -253,7 +253,7 @@ namespace IO_PJT.Smoke
             Check(csproj.Contains("NPOI") && csproj.Contains("AcceptNPOIOSMFLicense"),
                 "F148: пакет NPOI подключён, лицензия принята в проекте");
 
-            Check(AppInfo.Version == "1.58", $"F148: версия программы 1.58 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.59", $"F148: версия программы 1.59 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F148"), "F148: ТЗ дополнено пунктом F148");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F148"), "F148: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("SheetGridFactory"),

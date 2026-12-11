@@ -91,6 +91,7 @@ namespace IO_PJT.Smoke
             RunTest("44. F146: выгрузка аудита в Excel по полям", Test44_F146AuditFieldExport);
             RunTest("45. F147: переименование тегов (удалённый ↔ добавленный)", Test45_F147TagRename);
             RunTest("46. F148: перечень тех.объектов в .xls (97-2003)", Test46_F148TechObjectXls);
+            RunTest("47. F149: замена шаблона при импорте (ревизия, маппинг, разделители)", Test47_F149TemplateReplace);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

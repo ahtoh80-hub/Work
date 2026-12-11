@@ -1553,6 +1553,24 @@ namespace IO_PJT.Services
             }
         }
 
+        /// <summary>F149: замена шаблона — «старый шаблон удаляется полностью». В маппинге
+        /// объектов (SCADA_TEMPLATE_VARS) остаются только строки объектов, которые есть в НОВОМ
+        /// теле шаблона (совпадение имени объекта, IgnoreCase): значения колонки/литерала/режима
+        /// у них сохраняются. Строки исчезнувших объектов удаляются, легаси-строки (пустое имя
+        /// шаблона) и строки чужих шаблонов не трогаются. Пустой <paramref name="allowedVars"/>
+        /// — no-op (0): при неразобранном теле маппинг не теряем. Возвращает число удалённых строк.</summary>
+        public int PruneTemplateVars(string scope, string? templateName, IReadOnlySet<string> allowedVars)
+        {
+            string name = (templateName ?? "").Trim();
+            if (name.Length == 0 || allowedVars == null || allowedVars.Count == 0) return 0;
+            var all = LoadTemplateVarsAll(scope, out _);
+            if (!all.TryGetValue(name, out var rows) || rows.Count == 0) return 0;
+            var keep = rows.Where(v => allowedVars.Contains((v.Var ?? "").Trim())).ToList();
+            int removed = rows.Count - keep.Count;
+            if (removed > 0) SaveTemplateVars(scope, name, keep);
+            return removed;
+        }
+
         /// <summary>F115: удалить из dataout/datain-маппинга логического data-шаблона строки,
         /// которые являются объектами мастер-шаблона (scope masterobj), но не входят в сам
         /// XML логического шаблона. Возвращает число удалённых строк.</summary>
@@ -1934,6 +1952,9 @@ namespace IO_PJT.Services
                     }
                 }
                 string source = Path.GetFileName(filePath.Trim().Length > 0 ? filePath : oldSrc);
+                // F149: ревизия сквозная (ALGO/DATAOUT/DATAIN) — при возврате шаблона из
+                // логики в чтение версия продолжается, а не сбрасывается в 1
+                ver = Math.Max(ver, ScadaTemplateStore.MaxVersion(cn, tr, name));
                 ver = (version.HasValue && version.Value >= 0) ? version.Value : ver + 1;
                 string savedAt = DateTime.Now.ToString("yyyy.MM.dd HH:mm");
                 // F119.8: режим data-шаблона (по умолчанию «Адрес»)
@@ -2210,6 +2231,8 @@ namespace IO_PJT.Services
                     }
                 }
                 string source = Path.GetFileName(filePath.Trim().Length > 0 ? filePath : oldSrc);
+                // F149: ревизия сквозная (ALGO/DATAOUT/DATAIN) — версия не сбрасывается в 1
+                ver = Math.Max(ver, ScadaTemplateStore.MaxVersion(cn, tr, name));
                 ver = (version.HasValue && version.Value >= 0) ? version.Value : ver + 1;
                 string savedAt = DateTime.Now.ToString("yyyy.MM.dd HH:mm");
                 // F119.8: режим data-шаблона (по умолчанию «Адрес»)

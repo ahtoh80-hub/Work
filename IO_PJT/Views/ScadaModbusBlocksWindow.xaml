@@ -106,18 +106,15 @@
 
                     <!-- F22/F31: залитые мастер-шаблоны пакетов (SCADA_MASTER_TEMPLATES) —
                          «первое место» по ТЗ (шаблоны пакетов TCP/RTU отдельно от data) -->
-                    <!-- F82: блок раздвигаем по вертикали и горизонтали (сплиттеры);
-                         по умолчанию высота по содержимому и растёт при наполнении -->
+                    <!-- F82: блок данных о пакетах (F149: внутренние сплиттеры убраны —
+                         лишние линии-разделители; панели окна раздвигаются общим
+                         разделителем левой/правой колонки) -->
                     <Grid Margin="0,0,0,6">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
-                            <RowDefinition Height="4" />
-                            <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="4" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <GroupBox Grid.Row="0" Grid.Column="0" MinHeight="60"
                                   Header="Мастер-шаблоны пакетов (SCADA_MASTER_TEMPLATES)">
@@ -143,7 +140,7 @@
                             </DataGrid>
                             <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
                                 <Button Content="Из файла…" Command="{Binding OpenMasterTemplateCommand}" Width="90" Margin="0,0,6,0"
-                                        ToolTip="F125: залить XML-файл мастер-шаблона в SCADA_MASTER_TEMPLATES (имя — имя файла, протокол по имени)" />
+                                        ToolTip="F125/F149: залить XML-файл мастер-шаблона в SCADA_MASTER_TEMPLATES (имя — имя файла, протокол по имени). Если шаблон с таким именем уже есть — вопрос о замене (версия и время импорта обновятся)" />
                                 <Button Content="Проверить" Command="{Binding CheckSelectedMasterTemplateCommand}" Width="90" Margin="0,0,6,0"
                                         ToolTip="F134: разобрать тело ВЫБРАННОГО шаблона (сводка/ошибка) — активный шаблон окна не меняется" />
                                 <Button Content="Сделать основным" Command="{Binding MakePrimaryMasterCommand}" Width="150" Margin="0,0,6,0"
@@ -187,30 +184,16 @@
                         </GroupBox>
                         </StackPanel>
                         </GroupBox>
-                        <GridSplitter Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
-                                      Height="4" HorizontalAlignment="Stretch"
-                                      ResizeBehavior="PreviousAndNext" ResizeDirection="Rows"
-                                      Background="#DDDDDD"
-                                      ToolTip="F82: потянуть вертикально — изменить высоту блока" />
-                        <GridSplitter Grid.Column="1" Grid.Row="0" Grid.RowSpan="2"
-                                      Width="4" VerticalAlignment="Stretch"
-                                      ResizeBehavior="PreviousAndNext" ResizeDirection="Columns"
-                                      Background="#DDDDDD"
-                                      ToolTip="F82: потянуть горизонтально — изменить ширину блока" />
                     </Grid>
 
-                    <!-- F82: «Станции slave» раздвигаем по вертикали/горизонтали;
-                         высота по содержимому и растёт при добавлении станций -->
+                    <!-- F82: «Станции slave» — высота по содержимому и растёт при добавлении
+                         станций (F149: внутренние сплиттеры-разделители убраны) -->
                     <Grid Margin="0,0,0,6">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
-                            <RowDefinition Height="4" />
-                            <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="4" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <GroupBox Grid.Row="0" Grid.Column="0" MinHeight="60"
                                   Header="Станции slave (SCADA_MB_SLAVE_RULES)">
@@ -290,16 +273,6 @@
                             </DataGrid>
                         </DockPanel>
                         </GroupBox>
-                        <GridSplitter Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
-                                      Height="4" HorizontalAlignment="Stretch"
-                                      ResizeBehavior="PreviousAndNext" ResizeDirection="Rows"
-                                      Background="#DDDDDD"
-                                      ToolTip="F82: потянуть вертикально — изменить высоту блока" />
-                        <GridSplitter Grid.Column="1" Grid.Row="0" Grid.RowSpan="2"
-                                      Width="4" VerticalAlignment="Stretch"
-                                      ResizeBehavior="PreviousAndNext" ResizeDirection="Columns"
-                                      Background="#DDDDDD"
-                                      ToolTip="F82: потянуть горизонтально — изменить ширину блока" />
                     </Grid>
                     <!-- F83: группа «Пакетирование» перенесена во вкладку
                          «① Шаблоны пакетов (Master)» — здесь она больше не показывается -->
@@ -429,18 +402,14 @@
                     <!-- F31: объединённый перечень data-шаблонов — чтение (SCADA_DATAOUT_TEMPLATES,
                          «DataOut[] → тег») и запись (SCADA_DATAIN_TEMPLATES, «тег → DataIn[]»)
                          в одном месте; отдельная вкладка DataIn убрана -->
-                    <!-- F82: перечень data-шаблонов раздвигаем по вертикали/горизонтали;
-                         высота по содержимому и растёт при добавлении шаблонов -->
+                    <!-- F82: перечень data-шаблонов — высота по содержимому и растёт при
+                         добавлении шаблонов (F149: внутренние сплиттеры-разделители убраны) -->
                     <Grid Margin="0,0,0,6">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
-                            <RowDefinition Height="4" />
-                            <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="4" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <GroupBox Grid.Row="0" Grid.Column="0" MinHeight="60"
                                   Header="Data-шаблоны (перечень: чтение + запись)">
@@ -482,7 +451,7 @@
                             </DataGrid>
                             <StackPanel Orientation="Horizontal">
                                 <Button Content="Из файла…" Command="{Binding OpenDataTemplateCommand}" Width="90" Margin="0,0,6,0"
-                                        ToolTip="F31: открыть XML-файл — тип определяется автоматически (есть «.DataIn[» → запись), шаблон сохраняется в БД и появляется в перечне" />
+                                        ToolTip="F31/F149: открыть XML-файл — тип определяется автоматически (есть «.DataIn[» → запись), шаблон сохраняется в БД и появляется в перечне. Если шаблон с таким именем уже есть — вопрос о замене: версия и время импорта обновятся, из маппинга объектов останутся только объекты с такими же именами" />
                                 <Button Content="Проверить" Command="{Binding CheckSelectedDataTemplateCommand}" Width="90" Margin="0,0,6,0"
                                         ToolTip="F134: разобрать тело ВЫБРАННОГО шаблона (чтение/логика/запись) — сводка или ошибка в подписи под перечнем" />
                                 <Button Content="Удалить" Command="{Binding DeleteDataTemplateCommand}" Width="80" Margin="0,0,6,0"
@@ -495,16 +464,6 @@
                                        ToolTip="F134: результат разбора выбранной строки перечня («Проверить») — сводка эталонов или текст ошибки" />
                         </StackPanel>
                         </GroupBox>
-                        <GridSplitter Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
-                                      Height="4" HorizontalAlignment="Stretch"
-                                      ResizeBehavior="PreviousAndNext" ResizeDirection="Rows"
-                                      Background="#DDDDDD"
-                                      ToolTip="F82: потянуть вертикально — изменить высоту блока" />
-                        <GridSplitter Grid.Column="1" Grid.Row="0" Grid.RowSpan="2"
-                                      Width="4" VerticalAlignment="Stretch"
-                                      ResizeBehavior="PreviousAndNext" ResizeDirection="Columns"
-                                      Background="#DDDDDD"
-                                      ToolTip="F82: потянуть горизонтально — изменить ширину блока" />
                     </Grid>
 
                     <!-- F33 (этап 7): маппинг объектов data-шаблонов — переменные-объекты
@@ -656,18 +615,14 @@
                     <!-- F14: ручное сопоставление «Typno → эталон шаблона привязок»:
                          тип объекта выбирает, какую цепочку Data_Out клонировать для
                          сигналов этого типового алгоритма -->
-                    <!-- F82: «Сопоставление Typno» раздвигаем по вертикали/горизонтали;
-                         высота по содержимому и растёт при добавлении правил -->
+                    <!-- F82: «Сопоставление Typno» — высота по содержимому и растёт при
+                         добавлении правил (F149: внутренние сплиттеры-разделители убраны) -->
                     <Grid Margin="0,0,0,6">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
-                            <RowDefinition Height="4" />
-                            <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="4" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <GroupBox Grid.Row="0" Grid.Column="0" MinHeight="60"
                                   Header="Сопоставление Typno → шаблон привязок (SCADA_TYPNO_MAP)">
@@ -733,16 +688,6 @@
                             </DataGrid>
                         </DockPanel>
                         </GroupBox>
-                        <GridSplitter Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
-                                      Height="4" HorizontalAlignment="Stretch"
-                                      ResizeBehavior="PreviousAndNext" ResizeDirection="Rows"
-                                      Background="#DDDDDD"
-                                      ToolTip="F82: потянуть вертикально — изменить высоту блока" />
-                        <GridSplitter Grid.Column="1" Grid.Row="0" Grid.RowSpan="2"
-                                      Width="4" VerticalAlignment="Stretch"
-                                      ResizeBehavior="PreviousAndNext" ResizeDirection="Columns"
-                                      Background="#DDDDDD"
-                                      ToolTip="F82: потянуть горизонтально — изменить ширину блока" />
                     </Grid>
 
                 </StackPanel>

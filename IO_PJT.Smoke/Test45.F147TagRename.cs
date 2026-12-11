@@ -445,7 +445,7 @@ namespace IO_PJT.Smoke
             string audit = ReadRepoFile(@"IO_PJT\Services\AuditService.cs");
             Check(audit.Contains("IsGeneratedColumn") && audit.Contains("Schema.AutoColumns"),
                 "F147.1: аудит отбрасывает производные поля (PTag_*/генерируемые REV_*)");
-            Check(AppInfo.Version == "1.58", $"F147: версия программы 1.58 (факт {AppInfo.Version})");
+            Check(AppInfo.Version == "1.59", $"F147: версия программы 1.59 (факт {AppInfo.Version})");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F147:"), "F147: запись в перечне изменений ТЗ");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F147"), "F147: раздел журнала в IOclass.md");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F147"), "F147: веха в AI_SPEC.md");
