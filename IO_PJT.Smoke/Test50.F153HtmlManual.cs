@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using IO_PJT.Services;
@@ -136,7 +136,7 @@ namespace IO_PJT.Smoke
         /// <summary>F153: версия и документация.</summary>
         private static void DocChecks50()
         {
-            Check(AppInfo.Version == "1.63", $"F153: версия программы 1.63 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.64", $"F153: версия программы 1.64 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F153"), "F153: ТЗ дополнено пунктом F153");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F153"), "F153: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F153"),

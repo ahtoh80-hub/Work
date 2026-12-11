@@ -162,6 +162,11 @@ namespace IO_PJT.Models
         public string InitialValue { get; set; } = "";
         public string SSize { get; set; } = "";
 
+        /// <summary>F154: DISC объекта состава — окончание имени карточки при генерации POU
+        /// («Неисправность», «Подсчет наработки»): в SCADA карточка называется
+        /// «{NAME строки} {DISC}», а Info — «{Марка}{PREFIX}».</summary>
+        public string Disc { get; set; } = "";
+
         /// <summary>Подпись: «TACSfbl.AD_v2» (внешняя библиотека + тип).</summary>
         public string Display => LibName.Length > 0 ? LibName + "." + IsaTName : IsaTName;
 

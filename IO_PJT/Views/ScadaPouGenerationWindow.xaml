@@ -305,7 +305,117 @@
                     </DockPanel>
                 </TabItem>
 
+                <TabItem Header="Параметры POU (F154)">
+                    <DockPanel Margin="4">
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <Button Content="Сохранить параметры POU" Command="{Binding SavePouSettingsCommand}"
+                                    Width="200" FontWeight="SemiBold" Margin="0,0,10,0"
+                                    ToolTip="Сохранить шапку Common, базы ID и оформление в SCADA_TEHOBJ_SETTINGS (ключи Pou.*)" />
+                            <TextBlock Text="{Binding PouSettingsStatus}" VerticalAlignment="Center"
+                                       Foreground="#446" TextWrapping="Wrap" MaxWidth="760" />
+                        </WrapPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <TextBlock Text="Шапка файла (Common) — привязка POU к проекту и контроллеру SCADA"
+                                           FontWeight="SemiBold" Foreground="#1F4E79" Margin="0,0,0,4" />
+                                <WrapPanel Margin="0,0,0,8">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="Версия:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouVersion}" Width="52"
+                                                 ToolTip="Common/@VER — версия формата проекта SCADA (в выгрузках 29)" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="Проект:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouProject}" Width="290"
+                                                 ToolTip="Common/@Project — полный путь GDB-проекта SCADA" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="Тип контроллера:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouControllerType}" Width="120"
+                                                 ToolTip="Common/@ControllerTypeName (например TENIX-CPU850)" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="ID контроллера:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouControllerId}" Width="80"
+                                                 ToolTip="Common/@ControllerID" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="ID ресурса:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouResourceId}" Width="70"
+                                                 ToolTip="Common/@ResuorceID (орфография SCADA сохранена)" />
+                                    </StackPanel>
+                                </WrapPanel>
+                                <TextBlock Text="ID (условные: уникальны в файле, шаг — между POU)"
+                                           FontWeight="SemiBold" Foreground="#1F4E79" Margin="0,0,0,4" />
+                                <WrapPanel Margin="0,0,0,8">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="ID POU:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouBasePouId}" Width="80" ToolTip="Первый OnePOU/@ID" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="POUNum:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouBasePouNum}" Width="60" ToolTip="Первый OnePOU/@POUNum" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="ID элементов:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouBaseT11Id}" Width="90"
+                                                 ToolTip="Первый T11ID блоков; связи и подписи получают следующие ID" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="ID карточек:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouBaseCardId}" Width="80"
+                                                 ToolTip="Первый ISACARDSINFO/@ID (он же cardId блоков)" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="Шаг ID:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouIdStride}" Width="70"
+                                                 ToolTip="Сдвиг ID между POU файла (на один POU уходит до 40 ID)" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="Страница Ш×В:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouWidth}" Width="60" ToolTip="PARAMS/@WIDTH (0 — из шаблона)" />
+                                        <TextBlock Text="×" VerticalAlignment="Center" Margin="2,0" />
+                                        <TextBox Text="{Binding PouHeight}" Width="60" ToolTip="PARAMS/@HEIGHT (0 — из шаблона)" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="Disc POU:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouDisc}" Width="110"
+                                                 ToolTip="OnePOU/@Disc (в выгрузке SCADA пусто)" />
+                                    </StackPanel>
+                                </WrapPanel>
+
+                                <TextBlock Text="Карточки, связи и оформление"
+                                           FontWeight="SemiBold" Foreground="#1F4E79" Margin="0,0,0,4" />
+                                <WrapPanel Margin="0,0,0,4">
+                                    <CheckBox Content="Классификатор без корня «[ВСЕ]»" IsChecked="{Binding DropUserGroupRoot}"
+                                              VerticalAlignment="Center" Margin="0,0,14,4"
+                                              ToolTip="Корень «[ВСЕ]» отбрасывается: РСУ␈EBSM␈DVG0033-01 (разделитель 0x08, как в SCADA)" />
+                                    <CheckBox Content="Negative связей" IsChecked="{Binding LinkNegative}"
+                                              VerticalAlignment="Center" Margin="0,0,14,4"
+                                              ToolTip="Link/@Negative для всех связей (в библиотеке этого флага нет — это правка экземпляра)" />
+                                    <CheckBox Content="UserEdit связей" IsChecked="{Binding LinkUserEdit}"
+                                              VerticalAlignment="Center" Margin="0,0,14,4"
+                                              ToolTip="Link/@UserEdit для всех связей" />
+                                </WrapPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <TextBlock Text="Имена встроенных блоков:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                    <TextBox Text="{Binding PouBuiltinNames}" Width="420"
+                                             ToolTip="IsaObjId=Имя через «;»: у операций GROBJTYPE 35 нет TYPENAME, имена взяты из выгрузок SCADA (-33=OR;-12=AND;-32=NOT;-9==;-1=*)" />
+                                </StackPanel>
+                                <TextBlock Text="Цветовые стили (COLORSTYLES) — записи проекта SCADA:"
+                                           Foreground="#444444" Margin="0,4,0,2" />
+                                <TextBox Text="{Binding PouColorStyles}" Height="64" AcceptsReturn="True"
+                                         TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
+                                         FontFamily="Consolas" FontSize="12"
+                                         ToolTip="В библиотеке типов цветовых стилей нет: вставьте записи из выгрузки POU (rec ID/Name/Color). Пусто — раздел COLORSTYLES не пишется." />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                </TabItem>
+
             </TabControl>
+
+
 
 
 

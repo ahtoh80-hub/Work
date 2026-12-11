@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
@@ -199,7 +199,7 @@ namespace IO_PJT.Smoke
             Check(xaml.Contains("Header=\"По шаблону\"") && xaml.Contains("Binding=\"{Binding DefaultEnding"),
                 "F150: в гриде объектов мастер-шаблона есть колонка «По шаблону»");
 
-            Check(AppInfo.Version == "1.63", $"F150: версия программы 1.63 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.64", $"F150: версия программы 1.64 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F150"), "F150: ТЗ дополнено пунктом F150");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F150"), "F150: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F150"),

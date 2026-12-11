@@ -545,6 +545,41 @@
         /// Руководство пользователя (HTML)…» вызывают HtmlHelp_Click → HelpService.Open; краткая
         /// справка (A3 HelpWindow) осталась отдельным пунктом и получила кнопку «Открыть полное
         /// руководство (HTML) в браузере…». Test 50.
-        public const string Version = "1.63";
+        /// 1.64 = F154: «Генерация POU по таблице тех.объектов» выдавала КАРКАС схемы — блоки, связи,
+        /// подписи без шапки Common, без карточек (ISACARDSINFO) и без IsaObjId/IV, поэтому импорт в
+        /// SCADA не создавал ни переменных (тегов), ни привязки POU к контроллеру/ресурсу: результат
+        /// «не работает». Новый Services/ScadaPouFileBuilder.cs собирает ПОЛНЫЙ POU формата выгрузки
+        /// экземпляра (BufScadaPOUS) по строке перечня + шаблону библиотеки:
+        /// (1) Common (VER/Project/isCut/isFFB/ControllerTypeName/ControllerID/ResuorceID) — из
+        /// настроек (ключи Pou.* в SCADA_TEHOBJ_SETTINGS, вкладка «Параметры POU (F154)»);
+        /// (2) OnePOU ID/NAME/isFBD/GroupID/Enabled/POUNum/Disc + PARAMS (DPARAMS=3, размеры страницы,
+        /// SHABLONPAGEID, FONCOLOR, PRINTWIDTH/PRINTHEIGHT, PRINTPAGEA4=8);
+        /// (3) Blocks: Info = имя карточки (Марка + ISAOBJ/PREFIX), T11Text=[TEXT], CI/CO из шаблона,
+        /// VMODE, Commented, IsaObjId = OBJMSID примитива, cardId — новый ID карточки, IV =
+        /// ISAOBJ/INITIALVALUE (пустой INITIALVALUE — пустой <IV/>, как в эталоне); порядок блоков —
+        /// по убыванию GROBJTYPE (как в выгрузке SCADA); некарточные блоки получают TYPENAME
+        /// (PACK32), текст константы или имя встроенной операции по IsaObjId (-33=OR, -12=AND,
+        /// -32=NOT, -9==, -1=* — в библиотеке имён нет, они сняты с выгрузок заказчика, настройка
+        /// «Имена встроенных блоков»);
+        /// (4) Gotos, Links с атрибутами Negative/asPointer/UserEdit/Color/GetBitNum(=[BN])/ConvertTo(=[CT]),
+        /// PointList/FirstPoint/LastPoint с ID концов, пересчитанными на новые T11ID, и портами шаблона;
+        /// (5) GrObj/OnePrim с SourceT11ID, OBJTYPE=1, GRNUM, DRAWTYPE, PenParams/PenColor/BrushColor/
+        /// GradColor, ScriptName и PARAMS подписи;
+        /// (6) ISAOBJSINFO (используемые объекты библиотеки: ID/Info/LibName), ISACARDSINFO (Info =
+        /// Марка+PREFIX, Name = NAME строки + ISAOBJ/DISC, KLPath = USERGROUP с разделителем 0x08 без
+        /// корня «[ВСЕ]», IsRetain=-1, SSize), COLORSTYLES — записи проекта из настройки;
+        /// (7) ID условные и уникальные: BasePouId/BasePouNum, BaseT11Id, BaseCardId + шаг IdStride
+        /// между POU (на один POU уходит до 40 ID элементов и до 100 карточек), карточки нумеруются
+        /// в порядке Info (ordinal) — при этом порядок и ID совпадают с эталоном _2622_PM_7001A.xml.
+        /// Разделитель 0x08 в KLPath недопустим в XML, поэтому пишется через плейсхолдер и подставляется
+        /// после сериализации (файл — UTF-8 с BOM, декларация, пустые элементы как <Gotos/>/<IV/>).
+        /// Чего в библиотеке нет (отличия от выгрузки живого экземпляра — документированы): Link/@Negative
+        /// и @UserEdit (правки экземпляра — вынесены в настройки), координаты после ручных перемещений,
+        /// изменённые вручную тексты подписей. ISAOBJ/DISC добавлен в модель состава (ScadaLibraryIsa.Disc).
+        /// Предпросмотр окна (F128/F136) и генерация используют ОДИН сборщик; после записи файлов
+        /// выполняется аудит карточек F143 (ScadaCardAuditService). Сверка с эталоном заказчика:
+        /// 17 блоков, 16 связей, 3 подписи, 11 карточек, IsaObjId/Info/CI/CO/IV/GetBitNum/порты/
+        /// KLPath/ISAOBJSINFO/COLORSTYLES — совпадают. smoke Test 51.
+        public const string Version = "1.64";
     }
 }

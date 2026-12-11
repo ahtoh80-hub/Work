@@ -151,7 +151,8 @@ namespace IO_PJT.Services
                     Prefix = FirstNonEmpty(Val(isa, "PREFIX"), Attr(isa, "Prefix")),
                     Local = Val(isa, "LOCAL"),
                     InitialValue = Val(isa, "INITIALVALUE"),
-                    SSize = Val(isa, "SSIZE")
+                    SSize = Val(isa, "SSIZE"),
+                    Disc = Val(isa, "DISC")
                 });
             }
 

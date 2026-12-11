@@ -44,7 +44,12 @@ namespace IO_PJT.ViewModels
                 () => Catalog != null && TechObjectRows.Count > 0 && !IsIoListMode);
             FillTypnoCommand = new RelayCommand(FillTypnoFromTypnoTable, () => _services != null);
             SaveTypnoCommand = new RelayCommand(SaveTypnoMap, () => _pouObjects != null);
-            if (_pouObjects != null) LoadTypnoMap();
+            SavePouSettingsCommand = new RelayCommand(SavePouSettings, () => _pouObjects != null);
+            if (_pouObjects != null)
+            {
+                LoadTypnoMap();
+                LoadPouSettings();
+            }
         }
 
         /// <summary>Открыть схему в окне предпросмотра POU: (заголовок, XML, «что показано», предупреждения).</summary>
@@ -65,6 +70,9 @@ namespace IO_PJT.ViewModels
         public RelayCommand GenerateXmlCommand { get; }
         public RelayCommand FillTypnoCommand { get; }
         public RelayCommand SaveTypnoCommand { get; }
+
+        /// <summary>F154: сохранить параметры POU (SCADA_TEHOBJ_SETTINGS, ключи «Pou.*»).</summary>
+        public RelayCommand SavePouSettingsCommand { get; }
 
         private ScadaLibraryCatalog? _catalog;
 
@@ -251,13 +259,148 @@ namespace IO_PJT.ViewModels
             }
         }
 
-        private bool _includeLabels;
+        private bool _includeLabels = true;
 
         /// <summary>Включать подписи схемы (GROBJTYPE 1) в генерируемый POU.</summary>
         public bool IncludeLabels
         {
             get => _includeLabels;
             set => Set(ref _includeLabels, value, nameof(IncludeLabels));
+        }
+
+        // ================== F154: параметры полного POU SCADA ==================
+
+        private string _pouVersion = "29";
+        /// <summary>Версия формата проекта SCADA (Common/@VER).</summary>
+        public string PouVersion { get => _pouVersion; set => Set(ref _pouVersion, value ?? "", nameof(PouVersion)); }
+
+        private string _pouProject = @"C:\_ScadaV\DB\Sinopec\SCADABD.GDB";
+        /// <summary>Путь проекта SCADA (Common/@Project).</summary>
+        public string PouProject { get => _pouProject; set => Set(ref _pouProject, value ?? "", nameof(PouProject)); }
+
+        private string _pouControllerType = "TENIX-CPU850";
+        /// <summary>Тип контроллера (Common/@ControllerTypeName).</summary>
+        public string PouControllerType
+        {
+            get => _pouControllerType;
+            set => Set(ref _pouControllerType, value ?? "", nameof(PouControllerType));
+        }
+
+        private string _pouControllerId = "227897";
+        /// <summary>ID контроллера (Common/@ControllerID).</summary>
+        public string PouControllerId
+        {
+            get => _pouControllerId;
+            set => Set(ref _pouControllerId, value ?? "", nameof(PouControllerId));
+        }
+
+        private string _pouResourceId = "657";
+        /// <summary>ID ресурса (Common/@ResuorceID).</summary>
+        public string PouResourceId
+        {
+            get => _pouResourceId;
+            set => Set(ref _pouResourceId, value ?? "", nameof(PouResourceId));
+        }
+
+        private string _pouBasePouId = "20000";
+        /// <summary>Первый ID POU (OnePOU/@ID).</summary>
+        public string PouBasePouId
+        {
+            get => _pouBasePouId;
+            set => Set(ref _pouBasePouId, value ?? "", nameof(PouBasePouId));
+        }
+
+        private string _pouBasePouNum = "1";
+        /// <summary>Первый номер POU (OnePOU/@POUNum).</summary>
+        public string PouBasePouNum
+        {
+            get => _pouBasePouNum;
+            set => Set(ref _pouBasePouNum, value ?? "", nameof(PouBasePouNum));
+        }
+
+        private string _pouBaseT11Id = "20000000";
+        /// <summary>Первый ID блоков/связей/подписей (T11ID).</summary>
+        public string PouBaseT11Id
+        {
+            get => _pouBaseT11Id;
+            set => Set(ref _pouBaseT11Id, value ?? "", nameof(PouBaseT11Id));
+        }
+
+        private string _pouBaseCardId = "900000";
+        /// <summary>Первый ID карточек (ISACARDSINFO/@ID = cardId блоков).</summary>
+        public string PouBaseCardId
+        {
+            get => _pouBaseCardId;
+            set => Set(ref _pouBaseCardId, value ?? "", nameof(PouBaseCardId));
+        }
+
+        private string _pouIdStride = "1000";
+        /// <summary>Шаг ID между POU одного файла.</summary>
+        public string PouIdStride
+        {
+            get => _pouIdStride;
+            set => Set(ref _pouIdStride, value ?? "", nameof(PouIdStride));
+        }
+
+        private string _pouWidth = "2000";
+        /// <summary>Ширина страницы POU (0 — из шаблона).</summary>
+        public string PouWidth { get => _pouWidth; set => Set(ref _pouWidth, value ?? "", nameof(PouWidth)); }
+
+        private string _pouHeight = "2000";
+        /// <summary>Высота страницы POU (0 — из шаблона).</summary>
+        public string PouHeight { get => _pouHeight; set => Set(ref _pouHeight, value ?? "", nameof(PouHeight)); }
+
+        private string _pouDisc = "";
+        /// <summary>Окончание OnePOU/@Disc (в выгрузке SCADA пусто).</summary>
+        public string PouDisc { get => _pouDisc; set => Set(ref _pouDisc, value ?? "", nameof(PouDisc)); }
+
+        private bool _dropUserGroupRoot = true;
+        /// <summary>Отбрасывать корень «[ВСЕ]» в классификаторе карточек.</summary>
+        public bool DropUserGroupRoot
+        {
+            get => _dropUserGroupRoot;
+            set => Set(ref _dropUserGroupRoot, value, nameof(DropUserGroupRoot));
+        }
+
+        private bool _linkNegative;
+        /// <summary>Значение Link/@Negative для новых связей.</summary>
+        public bool LinkNegative
+        {
+            get => _linkNegative;
+            set => Set(ref _linkNegative, value, nameof(LinkNegative));
+        }
+
+        private bool _linkUserEdit;
+        /// <summary>Значение Link/@UserEdit для новых связей.</summary>
+        public bool LinkUserEdit
+        {
+            get => _linkUserEdit;
+            set => Set(ref _linkUserEdit, value, nameof(LinkUserEdit));
+        }
+
+        private string _pouBuiltinNames = ScadaPouFileBuilder.DefaultBuiltinNames;
+        /// <summary>Имена встроенных блоков по IsaObjId («-33=OR;-12=AND;…»).</summary>
+        public string PouBuiltinNames
+        {
+            get => _pouBuiltinNames;
+            set => Set(ref _pouBuiltinNames, value ?? "", nameof(PouBuiltinNames));
+        }
+
+        private string _pouColorStyles = "";
+        /// <summary>Записи COLORSTYLES проекта SCADA (&lt;rec …/&gt;), пусто — раздел не пишется.</summary>
+        public string PouColorStyles
+        {
+            get => _pouColorStyles;
+            set => Set(ref _pouColorStyles, value ?? "", nameof(PouColorStyles));
+        }
+
+        private string _pouSettingsStatus = "";
+
+        /// <summary>F154: статус чтения/сохранения параметров POU.</summary>
+        public string PouSettingsStatus
+        {
+            get => _pouSettingsStatus;
+            private set => Set(ref _pouSettingsStatus, value, nameof(PouSettingsStatus));
         }
 
         private string _pouPerFileText = "0";
@@ -345,8 +488,88 @@ namespace IO_PJT.ViewModels
         {
             AutoPrefixChannels = AutoPrefixChannels,
             IncludeLabels = IncludeLabels,
-            PouPerFile = ParsePouPerFile()
+            PouPerFile = ParsePouPerFile(),
+            // F154: полный POU SCADA — шапка, базы ID, страница, карточки, связи, оформление
+            FileVersion = (PouVersion ?? "").Trim(),
+            Project = (PouProject ?? "").Trim(),
+            ControllerTypeName = (PouControllerType ?? "").Trim(),
+            ControllerId = (PouControllerId ?? "").Trim(),
+            ResourceId = (PouResourceId ?? "").Trim(),
+            BasePouId = ParseLongText(PouBasePouId, 20000),
+            BasePouNum = (int)ParseLongText(PouBasePouNum, 1),
+            BaseT11Id = ParseLongText(PouBaseT11Id, 20000000),
+            BaseCardId = ParseLongText(PouBaseCardId, 900000),
+            IdStride = ParseLongText(PouIdStride, 1000),
+            PouWidth = (int)ParseLongText(PouWidth, 2000),
+            PouHeight = (int)ParseLongText(PouHeight, 2000),
+            PouDisc = (PouDisc ?? "").Trim(),
+            DropUserGroupRoot = DropUserGroupRoot,
+            LinkNegative = LinkNegative,
+            LinkUserEdit = LinkUserEdit,
+            BuiltinNames = (PouBuiltinNames ?? "").Trim(),
+            ColorStyles = PouColorStyles ?? ""
         };
+
+        private static long ParseLongText(string? text, long fallback) =>
+            long.TryParse((text ?? "").Trim(), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out long value) ? value : fallback;
+
+        /// <summary>F154: параметры POU из базы (ключи «Pou.*» таблицы SCADA_TEHOBJ_SETTINGS).</summary>
+        private void LoadPouSettings()
+        {
+            if (_pouObjects == null) return;
+            try
+            {
+                var s = _pouObjects.LoadGenSettings();
+                PouVersion = s.FileVersion;
+                PouProject = s.Project;
+                PouControllerType = s.ControllerTypeName;
+                PouControllerId = s.ControllerId;
+                PouResourceId = s.ResourceId;
+                PouBasePouId = s.BasePouId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                PouBasePouNum = s.BasePouNum.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                PouBaseT11Id = s.BaseT11Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                PouBaseCardId = s.BaseCardId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                PouIdStride = s.IdStride.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                PouWidth = s.PouWidth.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                PouHeight = s.PouHeight.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                PouDisc = s.PouDisc;
+                DropUserGroupRoot = s.DropUserGroupRoot;
+                IncludeLabels = s.IncludeLabels;
+                LinkNegative = s.LinkNegative;
+                LinkUserEdit = s.LinkUserEdit;
+                PouBuiltinNames = s.BuiltinNames;
+                PouColorStyles = s.ColorStyles;
+                PouPerFileText = s.PouPerFile > 0 ? s.PouPerFile.ToString() : "0";
+                PouSettingsStatus = "параметры POU прочитаны из базы";
+            }
+            catch (Exception ex)
+            {
+                PouSettingsStatus = "параметры POU не прочитаны: " + ex.Message;
+            }
+        }
+
+        /// <summary>F154: сохранить параметры POU в базу.</summary>
+        private void SavePouSettings()
+        {
+            if (_pouObjects == null)
+            {
+                PouSettingsStatus = "база данных не открыта — параметры POU сохранять некуда";
+                return;
+            }
+            try
+            {
+                var settings = CurrentSettings();
+                _pouObjects.SaveGenSettings(settings);
+                PouSettingsStatus = $"параметры POU сохранены ({ScadaPouObjectService.GenSettingKeys.Length} ключей " +
+                                    $"{ScadaPouObjectService.GenSettingPrefix}* в SCADA_TEHOBJ_SETTINGS)";
+                StatusText = PouSettingsStatus;
+            }
+            catch (Exception ex)
+            {
+                PouSettingsStatus = "параметры POU не сохранены: " + ex.Message;
+            }
+        }
 
         private int ParsePouPerFile() =>
             int.TryParse((PouPerFileText ?? "").Trim(), out int n) && n > 0 ? n : 0;
@@ -411,13 +634,17 @@ namespace IO_PJT.ViewModels
                 return;
             }
             var settings = CurrentSettings();
-            string xml = ScadaPouObjectService.BuildPouXml(template, marka, settings);
+            var built = ScadaPouFileBuilder.BuildPou(_catalog, template, row, settings);
+            string xml = built.Files.Count > 0 ? built.Files[0].Xml : "";
             if (xml.Length == 0)
             {
-                StatusText = "шаблон пуст — POU построить нечем";
+                StatusText = "POU не собран: " +
+                             (built.Warnings.Count > 0 ? string.Join("; ", built.Warnings.Take(3))
+                                                       : "шаблон пуст — POU построить нечем");
                 return;
             }
             var warnings = new List<string>();
+            warnings.AddRange(built.Warnings);
             if (row != null && marka.Length == 0)
                 warnings.Add("Марка строки пустая — {var} не подставлен, имя POU взято из шаблона");
             if (note.Length > 0) warnings.Add(note);
@@ -472,20 +699,28 @@ namespace IO_PJT.ViewModels
             {
                 var settings = CurrentSettings();
                 var plan = ScadaPouObjectService.BuildPlan(_catalog, TechObjectRows, settings);
-                var files = plan.BuildFiles(settings);
+                // F154: полный POU SCADA — шапка Common, блоки с карточками и IV, связи, подписи,
+                // ISAOBJSINFO/ISACARDSINFO/COLORSTYLES
+                var built = ScadaPouFileBuilder.Build(_catalog, plan, settings);
+                var files = built.Files;
                 string dir = dlg.FolderName;
                 Directory.CreateDirectory(dir);
                 foreach (var (fileName, xml) in files)
                     File.WriteAllText(Path.Combine(dir, fileName), xml, new System.Text.UTF8Encoding(true));
 
-                var report = new List<string> { plan.Summary, $"файлов: {files.Count}", $"папка: {dir}" };
-                if (plan.Warnings.Count > 0)
-                    report.Add("предупреждения: " + string.Join("; ", plan.Warnings.Take(10)) +
-                               (plan.Warnings.Count > 10 ? $" … всего {plan.Warnings.Count}" : ""));
+                // F143: проверка привязки карточек (в KLPath лежит символ 0x08 — для разбора XML убираем)
+                var audit = ScadaCardAuditService.Audit(files.Select(f => (f.FileName, f.Xml.Replace("\b", ""))));
+                var report = new List<string> { plan.Summary, built.Summary, $"папка: {dir}", audit.Summary };
+                var warnings = plan.Warnings.Concat(built.Warnings).ToList();
+                if (warnings.Count > 0)
+                    report.Add("предупреждения: " + string.Join("; ", warnings.Take(10)) +
+                               (warnings.Count > 10 ? $" … всего {warnings.Count}" : ""));
+                if (audit.Errors.Count > 0)
+                    report.Add("ошибки карточек: " + string.Join("; ", audit.Errors.Take(3)));
                 GenerationReport = string.Join("; ", report);
                 StatusText = files.Count > 0
-                    ? $"записано файлов: {files.Count} ({plan.Summary})"
-                    : $"файлы не сформированы: {plan.Summary}";
+                    ? $"записано файлов: {files.Count} ({built.Summary}; {audit.Summary})"
+                    : $"файлы не сформированы: {built.Summary}";
             }
             catch (Exception ex)
             {

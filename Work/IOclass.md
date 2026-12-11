@@ -2,7 +2,7 @@
 
 ## 📋 Полная иерархическая структура
 
-```
+``
 IOPoint - Точка ввода-вывода в системе автоматизации
 │
 ├── Identification : Identification? - Идентификационные данные точки
@@ -158,7 +158,7 @@ IOPoint - Точка ввода-вывода в системе автомати�
 
 
 
-```
+``
 
 ---
 
@@ -283,10 +283,10 @@ IOPoint - Точка ввода-вывода в системе автомати�
 | `HH2` | `string?` | Второй "Верхний-Верхний" (дополнительный критичный уровень) | `"95"` |
 
 **Иерархия уровней:**
-```
+``
 LL2 ← LL ← L ←─── НОРМА ───→ H → HH → HH2
 (крит) (крит) (пред)          (пред) (крит) (крит)
-```
+``
 
 ---
 
@@ -416,7 +416,7 @@ LL2 ← LL ← L ←─── НОРМА ───→ H → HH → HH2
 
 ## 📊 Схема связей между классами
 
-```
+``
 ┌─────────────────────────────────────────────────────────────────────────────────┐
 │                                   IOPoint                                      │
 │                              Точка ввода-вывода                                 │
@@ -474,7 +474,7 @@ LL2 ← LL ← L ←─── НОРМА ───→ H → HH → HH2
 │  +Revision       : Revision?                                                   │
 │  +Extra          : Extra?                                                      │
 └─────────────────────────────────────────────────────────────────────────────────┘
-```
+``
 
 ---
 
@@ -504,7 +504,7 @@ LL2 ← LL ← L ←─── НОРМА ───→ H → HH → HH2
 
 ## 📋 Полный пример заполненного объекта
 
-```yaml
+``yaml
 IOPoint:
   Identification:
     Code: 45
@@ -615,7 +615,7 @@ IOPoint:
   Extra:                            # данные из Excel вне типовой структуры
     column1: "Status_Comment: OK"
     column2: "SDO0001-01"
-```
+``
 
 ---
 
@@ -691,7 +691,7 @@ IOPoint:
 
 ### DDL (создание таблицы)
 
-```sql
+``sql
 CREATE TABLE IO_LIST (
   ID COUNTER PRIMARY KEY,
   Code LONG, Area TEXT(255), Plant TEXT(255), Title TEXT(255), Loop TEXT(255), SubLoop TEXT(255),
@@ -733,7 +733,7 @@ CREATE TABLE IO_LIST (
   column6 TEXT(255), column7 TEXT(255), column8 TEXT(255), column9 TEXT(255), column10 TEXT(255)
 );
 CREATE UNIQUE INDEX UX_IO_LIST_Tag ON IO_LIST (Tag);
-```
+``
 
 ### DDL служебной таблицы карты Modbus (`MODBUS_MAP`, F9)
 
@@ -771,7 +771,7 @@ Function 06 команда привязывается к «Control word … Valu
 адреса названа `AddrBit`). Существующие таблицы мигрируют через `ALTER TABLE ADD`
 (`TableCreator.EnsureServiceTables`).
 
-```sql
+``sql
 CREATE TABLE MODBUS_MAP (
   [ID] COUNTER PRIMARY KEY,
   [MapFile] TEXT(255), [MapSheet] TEXT(255), [MapRow] LONG,
@@ -784,7 +784,7 @@ CREATE TABLE MODBUS_MAP (
   [DcsChannel] TEXT(255), [DcsTag] TEXT(255), [DcsFunctions] TEXT(255), [Note] TEXT(255),
   [LinkTag] TEXT(255), [LinkState] TEXT(255)
 );
-```
+``
 
 ### DDL служебной таблицы ручных правил связывания (`MODBUS_LINK_RULES`, F9.11)
 
@@ -811,14 +811,14 @@ CREATE TABLE MODBUS_MAP (
 создаётся идемпотентно в `TableCreator.EnsureServiceTables`. Ограничение F9.4 сохраняется:
 связь записывается только для Modbus-сигналов (`IO Type` `M…`/`COM`).
 
-```sql
+``sql
 CREATE TABLE MODBUS_LINK_RULES (
   [ID] COUNTER PRIMARY KEY,
   [Name] TEXT(255), [IOField] TEXT(50), [TagPattern] TEXT(255),
   [MapField] TEXT(50), [ValuePattern] TEXT(255), [FuncCode] TEXT(50),
   [Priority] LONG, [Enabled] YESNO
 );
-```
+``
 
 ### DDL служебных таблиц генерации перечня «Тех.объекты» (`SCADA_TYPE_MAP`, `SCADA_TEHOBJ_SETTINGS`, F12)
 
@@ -842,7 +842,7 @@ upsert в рамках профиля. Форма значения (все кл�
 `ScadaTechObjectService` (`LoadTypeMappings`/`SaveTypeMappings`,
 `LoadSettings`/`SaveSettings`; профили F57 — `LoadProfiles`/`DeleteProfile`).
 
-```sql
+``sql
 CREATE TABLE SCADA_TYPE_MAP (
   [ID] COUNTER PRIMARY KEY,
   [Source] TEXT(255), [Target] TEXT(255)
@@ -853,7 +853,7 @@ CREATE TABLE SCADA_TEHOBJ_SETTINGS (
   [Name] TEXT(255), [Value] TEXT(255),
   [Profile] TEXT(255)          -- F57: профиль (NULL/'' = «По умолчанию»)
 );
-```
+``
 
 ### DDL служебных таблиц генерации блоков Modbus (XML) (`SCADA_MB_SETTINGS`, `SCADA_MB_SLAVE_RULES`, `SCADA_MB_TEMPLATE`, `SCADA_TYPNO_MAP`, `SCADA_DATAOUT_TEMPLATES`, F13–F16)
 
@@ -2263,7 +2263,7 @@ roundtrip). Привязки блоков в самой `IO_LIST` — колон
 резервной пары (F71) `M_BusBlockRes`/`M_BusDataOutRes`
 (заполняются `WriteBindings` по кнопке окна F13; ограничение F9.4 — только Modbus-сигналы).
 
-```sql
+``sql
 CREATE TABLE SCADA_MB_SETTINGS (
   [ID] COUNTER PRIMARY KEY,
   [Name] TEXT(255), [Value] TEXT(255)
@@ -2311,7 +2311,7 @@ CREATE TABLE SCADA_TEMPLATE_VARS (
   [Scope] TEXT(10), [TemplateName] TEXT(255),
   [Var] TEXT(255), [IoColumn] TEXT(255), [Literal] TEXT(255)
 );
-```
+``
 
 ### Пример таблицы `IO_LIST` (значения — строка 2 листа `OSBL_IO_List_SCS_v4`, файл «пример данных.xlsx»)
 
@@ -3814,3 +3814,17 @@ UI: окно «Архив удалённых сигналов (IO_LIST_DEL)» (`
 
 
 
+
+**F154 — полный POU по перечню тех.объектов (2026-12-12, версия 1.64):**
+
+
+- **Причина:** режим «Технологические объекты» выдавал каркас схемы — блоки (`Graphics`, `Params` с `TEXT/CI/CO`), связи без атрибутов и подписи без оформления, но **без шапки `Common`, без `ISACARDSINFO` и без `IsaObjId`/`IV`**. При импорте в SCADA не создавались переменные (теги) и не было привязки POU к контроллеру/ресурсу — «генерация не работает».
+- **Новый сборщик:** `Services/ScadaPouFileBuilder.cs` (`Build`, `BuildPou`, `ClassifierPath`, `ParseBuiltinNames`) собирает `BufScadaPOUS` формата выгрузки экземпляра: `Common` (VER/Project/isCut/isFFB/ControllerTypeName/ControllerID/ResuorceID), `OnePOU` (ID/NAME/isFBD/GroupID/Enabled/POUNum/Disc + `PARAMS` DPARAMS=3/HEIGHT/WIDTH/SHABLONPAGEID/FONCOLOR/PRINTWIDTH/PRINTHEIGHT/PRINTPAGEA4=8), блоки по убыванию `GROBJTYPE`, `<Gotos/>`, `Links`, `GrObj/OnePrim`, `ISAOBJSINFO`, `ISACARDSINFO`, `COLORSTYLES` (порядок разделов — как в выгрузке SCADA).
+- **Блоки:** `Info` = имя карточки (Марка + `ISAOBJ/PREFIX`), `T11Text` = `[TEXT]`, `CI`/`CO` шаблона, `VMODE`, `Commented`, `IsaObjId` = `OBJMSID`, `cardId` = новый ID карточки, `IV` = `ISAOBJ/INITIALVALUE` (пустое значение — пустой `<IV/>`); некарточные блоки — `TYPENAME` (`PACK32`), текст константы или имя встроенной операции по `IsaObjId` (`-33=OR`, `-12=AND`, `-32=NOT`, `-9==`, `-1=*` — в библиотеке имён нет, они сняты с выгрузок заказчика, настройка «Имена встроенных блоков»).
+- **Карточки:** `Info` = Марка + `PREFIX`, `Name` = `NAME` строки + `ISAOBJ/DISC` (для этого в `ScadaLibraryIsa` добавлено поле `Disc`, читается из `ISAOBJ/DISC`), `KLPath` = USERGROUP с разделителем 0x08 без корня «[ВСЕ]», `IsRetain = -1`, `SSize` из состава. Карточки нумеруются в порядке `Info` (ordinal) — порядок и ID совпадают с эталоном `_2622_PM_7001A.xml`.
+- **Связи и подписи:** `Negative/asPointer/UserEdit/Color/GetBitNum`(=`[BN]`)/`ConvertTo`(=`[CT]`), концы `FP`/`LP` пересчитаны на новые `T11ID` (порты `Stat`/`Cb`/`Coff`/… из шаблона); `OnePrim` — `SourceT11ID/OBJTYPE/GRNUM/DRAWTYPE/PenParams/PenColor/BrushColor/GradColor/ScriptName` и `PARAMS` подписи. ID распределяются блоками, затем резервируются под связи, затем подписи — как в выгрузке SCADA.
+- **0x08 в KLPath:** символ недопустим в XML, поэтому пишется плейсхолдером (`PathSeparatorPlaceholder`) и подставляется после сериализации; файл — UTF-8 с BOM, декларация `UTF-8`, пустые элементы `<Gotos/>`/`<IV/>`.
+- **Настройки:** `ScadaPouGenSettings` расширен (шапка, `BasePouId/BasePouNum/BaseT11Id/BaseCardId/IdStride`, размеры страницы, `PouDisc`, `DropUserGroupRoot`, `IncludeLabels`, `LinkNegative/LinkUserEdit`, `BuiltinNames`, `ColorStyles`); хранение — ключи `Pou.*` в `SCADA_TEHOBJ_SETTINGS` (`ScadaPouObjectService.LoadGenSettings/SaveGenSettings`), в окне — вкладка **«Параметры POU (F154)»** с кнопкой «Сохранить параметры POU».
+- **Окно:** `GenerateXmlFiles` пишет файлы новым сборщиком (отчёт: план + POU/блоки/связи/карточки + папка + аудит F143 + предупреждения), `ShowPouPreview` показывает ровно тот XML, который уйдёт в файл; после генерации выполняется `ScadaCardAuditService` (0x08 для разбора убирается).
+- **Ограничения (в библиотеке этих данных нет):** `Link/@Negative` и `@UserEdit` (по умолчанию `false`, вынесены в настройки), координаты блоков после ручных перемещений и изменённые вручную тексты подписей; `COLORSTYLES` — записи проекта SCADA (вставляются в настройку).
+- **Тесты:** новый тест 51 (`Test51.F154FullPou.cs`): классификатор/0x08, синтетический шаблон DVG_v2/DVG0033 (11 блоков, 4 связи, 2 подписи, 7 карточек) — шапка, порядок разделов, `OnePOU`, `IsaObjId`/`IV`/`cardId`, `ISAOBJSINFO`, `COLORSTYLES`, атрибуты связей и подписей, `Gotos`, уникальность ID, аудит, второй POU в файле (переименование, не пересекающиеся ID), предпросмотр, запись файла (BOM и байт 0x08) и **сверка с реальными файлами заказчика** (`Управление арматурой.xml` + `_2622_PM_7001A.xml`): 17 блоков, 16 связей, 3 подписи, 11 карточек, `IsaObjId`/`Info`/`CI`/`CO`/`IV`/`GetBitNum`/порты/`KLPath`/`ISAOBJSINFO`/`COLORSTYLES` — совпадают.

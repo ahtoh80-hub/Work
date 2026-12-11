@@ -656,9 +656,188 @@ namespace IO_PJT.Services
             }
             return problems;
         }
+
+        // ================== F154: настройки полного POU (SCADA_TEHOBJ_SETTINGS, префикс «Pou.») ==================
+
+        /// <summary>F154: префикс ключей настроек POU в SCADA_TEHOBJ_SETTINGS. Профиль не
+        /// используется: настройки принадлежат базе (шапка Common, базы ID, оформление).</summary>
+        public const string GenSettingPrefix = "Pou.";
+
+        /// <summary>F154: ключи настроек POU (имена свойств <see cref="ScadaPouGenSettings"/>).</summary>
+        public static readonly string[] GenSettingKeys =
+        {
+            "FileVersion", "Project", "ControllerTypeName", "ControllerId", "ResourceId",
+            "BasePouId", "BasePouNum", "BaseT11Id", "BaseCardId", "IdStride",
+            "PouWidth", "PouHeight", "PouDisc", "DropUserGroupRoot", "IncludeLabels", "PouPerFile",
+            "LinkNegative", "LinkUserEdit", "BuiltinNames", "ColorStyles"
+        };
+
+        /// <summary>F154: прочитать настройки генерации POU из базы (нет строк — значения по умолчанию).</summary>
+        public ScadaPouGenSettings LoadGenSettings()
+        {
+            var settings = new ScadaPouGenSettings();
+            foreach (var kv in LoadGenValues()) ApplyGenSetting(settings, kv.Key, kv.Value);
+            return settings;
+        }
+
+        /// <summary>F154: сохранить настройки генерации POU (полная замена строк с префиксом «Pou.»).</summary>
+        public void SaveGenSettings(ScadaPouGenSettings settings)
+        {
+            if (!Enabled) throw new InvalidOperationException("База данных не задана");
+            EnsureTables();
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    using var cn = new OleDbConnection(ConnStr);
+                    cn.Open();
+                    using var tr = cn.BeginTransaction();
+                    try
+                    {
+                        using (var del = new OleDbCommand(
+                            $@"DELETE FROM [{Schema.ScadaSettingsTable}]
+                               WHERE [Name] LIKE ? AND ([Profile] IS NULL OR [Profile] = '')", cn, tr))
+                        {
+                            del.CommandTimeout = DbProbe.TimeoutSeconds;
+                            OleDbArgs.Add(del, GenSettingPrefix + "%");
+                            del.ExecuteNonQuery();
+                        }
+                        using (var ins = new OleDbCommand(
+                            $@"INSERT INTO [{Schema.ScadaSettingsTable}] ([Profile], [Name], [Value])
+                               VALUES (?, ?, ?)", cn, tr))
+                        {
+                            ins.CommandTimeout = DbProbe.TimeoutSeconds;
+                            foreach (string key in GenSettingKeys)
+                            {
+                                ins.Parameters.Clear();
+                                OleDbArgs.Add(ins, null);
+                                OleDbArgs.Add(ins, GenSettingPrefix + key);
+                                OleDbArgs.Add(ins, ReadGenSetting(settings, key));
+                                ins.ExecuteNonQuery();
+                            }
+                        }
+                        tr.Commit();
+                    }
+                    catch
+                    {
+                        try { tr.Rollback(); } catch { /* соединение могло упасть — не мешаем исходной ошибке */ }
+                        throw;
+                    }
+                    return;
+                }
+                catch (OleDbException ex) when (attempt < 3 && DbProbe.IsLockError(ex.Message))
+                {
+                    System.Threading.Thread.Sleep(300 * attempt);
+                }
+            }
+        }
+
+        /// <summary>F154: строки настроек POU из SCADA_TEHOBJ_SETTINGS (ключ без префикса).</summary>
+        private Dictionary<string, string> LoadGenValues()
+        {
+            var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!Enabled) return values;
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    EnsureTables();
+                    using var cn = new OleDbConnection(ConnStr);
+                    cn.Open();
+                    using var cmd = new OleDbCommand(
+                        $@"SELECT [Name], [Value] FROM [{Schema.ScadaSettingsTable}]
+                           WHERE [Name] LIKE ? AND ([Profile] IS NULL OR [Profile] = '')", cn);
+                    cmd.CommandTimeout = DbProbe.TimeoutSeconds;
+                    OleDbArgs.Add(cmd, GenSettingPrefix + "%");
+                    using var rd = cmd.ExecuteReader();
+                    while (rd.Read())
+                    {
+                        if (rd.IsDBNull(0)) continue;
+                        string name = rd.GetString(0);
+                        if (!name.StartsWith(GenSettingPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                        values[name.Substring(GenSettingPrefix.Length)] = rd.IsDBNull(1) ? "" : rd.GetString(1);
+                    }
+                    break;
+                }
+                catch (OleDbException ex) when (attempt < 3 && DbProbe.IsLockError(ex.Message))
+                {
+                    System.Threading.Thread.Sleep(300 * attempt);
+                }
+            }
+            return values;
+        }
+
+        private static void ApplyGenSetting(ScadaPouGenSettings s, string key, string value)
+        {
+            switch (key)
+            {
+                case "FileVersion": s.FileVersion = value; break;
+                case "Project": s.Project = value; break;
+                case "ControllerTypeName": s.ControllerTypeName = value; break;
+                case "ControllerId": s.ControllerId = value; break;
+                case "ResourceId": s.ResourceId = value; break;
+                case "BasePouId": s.BasePouId = ParseLongSetting(value, s.BasePouId); break;
+                case "BasePouNum": s.BasePouNum = (int)ParseLongSetting(value, s.BasePouNum); break;
+                case "BaseT11Id": s.BaseT11Id = ParseLongSetting(value, s.BaseT11Id); break;
+                case "BaseCardId": s.BaseCardId = ParseLongSetting(value, s.BaseCardId); break;
+                case "IdStride": s.IdStride = ParseLongSetting(value, s.IdStride); break;
+                case "PouWidth": s.PouWidth = (int)ParseLongSetting(value, s.PouWidth); break;
+                case "PouHeight": s.PouHeight = (int)ParseLongSetting(value, s.PouHeight); break;
+                case "PouDisc": s.PouDisc = value; break;
+                case "DropUserGroupRoot": s.DropUserGroupRoot = ParseBoolSetting(value, s.DropUserGroupRoot); break;
+                case "IncludeLabels": s.IncludeLabels = ParseBoolSetting(value, s.IncludeLabels); break;
+                case "PouPerFile": s.PouPerFile = (int)ParseLongSetting(value, s.PouPerFile); break;
+                case "LinkNegative": s.LinkNegative = ParseBoolSetting(value, s.LinkNegative); break;
+                case "LinkUserEdit": s.LinkUserEdit = ParseBoolSetting(value, s.LinkUserEdit); break;
+                case "BuiltinNames": s.BuiltinNames = value; break;
+                case "ColorStyles": s.ColorStyles = value; break;
+            }
+        }
+
+        private static string ReadGenSetting(ScadaPouGenSettings s, string key) => key switch
+        {
+            "FileVersion" => s.FileVersion ?? "",
+            "Project" => s.Project ?? "",
+            "ControllerTypeName" => s.ControllerTypeName ?? "",
+            "ControllerId" => s.ControllerId ?? "",
+            "ResourceId" => s.ResourceId ?? "",
+            "BasePouId" => s.BasePouId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "BasePouNum" => s.BasePouNum.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "BaseT11Id" => s.BaseT11Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "BaseCardId" => s.BaseCardId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "IdStride" => s.IdStride.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "PouWidth" => s.PouWidth.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "PouHeight" => s.PouHeight.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "PouDisc" => s.PouDisc ?? "",
+            "DropUserGroupRoot" => s.DropUserGroupRoot ? "1" : "0",
+            "IncludeLabels" => s.IncludeLabels ? "1" : "0",
+            "PouPerFile" => s.PouPerFile.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "LinkNegative" => s.LinkNegative ? "1" : "0",
+            "LinkUserEdit" => s.LinkUserEdit ? "1" : "0",
+            "BuiltinNames" => s.BuiltinNames ?? "",
+            "ColorStyles" => s.ColorStyles ?? "",
+            _ => ""
+        };
+
+        private static long ParseLongSetting(string? value, long fallback) =>
+            long.TryParse((value ?? "").Trim(), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out long parsed) ? parsed : fallback;
+
+        private static bool ParseBoolSetting(string? value, bool fallback)
+        {
+            string text = (value ?? "").Trim();
+            if (text.Length == 0) return fallback;
+            return text == "1" || string.Equals(text, "true", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(text, "да", StringComparison.OrdinalIgnoreCase);
+        }
+
+
+
     }
 
-    /// <summary>F144: настройки генерации POU по библиотечным шаблонам.</summary>
+    /// <summary>F144: настройки генерации POU по библиотечным шаблонам.
+    /// F154: добавлены параметры полного POU SCADA — шапка файла (<c>Common</c>), базы ID,
+    /// размеры страницы POU, классификатор карточек, имена встроенных блоков и цветовые стили.</summary>
     public sealed class ScadaPouGenSettings
     {
         /// <summary>Каналы без токена <c>{var}</c> получают марку префиксом
@@ -666,10 +845,73 @@ namespace IO_PJT.Services
         public bool AutoPrefixChannels { get; set; } = true;
 
         /// <summary>Включать подписи схемы (GROBJTYPE 1) в генерируемый POU.</summary>
-        public bool IncludeLabels { get; set; }
+        public bool IncludeLabels { get; set; } = true;
 
         /// <summary>POU в одном файле; 0 — без ограничения (все POU пары «контроллер × шаблон»).</summary>
         public int PouPerFile { get; set; }
+
+        // ================== F154: шапка файла (Common) ==================
+
+        /// <summary>Версия формата проекта SCADA (<c>Common/@VER</c>).</summary>
+        public string FileVersion { get; set; } = "29";
+
+        /// <summary>Путь проекта SCADA (<c>Common/@Project</c>).</summary>
+        public string Project { get; set; } = @"C:\_ScadaV\DB\Sinopec\SCADABD.GDB";
+
+        /// <summary>Тип контроллера (<c>Common/@ControllerTypeName</c>).</summary>
+        public string ControllerTypeName { get; set; } = "TENIX-CPU850";
+
+        /// <summary>ID контроллера (<c>Common/@ControllerID</c>).</summary>
+        public string ControllerId { get; set; } = "227897";
+
+        /// <summary>ID ресурса (<c>Common/@ResuorceID</c> — орфография SCADA сохранена).</summary>
+        public string ResourceId { get; set; } = "657";
+
+        // ================== F154: ID (условные, уникальные в пределах файла) ==================
+
+        /// <summary>Первый ID POU (<c>OnePOU/@ID</c>).</summary>
+        public long BasePouId { get; set; } = 20000;
+
+        /// <summary>Первый номер POU (<c>OnePOU/@POUNum</c>).</summary>
+        public int BasePouNum { get; set; } = 1;
+
+        /// <summary>Первый ID элементов схемы (блоки/связи/подписи — <c>T11ID</c>).</summary>
+        public long BaseT11Id { get; set; } = 20000000;
+
+        /// <summary>Первый ID карточек (<c>ISACARDSINFO/@ID</c>, он же <c>cardId</c> блоков).</summary>
+        public long BaseCardId { get; set; } = 900000;
+
+        /// <summary>Шаг ID между POU файла (на один POU уходит до 40 ID элементов и до 100 карточек).</summary>
+        public long IdStride { get; set; } = 1000;
+
+        // ================== F154: страница POU и оформление ==================
+
+        /// <summary>Ширина страницы POU (<c>PARAMS/@WIDTH</c>); 0 — из шаблона.</summary>
+        public int PouWidth { get; set; } = 2000;
+
+        /// <summary>Высота страницы POU (<c>PARAMS/@HEIGHT</c>); 0 — из шаблона.</summary>
+        public int PouHeight { get; set; } = 2000;
+
+        /// <summary>Окончание <c>OnePOU/@Disc</c> (в выгрузке SCADA пусто).</summary>
+        public string PouDisc { get; set; } = "";
+
+        /// <summary>Отбрасывать первый сегмент классификатора, если это «[ВСЕ]»:
+        /// «[ВСЕ]\РСУ\EBSM\DVG0033-01» → «РСУ␈EBSM␈DVG0033-01».</summary>
+        public bool DropUserGroupRoot { get; set; } = true;
+
+        /// <summary>Имена встроенных (служебных) блоков по <c>IsaObjId</c> — «-33=OR;-12=AND;…»
+        /// (в библиотеке их имён нет: у примитивов GROBJTYPE 35 пустой TYPENAME).</summary>
+        public string BuiltinNames { get; set; } = ScadaPouFileBuilder.DefaultBuiltinNames;
+
+        /// <summary>Цветовые стили файла — готовые записи <c>&lt;rec …/&gt;</c> (в библиотеке их нет,
+        /// они берутся из проекта SCADA); пусто — элемент <c>COLORSTYLES</c> не пишется.</summary>
+        public string ColorStyles { get; set; } = "";
+
+        /// <summary>Значение <c>Link/@Negative</c> для новых связей (в выгрузке SCADA — false).</summary>
+        public bool LinkNegative { get; set; }
+
+        /// <summary>Значение <c>Link/@UserEdit</c> для новых связей (в выгрузке SCADA — false).</summary>
+        public bool LinkUserEdit { get; set; }
     }
 
     /// <summary>F144: один экземпляр POU — строка перечня тех.объектов с разрешённым шаблоном.</summary>
