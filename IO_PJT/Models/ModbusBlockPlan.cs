@@ -614,6 +614,12 @@ namespace IO_PJT.Models
         public string BitNo { get => _bitNo; set => Set(ref _bitNo, value ?? ""); }
         private string _nameSuffix = "";
         public string NameSuffix { get => _nameSuffix; set => Set(ref _nameSuffix, value ?? ""); }
+
+        private string _defaultEnding = "";
+        /// <summary>F150: окончание имени из шаблона — хвост после имени блока мастера
+        /// («.Busy», «.Error», «_LINK»). Только для отображения (колонка «По шаблону»):
+        /// в БД не пишется; применяется, когда «Окончание» пустое.</summary>
+        public string DefaultEnding { get => _defaultEnding; set => Set(ref _defaultEnding, value ?? ""); }
     }
 
     /// <summary>F16: именованный шаблон привязок Data_Out — таблица SCADA_DATAOUT_TEMPLATES.

@@ -73,7 +73,10 @@ namespace IO_PJT.ViewModels
             set
             {
                 if (Set(ref _selectedMasterTemplate, value, nameof(SelectedMasterTemplate)))
+                {
                     MasterObjectVarsView?.Refresh(); // F101
+                    RefreshMasterObjEndings();       // F150: «По шаблону» для выбранного шаблона
+                }
             }
         }
 
@@ -2404,32 +2407,58 @@ namespace IO_PJT.ViewModels
 
         /// <summary>F85 (p.8): one button saves generation settings + SlaveId rules + Typno map.
         /// F116: Typno map сохраняется ДО SaveSettings — обновление списка шаблонов
-        /// (ComboBox ItemsSource) не должно успеть очистить Template у правил.</summary>
+        /// (ComboBox ItemsSource) не должно успеть очистить Template у правил.
+        /// F150: правила SlaveId и сопоставление Typno сохраняются только здесь (отдельные
+        /// кнопки «Сохранить правила SlaveId»/«Сохранить сопоставление Typno» удалены —
+        /// они полностью дублировали эту команду и затирали её статус).</summary>
         private void SaveAllSettings()
         {
-            SaveTypnoMap();
-            SaveRules();
+            int typno = SaveTypnoMapCore(out string? typnoErr, out int typnoWarn);
+            int rules = SaveRulesCore(out string? rulesErr);
             SaveSettings();
             LoadTypnoRules(); // F116: после обновления шаблонов показать значения из БД
-            StatusText = "Настройки сохранены.";
+            var errs = new List<string>();
+            if (rulesErr != null) errs.Add("правила SlaveId — " + rulesErr);
+            if (typnoErr != null) errs.Add("сопоставление Typno — " + typnoErr);
+            if (errs.Count > 0)
+            {
+                StatusText = "Ошибка сохранения: " + string.Join("; ", errs);
+                return;
+            }
+            string status = $"Настройки сохранены (правил SlaveId: {rules}, сопоставлений Typno: {typno}).";
+            if (typnoWarn > 0) status += $" Предупреждений (направление): {typnoWarn}.";
+            StatusText = status;
         }
 
-        /// <summary>F13: сохранить правила «станция → SlaveId» в SCADA_MB_SLAVE_RULES (полная замена).</summary>
-        private void SaveRules()
+        /// <summary>F13: сохранить правила «станция → SlaveId» в SCADA_MB_SLAVE_RULES (полная замена).
+        /// F150: возвращает число сохранённых правил (−1 — ошибка в error); статус формирует
+        /// вызывающий («Сохранить настройки»).</summary>
+        private int SaveRulesCore(out string? error)
         {
+            error = null;
             try
             {
                 int n = _s.ModbusBlocks.SaveSlaveRules(SlaveRules);
                 _s.Log.Info($"F13: правил SlaveId сохранено: {n} (SCADA_MB_SLAVE_RULES)");
-                StatusText = $"Сохранено правил SlaveId: {n}.";
                 LoadRules(); // перечитать с ID
+                return n;
             }
             catch (Exception ex)
             {
-                string msg = DbProbe.ClassifyMessage(ex.Message);
-                _s.Log.Error($"F13: ошибка сохранения SCADA_MB_SLAVE_RULES: {msg}");
-                StatusText = $"Ошибка сохранения правил: {msg}";
+                error = DbProbe.ClassifyMessage(ex.Message);
+                _s.Log.Error($"F13: ошибка сохранения SCADA_MB_SLAVE_RULES: {error}");
+                return -1;
             }
+        }
+
+        /// <summary>F13: команда сохранения только правил SlaveId (в UI кнопки нет с F150 —
+        /// используется «Сохранить настройки»; оставлена для программных вызовов).</summary>
+        private void SaveRules()
+        {
+            int n = SaveRulesCore(out string? error);
+            StatusText = error == null
+                ? $"Сохранено правил SlaveId: {n}. (обычно достаточно «Сохранить настройки»)"
+                : $"Ошибка сохранения правил: {error}";
         }
 
         private void AddRule()
@@ -2439,7 +2468,8 @@ namespace IO_PJT.ViewModels
             SlaveRules.Add(r);
             RenumberSlaveRules(); // F53
             SelectedRule = r;
-            StatusText = $"Правило добавлено (не сохранено): {SlaveRules.Count}. Не забудьте «Сохранить правила SlaveId».";
+            StatusText = $"Правило добавлено (не сохранено): {SlaveRules.Count}. " +
+                "Не забудьте «Сохранить настройки».";
         }
 
         private void DeleteRule()
@@ -2448,7 +2478,8 @@ namespace IO_PJT.ViewModels
             SlaveRules.Remove(SelectedRule);
             SelectedRule = null;
             RenumberSlaveRules(); // F53
-            StatusText = $"Правило удалено (не сохранено): {SlaveRules.Count}. Не забудьте «Сохранить правила SlaveId».";
+            StatusText = $"Правило удалено (не сохранено): {SlaveRules.Count}. " +
+                "Не забудьте «Сохранить настройки».";
         }
 
         // ================== F14: сопоставление Typno ==================
@@ -2651,7 +2682,7 @@ namespace IO_PJT.ViewModels
             TypnoRules.Add(r);
             SelectedTypnoRule = r;
             StatusText = $"Правило Typno добавлено (не сохранено): {TypnoRules.Count}. " +
-                         "Не забудьте «Сохранить сопоставление Typno».";
+                         "Не забудьте «Сохранить настройки».";
         }
 
         private void DeleteTypnoRule()
@@ -2664,35 +2695,53 @@ namespace IO_PJT.ViewModels
 
         /// <summary>F14/F120: сохранить сопоставление «Typno → эталон» в SCADA_TYPNO_MAP
         /// (полная замена; строки без Typno отбрасываются; пустой «Эталон» допустим —
-        /// тип эталона выбирается по M_DataType привязки).</summary>
-        private void SaveTypnoMap()
+        /// тип эталона выбирается по M_DataType привязки).
+        /// F150: возвращает число сохранённых строк (−1 — ошибка в error), warnCount —
+        /// число предупреждений проверки направления (п.9); статус формирует вызывающий.</summary>
+        private int SaveTypnoMapCore(out string? error, out int warnCount)
         {
+            error = null;
+            warnCount = 0;
             try
             {
                 // п.9: direction validation — warn if Typno direction doesn't match template direction
                 var warnings9 = ValidateTypnoDirections();
                 int n = _s.ModbusBlocks.SaveTypnoMap(TypnoRules);
                 _s.Log.Info($"F14: сопоставлений Typno сохранено: {n} (SCADA_TYPNO_MAP)");
-                string status9 = $"Сохранено сопоставлений Typno: {n}.";
+                warnCount = warnings9.Count;
                 if (warnings9.Count > 0)
                 {
                     foreach (var w in warnings9) _s.Log.Warn(w);
-                    status9 += $" Предупреждений (направление): {warnings9.Count}.";
                     System.Windows.MessageBox.Show(
                         string.Join("\n", warnings9.Take(15)),
                         "Направление Typno → шаблон (п.9)",
                         System.Windows.MessageBoxButton.OK,
                         System.Windows.MessageBoxImage.Warning);
                 }
-                StatusText = status9;
                 LoadTypnoRules(); // перечитать с ID
+                return n;
             }
             catch (Exception ex)
             {
-                string msg = DbProbe.ClassifyMessage(ex.Message);
-                _s.Log.Error($"F14: ошибка сохранения SCADA_TYPNO_MAP: {msg}");
-                StatusText = $"Ошибка сохранения сопоставления Typno: {msg}";
+                error = DbProbe.ClassifyMessage(ex.Message);
+                _s.Log.Error($"F14: ошибка сохранения SCADA_TYPNO_MAP: {error}");
+                return -1;
             }
+        }
+
+        /// <summary>F14: команда сохранения только сопоставления Typno (в UI кнопки нет с F150 —
+        /// используется «Сохранить настройки»; оставлена для программных вызовов).</summary>
+        private void SaveTypnoMap()
+        {
+            int n = SaveTypnoMapCore(out string? error, out int warn);
+            if (error != null)
+            {
+                StatusText = $"Ошибка сохранения сопоставления Typno: {error}";
+                return;
+            }
+            string status = $"Сохранено сопоставлений Typno: {n}. (обычно достаточно «Сохранить настройки»)";
+            if (warn > 0) status += $" Предупреждений (направление): {warn}.";
+            StatusText = status;
         }
 
         /// <summary>п.9: направление Typno (по кодам функций сигналов из плана) ↔ направление
@@ -2758,7 +2807,7 @@ namespace IO_PJT.ViewModels
                     StatusText = added > 0
                     ? $"Добавлено M_Typno из данных: {added} (всего {TypnoRules.Count}). " +
                       "Задайте шаблон привязок; «Эталон» можно оставить пустым — тип будет " +
-                      "выбран по M_DataType. Затем «Сохранить сопоставление Typno»."
+                      "выбран по M_DataType. Затем «Сохранить настройки»."
                     : $"Новых Typno не найдено (всего {TypnoRules.Count}).";
             }
             catch (Exception ex)
@@ -2773,7 +2822,7 @@ namespace IO_PJT.ViewModels
         /// M_SlaveIdBackup, M_Speed, M_Timeout) с merge по Station: авто-поля (IP main/reserve,
         /// Speed, Timeout) обновляются, ручные (SlaveId, Protocol, Parity, StopBit, DataBit,
         /// Reverse, MaxLength) сохраняются, Protocol заполняется эвристикой для новых/пустых.
-        /// Изменения применяются кнопкой «Сохранить правила SlaveId».</summary>
+        /// Изменения применяются кнопкой «Сохранить настройки».</summary>
         private void FillSlaveRules()
         {
             try
@@ -3949,6 +3998,7 @@ namespace IO_PJT.ViewModels
                                 IoColumn = v.IoColumn, Literal = v.Literal,
                                 NameSuffix = v.NameSuffix
                             });
+                RefreshMasterObjEndings(); // F150: колонка «По шаблону»
                 MasterObjectVarsView?.Refresh();
             }
             catch (Exception ex)
@@ -3983,9 +4033,33 @@ namespace IO_PJT.ViewModels
             return map;
         }
 
+        /// <summary>F150: окончания имён из шаблона для строк выбранного мастер-шаблона —
+        /// хвост после имени блока мастера («.Busy», «.Error», «_LINK»), колонка «По шаблону».
+        /// Показывает, что подставится при пустом «Окончании» (в БД не пишется).</summary>
+        private void RefreshMasterObjEndings()
+        {
+            var t = SelectedMasterTemplate;
+            if (t == null) return;
+            try
+            {
+                var endings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var o in _s.ModbusBlocksXml.ParseMasterTemplateObjects(t.Body))
+                    endings[o.Name] = o.DefaultEnding ?? "";
+                foreach (var r in MasterObjectVars)
+                    if (string.Equals(r.TemplateName, t.Name, StringComparison.OrdinalIgnoreCase))
+                        r.DefaultEnding = endings.TryGetValue(r.Var.Trim(), out var e) ? e : "";
+            }
+            catch (Exception ex)
+            {
+                _s.Log.Warn("F150: не удалось определить окончания объектов мастер-шаблона: " +
+                    DbProbe.ClassifyMessage(ex.Message));
+            }
+        }
+
         /// <summary>F101: «Заполнить из шаблонов» перечня объектов мастер-шаблона: все блоки
         /// 31/34 выбранного мастер-шаблона (юнит + дополнительная логика), кроме блоков
-        /// мастера и блоков-источников; существующие строки сохраняются.</summary>
+        /// мастера и блоков-источников; существующие строки сохраняются.
+        /// F150: окончание имени из шаблона показывается колонкой «По шаблону».</summary>
         private void FillMasterObjectVars()
         {
             var t = SelectedMasterTemplate;
@@ -3996,23 +4070,37 @@ namespace IO_PJT.ViewModels
             }
             try
             {
+                var objs = _s.ModbusBlocksXml.ParseMasterTemplateObjects(t.Body);
                 var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var r in MasterObjectVars)
                     if (string.Equals(r.TemplateName, t.Name, StringComparison.OrdinalIgnoreCase))
                         have.Add(r.Var);
                 int added = 0;
-                foreach (var o in _s.ModbusBlocksXml.ParseMasterTemplateObjects(t.Body))
+                foreach (var o in objs)
                     if (have.Add(o.Name))
                     {
                         MasterObjectVars.Add(new MbDataTemplateVarRow
-                        { TemplateName = t.Name, Var = o.Name, NameSuffix = "" });
+                        {
+                            TemplateName = t.Name, Var = o.Name, NameSuffix = "",
+                            DefaultEnding = o.DefaultEnding ?? ""
+                        });
                         added++;
                     }
+                RefreshMasterObjEndings(); // F150: окончания по шаблону
                 MasterObjectVarsView?.Refresh();
+                // F150: подсказка — какие окончания подставятся при пустом «Окончании»
+                var all = objs.Where(o => (o.DefaultEnding ?? "").Length > 0)
+                              .Select(o => o.DefaultEnding.Trim()).ToList();
+                var ends = all.Distinct(StringComparer.OrdinalIgnoreCase).Take(6).ToList();
+                string hint = ends.Count > 0
+                    ? $" Окончания из шаблона: {string.Join(", ", ends)}" +
+                      (all.Count > ends.Count ? ", …" : "") +
+                      " — при пустом «Окончании» имя = имя мастера пакета + окончание из шаблона."
+                    : " Имён с именем мастера в шаблоне нет — имена объектов остаются как в шаблоне.";
                 StatusText = added > 0
-                    ? $"Объектов мастер-шаблона добавлено: {added} (всего {MasterObjectVars.Count}). " +
-                      "Задайте «Окончание»/«Колонка / шаблон» и «Сохранить маппинг объектов»."
-                    : "Новых объектов мастер-шаблона не найдено.";
+                    ? $"Объектов мастер-шаблона добавлено: {added} (всего {MasterObjectVars.Count})." + hint +
+                      " Задайте «Окончание»/«Колонка / шаблон» и «Сохранить маппинг объектов»."
+                    : "Новых объектов мастер-шаблона не найдено." + hint;
             }
             catch (Exception ex)
             {

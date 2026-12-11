@@ -30,9 +30,7 @@
                               VerticalAlignment="Center" Margin="0,0,6,0"
                               ToolTip="F37: экспорт отдельными файлами на пару (Контроллер, Станция): блоки Modbus «Контроллер_Станция_№» + data-объекты «Контроллер_Станция_Typno_№» в выбранную папку; снимите галочку — сводный экспорт (один файл + _bindings, как раньше) — настройка сохраняется кнопкой «Сохранить настройки»" />
                     <Button Content="Сохранить настройки" Command="{Binding SaveAllSettingsCommand}" Width="140" Margin="0,0,6,0"
-                            ToolTip="Записать параметры в SCADA_MB_SETTINGS; в режиме «Код» — и шаблон в SCADA_MB_TEMPLATE" />
-                    <Button Content="Сохранить правила SlaveId" Command="{Binding SaveRulesCommand}" Width="175"
-                            ToolTip="Записать таблицу «станция → SlaveId» в SCADA_MB_SLAVE_RULES (полная замена)" />
+                            ToolTip="F150: одна кнопка сохраняет всё — параметры в SCADA_MB_SETTINGS, правила «станция → SlaveId» в SCADA_MB_SLAVE_RULES и сопоставление Typno в SCADA_TYPNO_MAP; в режиме «Код» — и шаблон в SCADA_MB_TEMPLATE" />
                 </StackPanel>
             </StackPanel>
         </Border>
@@ -166,10 +164,25 @@
                                 <DataGrid ItemsSource="{Binding MasterObjectVarsView}"
                                           AutoGenerateColumns="False" MinHeight="70" MaxHeight="220"
                                           HeadersVisibility="Column" Margin="0,2,0,4"
-                                          ToolTip="Все блоки 31/34 мастер-шаблона (юнит + дополнительная логика), кроме блоков мастера. Имя объекта = авто-имя мастера пакета + окончание; «Окончание» пусто — окончание из шаблона; «Колонка / шаблон» и «Начальное значение» — значение объекта (IV тега / значение константы)">
+                                          ToolTip="Все блоки 31/34 мастер-шаблона (юнит + дополнительная логика), кроме блоков мастера. Имя объекта = имя блока мастера пакета + окончание; «Окончание» пусто — берётся окончание из шаблона (колонка «По шаблону», например .Error/.Busy/_LINK); «Окончание» заполнено — заменяет хвост шаблонного имени; «Колонка / шаблон» и «Начальное значение» — значение объекта (IV тега / значение константы). Имя блока мастера в шаблоне может быть любым — оно подменяется на имя экземпляра пакета">
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Объект" Binding="{Binding Var}" Width="*" IsReadOnly="True" />
-                                        <DataGridTextColumn Header="Окончание" Binding="{Binding NameSuffix, UpdateSourceTrigger=PropertyChanged}" Width="110" />
+                                        <DataGridTextColumn Header="Окончание" Binding="{Binding NameSuffix, UpdateSourceTrigger=PropertyChanged}" Width="110">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="ToolTip" Value="Пусто — окончание берётся из шаблона (см. «По шаблону»): имя = имя мастера пакета + окончание. Заполнено — окончание заменяет хвост шаблонного имени (T11Text члена тоже меняется)" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="По шаблону" Binding="{Binding DefaultEnding, Mode=OneWay}"
+                                                            Width="110" IsReadOnly="True">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="#7A7A7A" />
+                                                    <Setter Property="ToolTip" Value="F150: окончание имени из самого шаблона (хвост после имени блока мастера). Применяется, когда «Окончание» пусто; в БД не сохраняется" />
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
                                         <DataGridTextColumn Header="Колонка / шаблон" Binding="{Binding IoColumn, UpdateSourceTrigger=PropertyChanged}" Width="150" />
                                         <DataGridTextColumn Header="Начальное значение" Binding="{Binding Literal, UpdateSourceTrigger=PropertyChanged}" Width="140" />
                                     </DataGrid.Columns>
@@ -200,10 +213,10 @@
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
                                 <Button Content="Добавить" Command="{Binding AddRuleCommand}" Width="80" Margin="0,0,6,0"
-                                        ToolTip="Новая станция (сохраняется кнопкой «Сохранить правила SlaveId»)" />
+                                        ToolTip="Новая станция (сохраняется кнопкой «Сохранить настройки»)" />
                                 <!-- F122: удаление выбранной станции (команда DeleteRuleCommand уже была) -->
                                 <Button Content="Удалить" Command="{Binding DeleteRuleCommand}" Width="80" Margin="0,0,6,0"
-                                        ToolTip="Удалить выбранную станцию из таблицы; изменения применяются кнопкой «Сохранить правила SlaveId»" />
+                                        ToolTip="Удалить выбранную станцию из таблицы; изменения применяются кнопкой «Сохранить настройки»" />
                                 <Button Content="Прочитать из IO_LIST" Command="{Binding FillSlaveRulesCommand}" Width="150" Margin="0,0,6,0"
                                         ToolTip="F111: read station IP/mask/port fields from IO_LIST (manual fields are preserved)" />
                                 <Button Content="Записать в IO_LIST" Command="{Binding WriteSlaveRulesToIoListCommand}" Width="150" Margin="0,0,6,0"
@@ -630,12 +643,10 @@
                             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                     <Button Content="Добавить" Command="{Binding AddTypnoRuleCommand}" Width="90" Margin="0,0,6,0"
-                                            ToolTip="Новое правило «Typno → эталон» (сохраняется кнопкой «Сохранить сопоставление Typno»)" />
+                                            ToolTip="Новое правило «Typno → эталон» (сохраняется кнопкой «Сохранить настройки»)" />
                                     <Button Content="Удалить" Command="{Binding DeleteTypnoRuleCommand}" Width="90" Margin="0,0,6,0" />
                                     <Button Content="Заполнить из данных" Command="{Binding FillTypnoRulesCommand}" Width="140" Margin="0,0,6,0"
                                             ToolTip="F120: добавить уникальные Typno точек с адресацией M_PlcTag, ещё не присутствующие в списке; «Эталон» можно оставить пустым — тип будет выбран по M_DataType" />
-                                    <Button Content="Сохранить сопоставление Typno" Command="{Binding SaveTypnoMapCommand}" Width="210"
-                                            ToolTip="F120: полная замена строк таблицы SCADA_TYPNO_MAP; строки без Typno отбрасываются; пустой «Эталон» допустим — тип эталона выбирается по M_DataType привязки (BOOL/INT/DINT/REAL)" />
                                 </StackPanel>
                                 <TextBlock Text="Сигнал без Typno не участвует в генерации; все Tag одного Typno получают цепочки каждого правила (по одной цепочке на тег). F51: один Typno может иметь НЕСКОЛЬКО правил — по одному на шаблон привязок; цепочки каждого шаблона при раздельном экспорте уходят в свой XML-файл. Эталон — ключ Disc OnePOU шаблона привязок; F120: пустой «Эталон» — тип берётся из M_DataType сигнала (BOOL/bit → BOOL, Floating → REAL, 32-Bit/64-Bit → DINT, иначе INT)."
                                            TextWrapping="Wrap" Foreground="#444444" />

@@ -76,13 +76,18 @@ namespace IO_PJT.Services
             /// <summary>F132: true — шаблон пригоден для размножения (есть юнит мастера).</summary>
             public bool Splittable => UnitCount > 0;
 
+            /// <summary>F150: примечание разбора — мастер опознан по нестандартному имени
+            /// объекта библиотеки (расширенный признак «MASTER»); добавляется к Summary.</summary>
+            public string Note = "";
+
             /// <summary>Итоговый текст для статуса окна.</summary>
             public string Summary =>
                 Valid
                     ? $"мастер {MasterNameBase}" +
                       (ReserveInUnit ? $" + резерв {ReserveTokenBase} (один юнит пакета)" : "") +
                       (UnitCount > 1 ? $"; юнитов мастера: {UnitCount}" : "") +
-                      $"; блоков: {BlockCount}; связей: {LinkCount}"
+                      $"; блоков: {BlockCount}; связей: {LinkCount}" +
+                      (Note.Length > 0 ? $"; {Note}" : "")
                     : Error;
         }
 
@@ -131,10 +136,13 @@ namespace IO_PJT.Services
             r.LinkCount = graf?.Element("Links")?.Elements("Link").Count() ?? 0;
 
             var masters = FindMasterElements(blocks,
-                doc.Root.Element("ISAOBJSINFO")?.Elements("rec") ?? Enumerable.Empty<XElement>());
+                doc.Root.Element("ISAOBJSINFO")?.Elements("rec") ?? Enumerable.Empty<XElement>(),
+                out string masterNote);
             if (masters.Count == 0)
             { r.Error = "в шаблоне нет блока мастера (rec ISAOBJSINFO «MB_TCP_MASTER»/«MB_RTU_MASTER» " +
                         "или блок GROBJTYPE=37 с именем MB_TCP_MASTER*)"; return r; }
+            // F150: мастер опознан по нестандартному имени объекта библиотеки — примечание в сводке
+            if (masterNote.Length > 0) r.Note = masterNote;
             r.MasterCount = masters.Count;
             r.MasterIsaId = int.TryParse((string?)masters[0].Element("Params")?.Attribute("IsaObjId"), out int mio)
                 ? mio : 0;
@@ -270,6 +278,13 @@ namespace IO_PJT.Services
             (name!.StartsWith("MB_TCP_MASTER", StringComparison.OrdinalIgnoreCase) ||
              name.StartsWith("MB_RTU_MASTER", StringComparison.OrdinalIgnoreCase));
 
+        /// <summary>F150: расширенный признак объекта библиотеки-мастера — в имени есть
+        /// «MASTER» (напр. «MB_MODBUS_MASTER», «MB_TCP_MASTER_V2»). Применяется только как
+        /// fallback, когда строгий признак (IsMasterObjectName) не дал ни одного блока.</summary>
+        public static bool LooksLikeMasterObjectName(string? name) =>
+            !string.IsNullOrWhiteSpace(name) &&
+            name!.IndexOf("MASTER", StringComparison.OrdinalIgnoreCase) >= 0;
+
         /// <summary>F15: найти блоки мастера в шаблоне. Критерий — имя, а не значение
         /// IsaObjId (ID rec SCADA переподставляет при импорте в свою базу):
         /// ① блок, чей Params.IsaObjId равен ID rec «MB_TCP_MASTER»/«MB_RTU_MASTER»
@@ -286,26 +301,59 @@ namespace IO_PJT.Services
         }
 
         /// <summary>F15: то же для готовых списков блоков и rec ISAOBJSINFO (см. FindMasterElements).</summary>
-        public static List<XElement> FindMasterElements(IEnumerable<XElement> blocks, IEnumerable<XElement> objRecs)
+        public static List<XElement> FindMasterElements(IEnumerable<XElement> blocks, IEnumerable<XElement> objRecs) =>
+            FindMasterElements(blocks, objRecs, out _);
+
+        /// <summary>F150: то же + примечание о том, каким правилом опознан мастер (пусто —
+        /// строгий признак MB_TCP_MASTER/MB_RTU_MASTER или имя блока). Примечание заполняется,
+        /// когда мастер найден только расширенным признаком (объект библиотеки с «MASTER»):
+        /// имя блока-мастера в шаблоне при этом может быть любым (подмена идёт по имени блока).</summary>
+        public static List<XElement> FindMasterElements(IEnumerable<XElement> blocks,
+            IEnumerable<XElement> objRecs, out string masterNote)
         {
+            masterNote = "";
             var masterObjIds = new HashSet<int>();
+            var looseObjIds = new HashSet<int>();
+            var looseNames = new List<string>();
             foreach (var rec in objRecs)
-                if (IsMasterObjectName((string?)rec.Attribute("Info")) &&
-                    int.TryParse((string?)rec.Attribute("ID"), out int id))
-                    masterObjIds.Add(id);
+            {
+                if (!int.TryParse((string?)rec.Attribute("ID"), out int id)) continue;
+                string recInfo = ((string?)rec.Attribute("Info") ?? "").Trim();
+                if (IsMasterObjectName(recInfo)) masterObjIds.Add(id);
+                else if (LooksLikeMasterObjectName(recInfo))
+                {
+                    looseObjIds.Add(id);
+                    if (recInfo.Length > 0) looseNames.Add(recInfo);
+                }
+            }
             var list = blocks.ToList();
+            List<XElement> ByRecIds(HashSet<int> ids) => list.Where(b =>
+                b.Attribute("GROBJTYPE")?.Value == "37" &&
+                int.TryParse((string?)b.Element("Params")?.Attribute("IsaObjId"), out int io) &&
+                ids.Contains(io)).ToList();
             // ① связка «блок ↔ rec ISAOBJSINFO» (внутри одного шаблона);
             // F70: только GROBJTYPE=37 — тег-ссылки вида «X.Busy» наследуют IsaObjId
             // мастера (17573), но являются блоками gt31 и НЕ являются блоками мастера
             if (masterObjIds.Count > 0)
             {
-                var byRec = list.Where(b =>
-                    b.Attribute("GROBJTYPE")?.Value == "37" &&
-                    int.TryParse((string?)b.Element("Params")?.Attribute("IsaObjId"), out int io) &&
-                    masterObjIds.Contains(io)).ToList();
+                var byRec = ByRecIds(masterObjIds);
                 if (byRec.Count > 0) return byRec;
             }
-            // ② имя блока (GROBJTYPE=37)
+            // ② F150: объект библиотеки назван нестандартно, но содержит «MASTER»
+            // («MB_MODBUS_MASTER», «MB_TCP_MASTER_V2») — связка та же, по IsaObjId
+            if (looseObjIds.Count > 0)
+            {
+                var byLoose = ByRecIds(looseObjIds);
+                if (byLoose.Count > 0)
+                {
+                    string names = string.Join(", ", looseNames.Distinct(StringComparer.OrdinalIgnoreCase).Take(3));
+                    masterNote = "F150: мастер опознан по объекту библиотеки" +
+                        (names.Length > 0 ? $" «{names}»" : "") +
+                        " (имя не MB_TCP_MASTER/MB_RTU_MASTER) — проверьте, что это мастер Modbus";
+                    return byLoose;
+                }
+            }
+            // ③ имя блока (GROBJTYPE=37)
             return list.Where(b =>
                 b.Attribute("GROBJTYPE")?.Value == "37" &&
                 IsMasterObjectName((string?)b.Attribute("Info"))).ToList();
