@@ -137,6 +137,24 @@ namespace IO_PJT.Services
         /// исходный ID сохраняется, если свободен. Аудит: действие Restore.</summary>
         RestoreResult RestoreIdsFromDeleted(IReadOnlyCollection<long> ids);
 
+        /// <summary>F147: полные строки архива IO_LIST_DEL для указанных тегов — только строки этой
+        /// таблицы (SRC_Table), по каждому тегу последняя запись (максимальный ID). ID строки — ID
+        /// записи архива (по нему выполняется склейка), исходный ID удалённой строки хранится в
+        /// SRC_ID и восстанавливается применяющей парой. Нужны для сопоставления переименованных
+        /// сигналов: сравнение идёт по связанным полям строк.</summary>
+        List<IoPoint> GetDeletedPointsForTags(IReadOnlyCollection<string> tags);
+
+        /// <summary>F147: склейка пар «переименованный тег» (решение B — сохранение ID): новая
+        /// вставленная строка удаляется, старая возвращается (из архива IO_LIST_DEL либо обновляется
+        /// на месте) с новым тегом и полями новой строки по mappedColumns; ID старой строки
+        /// сохраняется, поля вне файла (M_*, CBL_*, EQP_*, ручные) остаются у старой строки.
+        /// Аудит: TagRenamed (OldValue → NewValue + MatchPercent), Update по отличающимся полям,
+        /// Restore (строка вернулась из архива) и Delete поглощённой новой строки.
+        /// mappedColumns = null — переносятся все колонки данных (кроме Tag и авто-полей).
+        /// Работает в сессии импорта (F2.9) и вне неё (одна транзакция).</summary>
+        TagRenameApplyResult MergeRenamedTags(IReadOnlyList<TagRenamePair> pairs,
+            IReadOnlySet<string>? mappedColumns);
+
         /// <summary>F2.11/F2.16: список документов таблицы — пары (файл, вкладка), DISTINCT непустых
         /// REV_FileName (+ REV_Sheet) — для диалога «взамен какого». Документ = файл + вкладка.</summary>
         List<(string FileName, string? Sheet)> GetDocuments();
@@ -197,9 +215,10 @@ namespace IO_PJT.Services
 
         /// <summary>Записать одно изменение. fileName/sheet (REV_FileName/REV_Sheet) и system (System) —
         /// F7.6/F7.7: контекст изменения (из какого документа — файл+вкладка, по какой системе);
-        /// null — контекст неизвестен.</summary>
+        /// null — контекст неизвестен. matchPercent — F147: процент совпадения пары
+        /// «переименование тега» (пишется в колонку MatchPercent, NULL у прочих записей).</summary>
         void Record(string tableName, string? tag, AuditAction action, string field, string? oldValue, string? newValue,
-                    string? fileName = null, string? system = null, string? sheet = null);
+                    string? fileName = null, string? system = null, string? sheet = null, int? matchPercent = null);
 
         /// <summary>Выборка истории с фильтрами: Tag (подстрока), поле, документ (REV_FileName, подстрока),
         /// система (System, подстрока), период (F7.6); sheet — фильтр по вкладке-источнику (REV_Sheet, F7.7).</summary>

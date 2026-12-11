@@ -57,6 +57,9 @@ namespace IO_PJT.Services
         /// аудита импорта сохраняется между запусками и едет вместе с базой.</summary>
         public AppSettingsService AppSettings { get; private set; }
 
+        /// <summary>F147: применение сопоставленных переименований тегов (окно анализа).</summary>
+        public TagRenameService TagRename { get; private set; }
+
         public AppServices(string dbPath)
         {
             DbPath = dbPath;
@@ -68,6 +71,7 @@ namespace IO_PJT.Services
             CurrentTable = Schema.DefaultTable;
             Repo = new IOListRepository(dbPath, CurrentTable, Audit, Log);
             Import = new ImportService(Repo, Validator, Log);
+            TagRename = new TagRenameService(Repo, Log); // F147: окно анализа переименований
             ModbusMaps = new ModbusMapService(dbPath);
             ModbusLinkRules = new ModbusLinkRuleService(dbPath);
             ScadaTechObjects = new ScadaTechObjectService(dbPath);
@@ -107,6 +111,7 @@ namespace IO_PJT.Services
             CurrentTable = Schema.DefaultTable;
             Repo = new IOListRepository(dbPath, CurrentTable, Audit, Log);
             Import = new ImportService(Repo, Validator, Log);
+            TagRename = new TagRenameService(Repo, Log); // F147: окно анализа переименований
             ModbusMaps = new ModbusMapService(dbPath);
             ModbusLinkRules = new ModbusLinkRuleService(dbPath);
             ScadaTechObjects = new ScadaTechObjectService(dbPath);

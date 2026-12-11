@@ -68,6 +68,8 @@
                                     ToolTipService.ToolTip="Ошибки связывания/адресации Modbus (F9.8)" />
                 <DataGridTextColumn Header="Restore" Binding="{Binding RestoreCount}" Width="80"
                                     ToolTipService.ToolTip="Восстановления строк из архива IO_LIST_DEL (F140)" />
+                <DataGridTextColumn Header="TagRenamed" Binding="{Binding TagRenamedCount}" Width="95"
+                                    ToolTipService.ToolTip="Переименования тегов при импорте: удалённый сигнал сопоставлен с добавленным (F147)" />
                 <DataGridTextColumn Header="Всего" Binding="{Binding Total}" Width="70" />
             </DataGrid.Columns>
         </DataGrid>

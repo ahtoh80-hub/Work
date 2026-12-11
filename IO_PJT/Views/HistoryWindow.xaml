@@ -95,6 +95,12 @@
                             <Setter Property="Foreground" Value="#C42B1C" />
                             <Setter Property="FontWeight" Value="SemiBold" />
                         </DataTrigger>
+                        <!-- F147: переименование тега при импорте (склейка удалённого и добавленного) — зелёным -->
+                        <DataTrigger Binding="{Binding Action}" Value="TagRenamed">
+                            <Setter Property="Background" Value="#DFF6DD" />
+                            <Setter Property="Foreground" Value="#107C10" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </DataGrid.RowStyle>
@@ -113,6 +119,8 @@
                                     ToolTipService.ToolTip="Вкладка-источник изменения (REV_Sheet); документ = файл + вкладка (F2.16/F7.7)" />
                 <DataGridTextColumn Header="Система" Binding="{Binding System}" Width="80"
                                     ToolTipService.ToolTip="Система изменения (DCS/SIS/GDS) — F7.6" />
+                <DataGridTextColumn Header="Совпадение, %" Binding="{Binding MatchPercent}" Width="90"
+                                    ToolTipService.ToolTip="F147: процент совпадения полей пары «удалённый → добавленный» (только для TagRenamed)" />
                 <DataGridTextColumn Header="Автор" Binding="{Binding ChangedBy}" Width="150" />
                 <DataGridTextColumn Header="Изменение" Binding="{Binding ChangeDescription}" Width="*" />
             </DataGrid.Columns>

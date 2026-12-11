@@ -33,7 +33,12 @@ namespace IO_PJT.Models
         ModbusError,
         /// <summary>F140: строка восстановлена из архива IO_LIST_DEL обратно в таблицу (обратный
         /// перенос F138). NewValue — таблица, OldValue — «ID n» строки архива. Отображается синим.</summary>
-        Restore
+        Restore,
+        /// <summary>F147: переименование тега при импорте — удалённый сигнал (нет в новой версии
+        /// файла) сопоставлен с добавленным по связанным полям, старая строка возвращена с новым
+        /// тегом и полями новой (ID сохранён). OldValue — прежний тег, NewValue — новый,
+        /// MatchPercent — процент совпадения. Отображается зелёным.</summary>
+        TagRenamed
     }
 
     /// <summary>
@@ -76,6 +81,10 @@ namespace IO_PJT.Models
         /// <summary>F7.6: система (System — произвольное значение: DCS, РСУ, ПСБ и т.п.), к которой относится изменение.</summary>
         public string? System { get; set; }
 
+        /// <summary>F147: процент совпадения связанных полей для пары «переименование тега»
+        /// (только у действия TagRenamed; NULL у прочих записей).</summary>
+        public int? MatchPercent { get; set; }
+
         /// <summary>Момент изменения (системные часы).</summary>
         public DateTime ChangedAt { get; set; }
 
@@ -90,6 +99,8 @@ namespace IO_PJT.Models
             AuditAction.ModbusWarning => $"предупреждение связывания Modbus: {NewValue ?? "NULL"} (F9.8)",
             AuditAction.ModbusError => $"ошибка связывания Modbus: {NewValue ?? "NULL"} (F9.8)",
             AuditAction.Restore => $"восстановлен из IO_LIST_DEL ({OldValue ?? "NULL"}) в {NewValue ?? "NULL"} (F140)",
+            AuditAction.TagRenamed => $"переименование тега: «{OldValue ?? "NULL"}» → «{NewValue ?? "NULL"}»" +
+                                      (MatchPercent.HasValue ? $" (совпадение {MatchPercent} %)" : "") + " (F147)",
             _ => $"{OldValue ?? "NULL"} → {NewValue ?? "NULL"}"
         };
     }
@@ -144,6 +155,10 @@ namespace IO_PJT.Models
 
         /// <summary>F140: восстановления строк из архива IO_LIST_DEL (Restore).</summary>
         public int RestoreCount { get; set; }
+
+        /// <summary>F147: переименования тегов при импорте (TagRenamed) — удалённый сигнал
+        /// сопоставлен с добавленным, старая строка возвращена с новым тегом.</summary>
+        public int TagRenamedCount { get; set; }
 
         /// <summary>Суммарное количество изменений по строке.</summary>
         public int Total { get; set; }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -279,7 +279,7 @@ namespace IO_PJT.Smoke
             Check(ReadRepoFile(@"IO_PJT\Services\ScadaTechObjectReader.cs").Contains("DefaultSheet"),
                 "F142: чтение перечня — лист TEHOBJ по умолчанию");
 
-            Check(AppInfo.Version == "1.55", $"F142: версия программы 1.55 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.56", $"F142: версия программы 1.56 — {AppInfo.Version}");
 
             string tz = ReadRepoFile(@"Work\ТЗ.md");
             Check(tz.Contains("F142") && tz.Contains("типов SCADA"),

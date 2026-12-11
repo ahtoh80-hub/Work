@@ -158,6 +158,26 @@ namespace IO_PJT.Models
         /// каждое зафиксировано равноправной записью аудита Duplicate (жёлтым).</summary>
         public int DuplicatesOtherDoc { get; set; }
 
+        /// <summary>F147: колонки, замаппленные из Excel этим импортом — набор сравнения для
+        /// сопоставления переименованных тегов (немаппленные поля новой строки пусты).</summary>
+        public List<string> MappedColumns { get; } = new();
+
+        /// <summary>F147: сопоставление переименований выполнялось (были и удалённые, и добавленные).</summary>
+        public bool TagRenameChecked { get; set; }
+
+        /// <summary>F147: переименовано тегов (пары применены: старая строка возвращена с новым
+        /// тегом и полями новой, ID сохранён).</summary>
+        public int TagRenamed { get; set; }
+
+        /// <summary>F147: пар, ожидающих решения пользователя (порог не задан — окно анализа).</summary>
+        public List<TagRenameCandidate> TagRenameCandidates { get; } = new();
+
+        /// <summary>F147: спорных пар (отрыв от альтернативы меньше Margin) — авторежим их не применяет.</summary>
+        public int TagRenameAmbiguous { get; set; }
+
+        /// <summary>F147: пар ниже порога совпадения (в авторежиме оставлены как удаление+вставка).</summary>
+        public int TagRenameBelowThreshold { get; set; }
+
         /// <summary>Итоговый текст отчёта.</summary>
         public string Summary =>
             $"Считано: {RowsRead}; добавлено: {Inserted}; обновлено: {Updated}; " +
@@ -165,6 +185,10 @@ namespace IO_PJT.Models
             (MovedToDeleted > 0 ? $"перенесено в {Data.Schema.DeletedTable}: {MovedToDeleted}; " : "") +
             (ReplaceScanned > 0 || Relined > 0
                 ? $"сверено с документами: {ReplaceScanned}; перелиновано: {Relined}; " : "") +
+            (TagRenamed > 0 ? $"переименовано тегов: {TagRenamed}; " : "") +
+            (TagRenameCandidates.Count > 0
+                ? $"кандидатов на переименование: {TagRenameCandidates.Count} (окно анализа); " : "") +
+            (TagRenameAmbiguous > 0 ? $"спорных пар: {TagRenameAmbiguous}; " : "") +
             (DuplicateCopies > 0 ? $"копий в {Data.Schema.DuplicateTable}: {DuplicateCopies}; " : "") +
             (DuplicatesOtherDoc > 0 ? $"задвоений между документами: {DuplicatesOtherDoc}; " : "") +
             (MassMarkersSkipped > 0 ? $"массовых маркеров пропущено: {MassMarkersSkipped}; " : "") +

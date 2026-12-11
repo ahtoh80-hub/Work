@@ -109,6 +109,28 @@
                             ToolTip="Отметить поля, изменения которых записываются в историю IO_LIST_Audit. Значения в таблицу пишутся полностью в любом случае — исключённые поля просто не создают записей истории. Набор сохраняется в базе (APP_SETTINGS) для этого типа импорта." />
                     <TextBlock Text="{Binding AuditFieldsSummary}" VerticalAlignment="Center"
                                Margin="8,0,0,0" Foreground="#2F6C99" />
+                    <!-- F147: сопоставление переименованных тегов (удалённый ↔ добавленный при замене документов) -->
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,0">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsModbusTarget}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <CheckBox Content="Сопоставлять переименования Tag" IsChecked="{Binding TagRenameEnabled}"
+                                  VerticalAlignment="Center"
+                                  ToolTip="F147: при замене документов сравнить удалённые сигналы (IO_LIST_DEL) с добавленными по связанным полям. Порог задан — пары применяются автоматически (старая строка получает новый тег и поля новой, ID сохраняется); порог пуст — открывается окно анализа для выбора пар." />
+                        <TextBlock Text="Порог, %:" VerticalAlignment="Center" Margin="10,0,4,0" />
+                        <TextBox Width="52" VerticalAlignment="Center"
+                                 IsEnabled="{Binding TagRenameEnabled}"
+                                 Text="{Binding TagRenamePercentText, UpdateSourceTrigger=LostFocus}"
+                                 ToolTip="Порог совпадения 1…100. Пусто — пары не применяются автоматически: открывается окно анализа. Сохраняется в базе (APP_SETTINGS)." />
+                        <TextBlock Text="{Binding TagRenameSummary}" VerticalAlignment="Center"
+                                   Margin="8,0,0,0" Foreground="#2F6C99" />
+                    </StackPanel>
                 </StackPanel>
             </StackPanel>
         </GroupBox>

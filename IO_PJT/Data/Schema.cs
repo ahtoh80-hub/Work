@@ -445,12 +445,17 @@ CREATE TABLE IO_LIST_Audit (
   TableName TEXT(255), Tag TEXT(255), ChangeAction TEXT(50),
   FieldName TEXT(255), OldValue TEXT(255), NewValue TEXT(255),
   REV_FileName TEXT(255), REV_Sheet TEXT(255), System TEXT(255),
+  MatchPercent LONG,
   ChangedBy TEXT(255), ChangedAt DATETIME
 )";
 
         /// <summary>Контекстные колонки аудита (F7.6/F7.7): источник изменения — документ (файл+вкладка) и система.
         /// Добавляются в существующие таблицы аудита через ALTER TABLE (идемпотентно, Б8).</summary>
         public static readonly string[] AuditContextColumns = { "REV_FileName", "REV_Sheet", "System" };
+
+        /// <summary>F147: числовые колонки аудита — процент совпадения пары «переименование тега».
+        /// Добавляются в существующие таблицы аудита через ALTER TABLE (LONG), идемпотентно.</summary>
+        public static readonly string[] AuditNumericColumns = { "MatchPercent" };
 
         /// <summary>DDL таблицы шаблонов маппинга (шаблоны хранятся в самой базе).</summary>
         public const string CreateMappingTemplatesTable = @"

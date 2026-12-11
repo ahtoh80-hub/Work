@@ -305,6 +305,7 @@ namespace IO_PJT.ViewModels
             RebuildTables();
             ReloadTemplateNames();
             ReloadAuditFields(); // F141: набор полей аудита профиля из APP_SETTINGS
+            ReloadTagRename();   // F147: настройки сопоставления переименований профиля
             RefreshSheetCommand = new RelayCommand(() => { _ = LoadSheetDataAsync(); }, () => !IsBusy);
         }
 
@@ -374,6 +375,110 @@ namespace IO_PJT.ViewModels
                 ? $"{Environment.NewLine}F141: аудит ограничен — {_auditFields.Summary}; данные записаны полностью"
                 : "";
 
+        // ===== F147: переименование тегов (удалённый ↔ добавленный) =====
+
+        /// <summary>Настройки профиля: сопоставлять ли переименования, порог автоприменения, margin/minfields.</summary>
+        private TagRenameSettings _tagRename = new();
+
+        /// <summary>F147: сопоставлять переименования при импорте (сохраняется в APP_SETTINGS).</summary>
+        public bool TagRenameEnabled
+        {
+            get => _tagRename.Enabled;
+            set
+            {
+                if (_tagRename.Enabled == value) return;
+                _tagRename.Enabled = value;
+                Raise(nameof(TagRenameEnabled));
+                Raise(nameof(TagRenameSummary));
+                SaveTagRenameSettings();
+            }
+        }
+
+        /// <summary>F147: порог совпадения, % (пусто — окно анализа вместо автоприменения).</summary>
+        public string TagRenamePercentText
+        {
+            get => _tagRename.Percent.HasValue ? _tagRename.Percent.Value.ToString() : "";
+            set
+            {
+                int? percent = TagRenameSettings.ParsePercent(value);
+                if (percent == _tagRename.Percent) return;
+                _tagRename.Percent = percent;
+                Raise(nameof(TagRenamePercentText));
+                Raise(nameof(TagRenameSummary));
+                SaveTagRenameSettings();
+            }
+        }
+
+        /// <summary>F147: подпись у настроек — «порог 90 % …» либо «не выполняется».</summary>
+        public string TagRenameSummary => _tagRename.Enabled
+            ? _tagRename.AutoApply ? $"порог {_tagRename.Percent} % — применять автоматически" : "порог не задан — окно анализа"
+            : "не выполняется";
+
+        /// <summary>F147: настройки для импорта; null — сопоставление отключено.</summary>
+        private TagRenameSettings? EffectiveTagRename => _tagRename.Enabled ? _tagRename.Clone() : null;
+
+        private string TagRenameKey => TagRenameSettings.Key(CurrentProfile.DisplayName);
+
+        /// <summary>F147: загрузить настройки переименований профиля из APP_SETTINGS.</summary>
+        private void ReloadTagRename()
+        {
+            try
+            {
+                _tagRename = TagRenameSettings.Parse(_s.AppSettings.Get(TagRenameKey));
+            }
+            catch (Exception ex)
+            {
+                // настройка не должна мешать импорту: работаем по умолчанию
+                _s.Log.Warn($"F147: настройки переименования Tag {CurrentProfile.DisplayName} не прочитаны: {ex.Message}");
+                _tagRename = new TagRenameSettings();
+            }
+            Raise(nameof(TagRenameEnabled));
+            Raise(nameof(TagRenamePercentText));
+            Raise(nameof(TagRenameSummary));
+        }
+
+        /// <summary>F147: сохранить настройки переименований профиля в APP_SETTINGS.</summary>
+        private void SaveTagRenameSettings()
+        {
+            try
+            {
+                _s.AppSettings.Set(TagRenameKey, _tagRename.Serialize());
+                _s.Log.Info($"F147: переименование Tag {CurrentProfile.DisplayName} — {_tagRename.Summary}");
+            }
+            catch (Exception ex)
+            {
+                _s.Log.Warn($"F147: не удалось сохранить настройки переименования Tag: {ex.Message}");
+            }
+        }
+
+        /// <summary>F147: окно анализа кандидатов (порог не задан). Применённые пары сразу склеиваются
+        /// в таблице (ID старой строки сохраняется), после чего таблица главного окна обновляется.</summary>
+        private void ShowTagRenameAnalysis(ImportReport report)
+        {
+            try
+            {
+                var mapped = new HashSet<string>(report.MappedColumns, StringComparer.OrdinalIgnoreCase);
+                var vm = new TagRenameViewModel(_s, report.TagRenameCandidates, mapped);
+                var window = new TagRenameWindow { DataContext = vm, Owner = Application.Current?.MainWindow };
+                window.ShowDialog();
+                if (vm.AppliedCount > 0)
+                {
+                    ReportText += $"{Environment.NewLine}F147: переименовано тегов: {vm.AppliedCount} " +
+                                  "(старая строка сохранена с новым тегом и полями новой)";
+                    _s.Log.Warn($"F147: из окна анализа применено переименований: {vm.AppliedCount}");
+                    Imported?.Invoke();
+                }
+                else if (vm.RejectedCount > 0)
+                {
+                    _s.Log.Info($"F147: переименования не применены — пар отклонено: {vm.RejectedCount}");
+                }
+            }
+            catch (Exception ex)
+            {
+                _s.Log.Error($"F147: окно анализа переименований — ошибка: {ex.Message}");
+            }
+        }
+
         /// <summary>F100: список целевых таблиц по профилю: MODBUS_MAP — только таблица карты,
         /// IO_LIST — все таблицы данных (без служебных и без MODBUS_MAP).</summary>
         private void RebuildTables()
@@ -422,6 +527,7 @@ namespace IO_PJT.ViewModels
             Issues.Clear();
             ReloadTemplateNames();
             ReloadAuditFields(); // F141: у профиля свой набор полей аудита (APP_SETTINGS)
+            ReloadTagRename();   // F147: у профиля свои настройки переименований
 
             Raise(nameof(IsModbusTarget));
             Raise(nameof(WindowTitle));
@@ -1049,7 +1155,8 @@ namespace IO_PJT.ViewModels
                 TableName = SelectedTable!,
                 Mode = SelectedMode.StartsWith("Заменить") ? ImportMode.Replace : ImportMode.Upsert,
                 WithAudit = ImportWithAudit,
-                AuditFields = EffectiveAuditFields // F141: поля, участвующие в аудите (null — все)
+                AuditFields = EffectiveAuditFields, // F141: поля, участвующие в аудите (null — все)
+                TagRename = EffectiveTagRename    // F147: переименование тегов (null — отключено)
             };
 
             // ===== F2.7 + F138: режим «Заменить» — строки не теряются, а переносятся в IO_LIST_DEL =====
@@ -1150,6 +1257,10 @@ namespace IO_PJT.ViewModels
                              AuditFieldsNote(); // F141: подпись «аудит ограничен набором полей»
                 ProgressText = "Готово: " + report.Summary;
                 Imported?.Invoke();
+
+                // F147: порог не задан — показать окно анализа кандидатов на переименование
+                if (report.TagRenameCandidates.Count > 0)
+                    ShowTagRenameAnalysis(report);
             }
             catch (Exception ex)
             {

@@ -157,6 +157,10 @@ namespace IO_PJT.Services
                 foreach (var col in Schema.AuditContextColumns)
                     if (!auditCols.Contains(col))
                         Execute($"ALTER TABLE [IO_LIST_Audit] ADD COLUMN [{col}] TEXT(255)");
+                // F147: процент совпадения пары «переименование тега» (числовая колонка аудита)
+                foreach (var col in Schema.AuditNumericColumns)
+                    if (!auditCols.Contains(col))
+                        Execute($"ALTER TABLE [IO_LIST_Audit] ADD COLUMN [{col}] LONG");
             }
             if (!tables.Contains("MappingTemplates"))
                 Execute(Schema.CreateMappingTemplatesTable);

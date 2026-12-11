@@ -105,7 +105,11 @@ namespace IO_PJT.Services
                     Processed = 0, Total = rows.Count
                 });
                 var seenTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var result = ProcessRows(options, mappings, active, rows, report, seenTags, progress);
+                var insertedPoints = new List<IoPoint>(); // F147: добавленные строки — кандидаты на переименование
+                var result = ProcessRows(options, mappings, active, rows, report, seenTags, insertedPoints, progress);
+
+                // ===== F147: теги, перенесённые в архив (кандидаты на переименование) =====
+                var missingTags = new List<string>();
 
                 // ===== F2.11/F2.17: замена документов (мультивыбор — ревизии/вкладки) =====
                 if (options.Mode == ImportMode.Upsert && options.ReplacedDocuments.Count > 0)
@@ -119,6 +123,7 @@ namespace IO_PJT.Services
                     var replaced = _repo.MarkMissingTagsForDeletion(seenTags,
                         options.ReplacedDocuments, newFile, options.SheetName); // F139: + счётчики
                     var marked = replaced.Tags;
+                    missingTags.AddRange(marked); // F147: полный список тегов, ушедших в архив
                     report.MarkedForDeletion = marked.Count;
                     report.MovedToDeleted += marked.Count; // F138: помеченные = перенесённые в IO_LIST_DEL
                     report.ReplaceScanned = replaced.Scanned; // F139: диагностика замены документов
@@ -146,6 +151,21 @@ namespace IO_PJT.Services
                     }
                     // F139: сводка замены — сверено/перенесено/перелиновано (видно в журнале и отчёте)
                     _log.Info($"F139: замена документов — {replaced.Summary}");
+                }
+
+                // ===== F147: переименование тегов — «удалённый ↔ добавленный» по связанным полям =====
+                // Порог задан в настройках — пары применяются автоматически (склейка с сохранением ID);
+                // порога нет — кандидаты возвращаются в отчёте, окно анализа открывает ImportViewModel.
+                var renameSettings = options.TagRename;
+                if (renameSettings != null && renameSettings.Enabled &&
+                    insertedPoints.Count > 0 && missingTags.Count > 0)
+                {
+                    progress?.Report(new ImportProgress
+                    {
+                        Phase = "Переименование: сопоставление тегов",
+                        Processed = rows.Count, Total = rows.Count
+                    });
+                    ApplyTagRename(insertedPoints, missingTags, report, renameSettings);
                 }
 
                 progress?.Report(new ImportProgress
@@ -181,12 +201,67 @@ namespace IO_PJT.Services
             }
         }
 
+        /// <summary>F147: сопоставление удалённых и добавленных сигналов по связанным полям.
+        /// Порог задан (настройки) — пары ≥ порога и однозначные склеиваются автоматически (старая
+        /// строка получает новый тег и поля новой, ID сохраняется); порога нет — кандидаты попадают
+        /// в отчёт, окно анализа открывает ImportViewModel. Сравниваются только замаппленные поля.</summary>
+        private void ApplyTagRename(List<IoPoint> inserted, List<string> deletedTags,
+            ImportReport report, TagRenameSettings settings)
+        {
+            var deleted = _repo.GetDeletedPointsForTags(deletedTags);
+            var columns = TagRenameMatcher.ComparableColumns(report.MappedColumns);
+            if (columns.Count == 0)
+            {
+                _log.Warn("F147: сопоставление переименований пропущено — нет замаппленных полей для сравнения");
+                return;
+            }
+            report.TagRenameChecked = true;
+            var candidates = TagRenameMatcher.Build(deleted, inserted, columns, settings);
+            _log.Info($"F147: сопоставление переименований — удалённых строк: {deleted.Count}, " +
+                      $"добавленных: {inserted.Count}, полей сравнения: {columns.Count}, " +
+                      $"кандидатов: {candidates.Count} ({settings.Summary})");
+            if (candidates.Count == 0) return;
+
+            report.TagRenameAmbiguous = candidates.FindAll(c => c.IsAmbiguous).Count;
+
+            // Порог не задан — решение принимает человек в окне анализа (пары уже отсортированы)
+            if (!settings.AutoApply)
+            {
+                report.TagRenameCandidates.AddRange(candidates);
+                string examples = string.Join(", ", candidates.Take(5).Select(c => c.ToString()));
+                _log.Warn($"F147: порог не задан — кандидаты на переименование ожидают выбора: " +
+                          $"{candidates.Count}" + (examples.Length > 0 ? $" ({examples})" : ""));
+                return;
+            }
+
+            int threshold = settings.Percent!.Value;
+            var accepted = candidates.FindAll(c => c.IsAutoApplicable(threshold, settings.Margin));
+            report.TagRenameBelowThreshold = candidates.FindAll(c => c.CanApply && c.Percent < threshold).Count;
+            if (accepted.Count == 0)
+            {
+                _log.Info($"F147: пар не применено — ни одна не достигла порога {threshold} % " +
+                          $"(спорных: {report.TagRenameAmbiguous}, ниже порога: {report.TagRenameBelowThreshold})");
+                return;
+            }
+
+            var mapped = new HashSet<string>(report.MappedColumns, StringComparer.OrdinalIgnoreCase);
+            var applied = _repo.MergeRenamedTags(accepted.ConvertAll(c => c.ToPair()), mapped);
+            report.TagRenamed = applied.Applied;
+            // Строки вернулись из архива — перенос в IO_LIST_DEL по ним отменён
+            report.MovedToDeleted = Math.Max(0, report.MovedToDeleted - applied.Applied);
+            _log.Warn($"F147: автоматическое переименование (порог {threshold} %): {applied.Summary}" +
+                      (report.TagRenameAmbiguous > 0 ? $"; спорных не применено: {report.TagRenameAmbiguous}" : ""));
+        }
+
+
         /// <summary>Построчная обработка данных: очистка, автозаполнение, валидация, upsert + прогресс.
-        /// seenTags — все уникальные теги файла (нужен замене документа F2.11).</summary>
+        /// seenTags — все уникальные теги файла (нужен замене документа F2.11);
+        /// inserted — F147: добавленные строки (полные точки) для сопоставления переименований.</summary>
         private ImportReport ProcessRows(ImportOptions options, IReadOnlyList<ColumnMap> mappings,
             List<(string Column, int Index)> active,
             IReadOnlyList<ExcelRowData> rows, ImportReport report,
             HashSet<string> seenTags,
+            List<IoPoint> inserted,
             IProgress<ImportProgress>? progress = null)
         {
             string phase = options.WithAudit ? "Запись (данные + аудит)" : "Запись (данные)";
@@ -224,6 +299,7 @@ namespace IO_PJT.Services
             {
                 "Code"
             };
+            report.MappedColumns.AddRange(mappedCols); // F147: набор сравнения переименований
 
             // F2.12: итоговый перечень зачёркнутых тегов — в журнал по завершении
             var struckTags = new List<string>();
@@ -403,6 +479,7 @@ namespace IO_PJT.Services
                 {
                     case UpsertOutcome.Inserted:
                         report.Inserted++;
+                        inserted.Add(point); // F147: добавленная строка — кандидат на переименование
                         break;
                     case UpsertOutcome.Updated:
                         report.Updated++;

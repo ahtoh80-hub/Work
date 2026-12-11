@@ -18,8 +18,39 @@ namespace IO_PJT.Services
         private readonly string _dbPath;
         private readonly IEventLogger? _log;
         private readonly object _sync = new();
-        private readonly List<(string TableName, string? Tag, AuditAction Action, string Field, string? Old, string? New, string? FileName, string? Sheet, string? System)> _buffer = new();
+        private readonly List<Pending> _buffer = new();
         private bool _batch;
+
+        /// <summary>Запись, ожидающая пакетной вставки (F2.9); F147 — плюс процент совпадения.</summary>
+        private readonly struct Pending
+        {
+            public readonly string TableName;
+            public readonly string? Tag;
+            public readonly AuditAction Action;
+            public readonly string Field;
+            public readonly string? Old;
+            public readonly string? New;
+            public readonly string? FileName;
+            public readonly string? Sheet;
+            public readonly string? System;
+            public readonly int? MatchPercent;
+
+            public Pending(string tableName, string? tag, AuditAction action, string field,
+                string? oldValue, string? newValue, string? fileName, string? sheet, string? system,
+                int? matchPercent)
+            {
+                TableName = tableName;
+                Tag = tag;
+                Action = action;
+                Field = field;
+                Old = oldValue;
+                New = newValue;
+                FileName = fileName;
+                Sheet = sheet;
+                System = system;
+                MatchPercent = matchPercent;
+            }
+        }
 
         /// <param name="dbPath">Путь к базе Access.</param>
         /// <param name="log">Журнал событий (F9.9): при выключенном аудите сюда пишется
@@ -56,7 +87,8 @@ namespace IO_PJT.Services
         /// fileName/sheet (F7.6/F7.7) — контекст документа (файл + вкладка), system — система.</summary>
         public void Record(string tableName, string? tag, AuditAction action,
                            string field, string? oldValue, string? newValue,
-                           string? fileName = null, string? system = null, string? sheet = null)
+                           string? fileName = null, string? system = null, string? sheet = null,
+                           int? matchPercent = null)
         {
             // F141: поле исключено из аудита («Поля аудита…») — в историю не пишется.
             // Данные при этом уже записаны: фильтр ограничивает только IO_LIST_Audit.
@@ -65,7 +97,8 @@ namespace IO_PJT.Services
             {
                 if (_batch)
                 {
-                    _buffer.Add((tableName, tag, action, field, oldValue, newValue, fileName, sheet, system));
+                    _buffer.Add(new Pending(tableName, tag, action, field, oldValue, newValue,
+                        fileName, sheet, system, matchPercent));
                     return;
                 }
             }
@@ -81,20 +114,20 @@ namespace IO_PJT.Services
             ServiceSchema.EnsureServiceTables(_dbPath);
             try
             {
-                InsertRecord(tableName, tag, action, field, oldValue, newValue, fileName, system, sheet);
+                InsertRecord(tableName, tag, action, field, oldValue, newValue, fileName, system, sheet, matchPercent);
             }
             catch (System.Data.OleDb.OleDbException ex) when (IsTableMissing(ex))
             {
                 // Таблицу удалили во время работы — пересоздаём и повторяем запись
                 ServiceSchema.Reset(_dbPath);
                 ServiceSchema.EnsureServiceTables(_dbPath);
-                InsertRecord(tableName, tag, action, field, oldValue, newValue, fileName, system, sheet);
+                InsertRecord(tableName, tag, action, field, oldValue, newValue, fileName, system, sheet, matchPercent);
             }
         }
 
         private const string InsertSql = @"INSERT INTO IO_LIST_Audit
-                (TableName, Tag, ChangeAction, FieldName, OldValue, NewValue, REV_FileName, REV_Sheet, [System], ChangedBy, ChangedAt)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                (TableName, Tag, ChangeAction, FieldName, OldValue, NewValue, REV_FileName, REV_Sheet, [System], MatchPercent, ChangedBy, ChangedAt)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         /// <summary>F141: пропуск записи аудита по настройке «Поля аудита…». Фильтр применяется
         /// только к изменениям полей данных (Insert/Update/Delete): служебные действия и поля вне
@@ -110,18 +143,18 @@ namespace IO_PJT.Services
 
         private void InsertRecord(string tableName, string? tag, AuditAction action,
                                   string field, string? oldValue, string? newValue,
-                                  string? fileName, string? system, string? sheet)
+                                  string? fileName, string? system, string? sheet, int? matchPercent)
         {
             using var cn = new OleDbConnection(ConnStr);
             cn.Open();
             using var cmd = new OleDbCommand(InsertSql, cn);
-            FillParams(cmd, tableName, tag, action, field, oldValue, newValue, fileName, system, sheet);
+            FillParams(cmd, tableName, tag, action, field, oldValue, newValue, fileName, system, sheet, matchPercent);
             cmd.ExecuteNonQuery();
         }
 
         private static void FillParams(OleDbCommand cmd, string tableName, string? tag, AuditAction action,
                                        string field, string? oldValue, string? newValue,
-                                       string? fileName, string? system, string? sheet)
+                                       string? fileName, string? system, string? sheet, int? matchPercent)
         {
             OleDbArgs.Add(cmd, tableName);
             OleDbArgs.Add(cmd, tag);
@@ -132,6 +165,7 @@ namespace IO_PJT.Services
             OleDbArgs.Add(cmd, fileName); // F7.6: REV_FileName — документ-источник изменения
             OleDbArgs.Add(cmd, sheet);    // F7.7: REV_Sheet — вкладка-источник (F2.16)
             OleDbArgs.Add(cmd, system);  // F7.6: System — система изменения
+            OleDbArgs.Add(cmd, matchPercent); // F147: совпадение пары «переименование тега», %
             OleDbArgs.Add(cmd, CurrentUser);
             OleDbArgs.Add(cmd, DateTime.Now);
         }
@@ -151,12 +185,12 @@ namespace IO_PJT.Services
         /// <summary>Записать буфер одним соединением и одной транзакцией. Идемпотентно.</summary>
         public void EndBatch()
         {
-            List<(string TableName, string? Tag, AuditAction Action, string Field, string? Old, string? New, string? FileName, string? Sheet, string? System)> pending;
+            List<Pending> pending;
             lock (_sync)
             {
                 _batch = false;
                 if (_buffer.Count == 0) return;
-                pending = new List<(string TableName, string? Tag, AuditAction Action, string Field, string? Old, string? New, string? FileName, string? Sheet, string? System)>(_buffer);
+                pending = new List<Pending>(_buffer);
                 _buffer.Clear();
             }
 
@@ -204,7 +238,7 @@ namespace IO_PJT.Services
         }
 
         /// <summary>Пакетная вставка: одно соединение + одна транзакция на весь буфер.</summary>
-        private void WriteMany(List<(string TableName, string? Tag, AuditAction Action, string Field, string? Old, string? New, string? FileName, string? Sheet, string? System)> items)
+        private void WriteMany(List<Pending> items)
         {
             using var cn = new OleDbConnection(ConnStr);
             cn.Open();
@@ -213,7 +247,8 @@ namespace IO_PJT.Services
             foreach (var it in items)
             {
                 cmd.Parameters.Clear();
-                FillParams(cmd, it.TableName, it.Tag, it.Action, it.Field, it.Old, it.New, it.FileName, it.System, it.Sheet);
+                FillParams(cmd, it.TableName, it.Tag, it.Action, it.Field, it.Old, it.New,
+                    it.FileName, it.System, it.Sheet, it.MatchPercent);
                 cmd.ExecuteNonQuery();
             }
             tr.Commit();
@@ -233,7 +268,7 @@ namespace IO_PJT.Services
         {
             ServiceSchema.EnsureServiceTables(_dbPath);
             var result = new List<AuditRecord>();
-            string sql = "SELECT ID, TableName, Tag, ChangeAction, FieldName, OldValue, NewValue, REV_FileName, REV_Sheet, [System], ChangedBy, ChangedAt FROM IO_LIST_Audit WHERE 1=1";
+            string sql = "SELECT ID, TableName, Tag, ChangeAction, FieldName, OldValue, NewValue, REV_FileName, REV_Sheet, [System], MatchPercent, ChangedBy, ChangedAt FROM IO_LIST_Audit WHERE 1=1";
             if (!string.IsNullOrWhiteSpace(tag)) sql += " AND Tag LIKE ?";
             if (!string.IsNullOrWhiteSpace(field)) sql += " AND FieldName = ?";
             if (!string.IsNullOrWhiteSpace(fileName)) sql += " AND REV_FileName LIKE ?";
@@ -270,6 +305,8 @@ namespace IO_PJT.Services
                     FileName = reader["REV_FileName"] as string, // F7.6: документ-источник
                     Sheet = reader["REV_Sheet"] as string,        // F7.7: вкладка-источник (F2.16)
                     System = reader["System"] as string,         // F7.6: система
+                    MatchPercent = reader["MatchPercent"] == DBNull.Value // F147: совпадение пары, %
+                        ? null : Convert.ToInt32(reader["MatchPercent"]),
                     ChangedBy = reader["ChangedBy"]?.ToString() ?? "",
                     ChangedAt = reader["ChangedAt"] is DateTime dt ? dt : DateTime.MinValue
                 });

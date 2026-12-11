@@ -34,6 +34,8 @@ namespace IO_PJT.Models
         public int ModbusWarningCount => CountOf(AuditAction.ModbusWarning);
         public int ModbusErrorCount => CountOf(AuditAction.ModbusError);
         public int RestoreCount => CountOf(AuditAction.Restore);
+        /// <summary>F147: переименования тегов (TagRenamed).</summary>
+        public int TagRenamedCount => CountOf(AuditAction.TagRenamed);
 
         /// <summary>Количество строк группы с указанным действием.</summary>
         public int CountOf(AuditAction action)
@@ -98,19 +100,20 @@ namespace IO_PJT.Models
         public const string TotalPrefix = "Итого";
 
         /// <summary>F146.1: шапка таблицы сводки: первая колонка — кликабельная строка «поле — N»,
-        /// далее счётчики действий и имя вкладки поля (всего 12 колонок).</summary>
+        /// далее счётчики действий и имя вкладки поля (F147: + TagRenamed, всего 13 колонок).</summary>
         public static readonly string[] SummaryHeaders =
         {
             "Поле — изменений", "Insert", "Update", "Delete", "CriticalError", "MarkedDelete",
-            "TagCleaned", "Duplicate", "ModbusWarning", "ModbusError", "Restore", "Вкладка"
+            "TagCleaned", "Duplicate", "ModbusWarning", "ModbusError", "Restore", "TagRenamed", "Вкладка"
         };
 
-        /// <summary>F146.1: порядок счётчиков действий в колонках 2…11 сводки — тот же, что в шапке.</summary>
+        /// <summary>F146.1: порядок счётчиков действий в колонках 2…12 сводки — тот же, что в шапке.</summary>
         public static readonly AuditAction[] SummaryActions =
         {
             AuditAction.Insert, AuditAction.Update, AuditAction.Delete, AuditAction.CriticalError,
             AuditAction.MarkedDelete, AuditAction.TagCleaned, AuditAction.Duplicate,
-            AuditAction.ModbusWarning, AuditAction.ModbusError, AuditAction.Restore
+            AuditAction.ModbusWarning, AuditAction.ModbusError, AuditAction.Restore,
+            AuditAction.TagRenamed // F147
         };
 
         private static readonly string[] KnownExtensions = { ".xlsx", ".xlsm", ".xlsb", ".xls", ".accdb", ".mdb" };

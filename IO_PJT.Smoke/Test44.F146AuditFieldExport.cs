@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -232,7 +232,7 @@ namespace IO_PJT.Smoke
             string iface = ReadRepoFile(@"IO_PJT\Services\Interfaces.cs");
             Check(iface.Contains("AuditFieldExportResult ExportAuditByFields"),
                 "F146: метод выгрузки объявлен в IExcelExportService");
-            Check(AppInfo.Version == "1.55", $"F146: версия программы 1.55 (факт {AppInfo.Version})");
+            Check(AppInfo.Version == "1.56", $"F146: версия программы 1.56 (факт {AppInfo.Version})");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F146:"), "F146: запись в перечне изменений ТЗ");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F146"), "F146: раздел журнала в IOclass.md");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F146"), "F146: веха в AI_SPEC.md");

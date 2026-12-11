@@ -38,6 +38,7 @@ namespace IO_PJT.Smoke
             {
                 _failed++;
                 Console.WriteLine($"  FAIL исключение: {ex.GetType().Name}: {ex.Message}");
+                Console.WriteLine($"  LOG  стек: {ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim()}");
             }
         }
 
@@ -88,6 +89,7 @@ namespace IO_PJT.Smoke
             RunTest("42. F144: объекты шаблонов библиотеки и генерация POU", Test42_F144PouObjects);
             RunTest("43. F145: {M_BusBlock} в объектах data-шаблонов", Test43_F145BusBlockToken);
             RunTest("44. F146: выгрузка аудита в Excel по полям", Test44_F146AuditFieldExport);
+            RunTest("45. F147: переименование тегов (удалённый ↔ добавленный)", Test45_F147TagRename);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

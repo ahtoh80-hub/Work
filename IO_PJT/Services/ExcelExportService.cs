@@ -18,7 +18,7 @@ namespace IO_PJT.Services
 
             string[] headers = { "Дата/время", "Таблица", "Tag", "Действие", "Поле",
                                  "Старое значение", "Новое значение", "Файл (REV_FileName)",
-                                 "Вкладка (REV_Sheet)", "Система", "Автор", "Изменение" };
+                                 "Вкладка (REV_Sheet)", "Система", "Совпадение, %", "Автор", "Изменение" };
             for (int i = 0; i < headers.Length; i++)
                 ws.Cell(1, i + 1).Value = headers[i];
             ws.Row(1).Style.Font.Bold = true;
@@ -36,8 +36,10 @@ namespace IO_PJT.Services
                 ws.Cell(r, 8).Value = a.FileName ?? ""; // F7.6: документ-источник
                 ws.Cell(r, 9).Value = a.Sheet ?? "";     // F7.7: вкладка-источник (F2.16)
                 ws.Cell(r, 10).Value = a.System ?? "";   // F7.6: система
-                ws.Cell(r, 11).Value = a.ChangedBy;
-                ws.Cell(r, 12).Value = a.ChangeDescription;
+                if (a.MatchPercent.HasValue) ws.Cell(r, 11).Value = a.MatchPercent.Value; // F147: совпадение, %
+                else ws.Cell(r, 11).Value = "";
+                ws.Cell(r, 12).Value = a.ChangedBy;
+                ws.Cell(r, 13).Value = a.ChangeDescription;
                 // F2.11/F2.15: пометка на удаление и очистка Tag — красным шрифтом;
                 // F9.8: ошибки связывания Modbus — также красным
                 if (a.Action == AuditAction.MarkedDelete || a.Action == AuditAction.TagCleaned ||
@@ -50,6 +52,9 @@ namespace IO_PJT.Services
                 // F140: восстановление из архива — синим (обратная операция к MarkedDelete)
                 else if (a.Action == AuditAction.Restore)
                     ws.Row(r).Style.Font.FontColor = XLColor.FromHtml("#0F548C");
+                // F147: переименование тега (склейка удалённого и добавленного) — зелёным
+                else if (a.Action == AuditAction.TagRenamed)
+                    ws.Row(r).Style.Font.FontColor = XLColor.FromHtml("#107C10");
                 r++;
             }
             ws.Columns().AdjustToContents();
@@ -69,7 +74,7 @@ namespace IO_PJT.Services
 
             string[] headers = { "Документ (файл :: вкладка)", "Ячейка (поле)", "Insert", "Update", "Delete",
                                  "CriticalError", "MarkedDelete", "TagCleaned", "Duplicate",
-                                 "ModbusWarning", "ModbusError", "Restore", "Всего" };
+                                 "ModbusWarning", "ModbusError", "Restore", "TagRenamed", "Всего" };
             for (int i = 0; i < headers.Length; i++)
                 ws.Cell(4, i + 1).Value = headers[i];
             ws.Row(4).Style.Font.Bold = true;
@@ -89,7 +94,8 @@ namespace IO_PJT.Services
                 ws.Cell(r, 10).Value = row.ModbusWarningCount; // F9.8
                 ws.Cell(r, 11).Value = row.ModbusErrorCount;   // F9.8
                 ws.Cell(r, 12).Value = row.RestoreCount;       // F140
-                ws.Cell(r, 13).Value = row.Total;
+                ws.Cell(r, 13).Value = row.TagRenamedCount;    // F147
+                ws.Cell(r, 14).Value = row.Total;
                 if (row.IsSubtotal || row.IsTotal)
                 {
                     // Итоги — полужирным с заливкой (как в окне отчёта)
@@ -251,6 +257,8 @@ namespace IO_PJT.Services
                 row.Style.Font.FontColor = XLColor.FromHtml("#9C6500");
             else if (action == AuditAction.Restore)
                 row.Style.Font.FontColor = XLColor.FromHtml("#0F548C");
+            else if (action == AuditAction.TagRenamed) // F147
+                row.Style.Font.FontColor = XLColor.FromHtml("#107C10");
         }
 
         /// <summary>F140: экспорт архива IO_LIST_DEL (строки, показанные в окне) в .xlsx —

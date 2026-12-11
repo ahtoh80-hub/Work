@@ -871,8 +871,291 @@ namespace IO_PJT.Services
             return result;
         }
 
-        // ===== F2.11/F2.16: замена документа (документ = файл + вкладка) =====
+        // ===== F147: переименование тегов (склейка удалённого и добавленного сигнала) =====
 
+        /// <summary>F147: прочитать запись по ID в переданной транзакции (без обращения к Scope —
+        /// внутри уже открытой транзакции импорта).</summary>
+        private IoPoint? GetByIdIn(OleDbConnection cn, OleDbTransaction tr, long id)
+        {
+            using var cmd = new OleDbCommand($"SELECT {ColList} FROM [{TableName}] WHERE [ID] = ?", cn, tr);
+            cmd.CommandTimeout = DbProbe.TimeoutSeconds;
+            OleDbArgs.Add(cmd, id);
+            using var rd = cmd.ExecuteReader();
+            return rd.Read() ? ReadPoint(rd) : null;
+        }
+
+        /// <summary>F147: запись по точному тегу в переданной транзакции.</summary>
+        private IoPoint? GetByTagIn(OleDbConnection cn, OleDbTransaction tr, string tag)
+        {
+            using var cmd = new OleDbCommand($"SELECT {ColList} FROM [{TableName}] WHERE [Tag] = ?", cn, tr);
+            cmd.CommandTimeout = DbProbe.TimeoutSeconds;
+            OleDbArgs.Add(cmd, tag);
+            using var rd = cmd.ExecuteReader();
+            return rd.Read() ? ReadPoint(rd) : null;
+        }
+
+        /// <summary>F147: полная строка архива по ID записи IO_LIST_DEL + исходный ID (SRC_ID).
+        /// ReadPoint возвращает архивный ID; исходный ID старой строки — отдельно.</summary>
+        private (IoPoint? Point, long? SourceId) GetDeletedPointIn(OleDbConnection cn, OleDbTransaction tr, long archiveId)
+        {
+            string sql = $"SELECT {ColList}, [{Schema.DeletedSourceIdColumn}] AS [SrcId] " +
+                         $"FROM [{Schema.DeletedTable}] WHERE [ID] = ?";
+            using var cmd = new OleDbCommand(sql, cn, tr);
+            cmd.CommandTimeout = DbProbe.TimeoutSeconds;
+            OleDbArgs.Add(cmd, archiveId);
+            using var rd = cmd.ExecuteReader();
+            if (!rd.Read()) return (null, null);
+            var point = ReadPoint(rd);
+            long? srcId = rd["SrcId"] == DBNull.Value ? null : Convert.ToInt64(rd["SrcId"]);
+            return (point, srcId);
+        }
+
+        /// <summary>F147: последняя запись архива по тегу (только строки этой таблицы: SRC_Table =
+        /// TableName или пусто — архивы до F140). null — строки нет.</summary>
+        private long? FindDeletedArchiveId(OleDbConnection cn, OleDbTransaction tr, string tag)
+        {
+            string sql = $"SELECT TOP 1 [ID] FROM [{Schema.DeletedTable}] WHERE [Tag] = ? " +
+                         $"AND ([{Schema.DeletedSourceColumn}] = ? OR [{Schema.DeletedSourceColumn}] IS NULL) " +
+                         "ORDER BY [ID] DESC";
+            using var cmd = new OleDbCommand(sql, cn, tr);
+            cmd.CommandTimeout = DbProbe.TimeoutSeconds;
+            OleDbArgs.Add(cmd, tag);
+            OleDbArgs.Add(cmd, TableName);
+            object? v = cmd.ExecuteScalar();
+            return v == null || v is DBNull ? null : Convert.ToInt64(v);
+        }
+
+        /// <summary>F147: полные строки архива для указанных тегов (по тегу — последняя запись).
+        /// Читаются только строки этой таблицы; теги, которых нет в архиве, пропускаются.
+        /// ID строки — ID записи архива IO_LIST_DEL (по нему выполняется склейка); исходный ID
+        /// удалённой строки хранится в SRC_ID и восстанавливается применяющей парой.</summary>
+        public List<IoPoint> GetDeletedPointsForTags(IReadOnlyCollection<string> tags)
+        {
+            var result = new List<IoPoint>();
+            if (tags == null || tags.Count == 0) return result;
+            var wanted = new HashSet<string>(tags.Where(t => !string.IsNullOrWhiteSpace(t))
+                .Select(t => t.Trim()), StringComparer.OrdinalIgnoreCase);
+            if (wanted.Count == 0) return result;
+
+            using var scope = Scope(); var cn = scope.Cn;
+            // Один проход по архиву этой таблицы: новые записи первыми — по тегу берём последнюю
+            string sql = $"SELECT {ColList}, [{Schema.DeletedSourceColumn}] AS [SrcTable] " +
+                         $"FROM [{Schema.DeletedTable}] " +
+                         "WHERE [Tag] IS NOT NULL ORDER BY [ID] DESC";
+            using var cmd = Cmd(sql, cn);
+            using var rd = cmd.ExecuteReader();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (rd.Read())
+            {
+                string tag = rd["Tag"]?.ToString()?.Trim() ?? "";
+                if (tag.Length == 0 || !wanted.Contains(tag) || !seen.Add(tag)) continue;
+                string? srcTable = rd["SrcTable"] == DBNull.Value ? null : rd["SrcTable"]?.ToString();
+                if (!string.IsNullOrWhiteSpace(srcTable) &&
+                    !string.Equals(srcTable.Trim(), TableName, StringComparison.OrdinalIgnoreCase))
+                    continue; // чужая таблица
+                result.Add(ReadPoint(rd)); // ID — запись архива (для склейки/удаления)
+                if (seen.Count == wanted.Count) break;
+            }
+            return result;
+        }
+
+        /// <summary>F147: вставка строки с параметрами всех полей (ID — по флагу withId).</summary>
+        private void InsertPointIn(OleDbConnection cn, OleDbTransaction tr, IoPoint p, bool withId, long id)
+        {
+            string cols = withId ? $"ID, {DataColList}" : DataColList;
+            string pars = withId ? $"?, {ParamList}" : ParamList;
+            using var cmd = new OleDbCommand($"INSERT INTO [{TableName}] ({cols}) VALUES ({pars})", cn, tr);
+            cmd.CommandTimeout = DbProbe.TimeoutSeconds;
+            if (withId) OleDbArgs.Add(cmd, id);
+            AddFieldParameters(cmd, p);
+            cmd.ExecuteNonQuery();
+        }
+
+
+        /// <summary>F147: склейка пар «переименованный тег» (главный метод фичи). Для каждой пары:
+        /// (1) находится добавленная строка (NewId/новый тег) и запись архива (OldTag);
+        /// (2) проверяется, что новый тег не принадлежит другой строке; (3) старая строка копируется,
+        /// получает новый Tag и поля новой строки по mappedColumns (поля вне файла — M_*, CBL_*,
+        /// EQP_*, ручные — остаются у старой), PTag_* пересчитываются, REV_* — из новой строки,
+        /// REV_DateEntered сохраняется; (4) новая строка удаляется, старая вставляется с исходным
+        /// ID (если свободен) и покидает архив; (5) пишется аудит (TagRenamed + Update + Restore +
+        /// Delete поглощённой). Всё — в одной транзакции: работает внутри сессии импорта (F2.9)
+        /// и самостоятельно (окно анализа F147).</summary>
+        public TagRenameApplyResult MergeRenamedTags(IReadOnlyList<TagRenamePair> pairs,
+            IReadOnlySet<string>? mappedColumns)
+        {
+            var result = new TagRenameApplyResult();
+            if (pairs == null || pairs.Count == 0) return result;
+
+            // Набор переносимых колонок: только замаппленные (F2.10), Tag переносится отдельно
+            var applyCols = mappedColumns == null
+                ? null
+                : new HashSet<string>(mappedColumns.Where(c =>
+                    !string.Equals(c, "Tag", StringComparison.OrdinalIgnoreCase)), StringComparer.OrdinalIgnoreCase);
+
+            using var scope = Scope(); var cn = scope.Cn;
+            bool ownTr = _sessionTr == null;
+            using var trOwn = ownTr ? cn.BeginTransaction() : null;
+            var tr = trOwn ?? _sessionTr!;
+            try
+            {
+                foreach (var pair in pairs)
+                {
+                    string oldTag = (pair.OldTag ?? "").Trim();
+                    string newTag = (pair.NewTag ?? "").Trim();
+                    if (oldTag.Length == 0 || newTag.Length == 0)
+                    {
+                        result.Skipped++;
+                        result.Details.Add((pair.OldTag ?? "", "пустой тег в паре"));
+                        continue;
+                    }
+
+                    // 1. Добавленная (новая) строка — источник значений полей
+                    var newPoint = pair.NewId > 0 ? GetByIdIn(cn, tr, pair.NewId) : null;
+                    newPoint ??= GetByTagIn(cn, tr, newTag);
+                    if (newPoint == null)
+                    {
+                        result.Skipped++;
+                        result.Details.Add((newTag, "добавленная строка не найдена в таблице"));
+                        continue;
+                    }
+
+                    // 2. Запись архива со старой строкой
+                    long archiveId = pair.DeletedRowId > 0 ? pair.DeletedRowId : 0;
+                    if (archiveId == 0) archiveId = FindDeletedArchiveId(cn, tr, oldTag) ?? 0;
+                    var (oldPoint, srcId) = archiveId > 0
+                        ? GetDeletedPointIn(cn, tr, archiveId)
+                        : (null, null);
+                    if (oldPoint == null)
+                    {
+                        result.Skipped++;
+                        result.Details.Add((oldTag, "удалённая строка не найдена в " + Schema.DeletedTable));
+                        continue;
+                    }
+
+                    // 3. Новый тег не должен принадлежать другой строке (уникальный индекс Tag)
+                    var occupied = GetByTagIn(cn, tr, newTag);
+                    if (occupied != null && occupied.Id != newPoint.Id)
+                    {
+                        result.Skipped++;
+                        result.Details.Add((newTag, "тег уже существует в таблице — склейка отменена"));
+                        continue;
+                    }
+
+                    ApplyRenamePairIn(cn, tr, pair, archiveId, srcId, oldPoint, newPoint, applyCols, result);
+                }
+                if (ownTr) tr.Commit();
+            }
+            catch (Exception ex)
+            {
+                if (ownTr) tr.Rollback();
+                result.Failed++;
+                _log.Error($"F147: ошибка склейки переименованных тегов [{TableName}]: {ex.Message}");
+                throw;
+            }
+
+            if (result.Applied > 0)
+                _log.Warn($"F147: переименовано тегов [{TableName}] — {result.Applied}: " +
+                          string.Join(", ", result.Tags));
+            foreach (var (tag, reason) in result.Details)
+                _log.Warn($"F147: пропущена пара «{tag}»: {reason}");
+            return result;
+        }
+
+
+        /// <summary>F147: применение одной пары внутри транзакции (вызывается из MergeRenamedTags):
+        /// склейка полей, удаление новой строки, возврат старой с новым тегом, удаление записи
+        /// архива и записи аудита.</summary>
+        private void ApplyRenamePairIn(OleDbConnection cn, OleDbTransaction tr, TagRenamePair pair,
+            long archiveId, long? srcId, IoPoint oldPoint, IoPoint newPoint,
+            IReadOnlySet<string>? applyCols, TagRenameApplyResult result)
+        {
+            string oldTag = (oldPoint.Tag ?? pair.OldTag).Trim();
+            string newTag = (pair.NewTag ?? "").Trim();
+
+            // Склейка: поля новой строки поверх старой (поля вне файла остаются старыми)
+            var merged = CopyPoint(oldPoint);
+            if (applyCols == null)
+            {
+                foreach (var col in Schema.DataColumns)
+                    if (!Schema.AutoColumns.Contains(col) &&
+                        !string.Equals(col, "Tag", StringComparison.OrdinalIgnoreCase))
+                        FieldRegistry.SetValue(merged, col, FieldRegistry.GetValue(newPoint, col));
+            }
+            else
+            {
+                foreach (var col in applyCols)
+                    FieldRegistry.SetValue(merged, col, FieldRegistry.GetValue(newPoint, col));
+            }
+            merged.Identification.Tag = newTag;
+            TagParser.Fill(merged); // PTag_* — из нового тега
+            merged.Revision ??= new Revision();
+            merged.Revision.FileName = newPoint.Revision?.FileName;
+            merged.Revision.Sheet = newPoint.Revision?.Sheet;
+            merged.Revision.RowNumber = newPoint.Revision?.RowNumber;
+            merged.Revision.Author = newPoint.Revision?.Author;
+            merged.Revision.DateEntered ??= newPoint.Revision?.DateEntered; // дата внесения старой строки
+            merged.Revision.DateModified = DateTime.Now;
+
+            // Изменения полей — для аудита (Tag пишется записью TagRenamed, а не Update)
+            var changes = ComputeDataChanges(oldPoint, merged, applyCols)
+                .Where(c => !string.Equals(c.Field.Column, "Tag", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            // Удалить добавленную строку, вернуть старую строку с новым тегом и полями новой
+            using (var del = new OleDbCommand($"DELETE FROM [{TableName}] WHERE [ID] = ?", cn, tr))
+            {
+                del.CommandTimeout = DbProbe.TimeoutSeconds;
+                OleDbArgs.Add(del, newPoint.Id);
+                del.ExecuteNonQuery();
+            }
+            long originalId = srcId ?? oldPoint.Id;
+            bool keepId = originalId > 0 && !ValueExists(cn, tr, TableName, "ID", originalId);
+            merged.Id = keepId ? originalId : 0;
+            InsertPointIn(cn, tr, merged, keepId, originalId);
+            using (var delOld = new OleDbCommand(
+                $"DELETE FROM [{Schema.DeletedTable}] WHERE [ID] = ?", cn, tr))
+            {
+                delOld.CommandTimeout = DbProbe.TimeoutSeconds;
+                OleDbArgs.Add(delOld, archiveId);
+                delOld.ExecuteNonQuery();
+            }
+
+            // Аудит: переименование (с процентом), изменения полей, возврат из архива, поглощение
+            string? file = newPoint.Revision?.FileName;
+            string? sheet = newPoint.Revision?.Sheet;
+            string? system = merged.Identification.System ?? newPoint.Identification.System;
+            if (WriteAudit)
+            {
+                _audit.Record(TableName, newTag, AuditAction.TagRenamed, "Tag", oldTag, newTag,
+                    file, system, sheet, pair.Percent);
+                foreach (var (f, o, n) in changes)
+                    _audit.Record(TableName, newTag, AuditAction.Update, f.Column, o, n,
+                        file, system, sheet);
+                _audit.Record(TableName, oldTag, AuditAction.Restore, Schema.DeletedTable,
+                    $"ID архива {archiveId}" + (srcId.HasValue ? $", исходный ID {srcId}" : ""),
+                    TableName, file, system, sheet);
+                _audit.Record(TableName, newTag, AuditAction.Delete, "(объединение переименования)",
+                    newTag, oldTag, file, system, sheet);
+            }
+
+            result.Applied++;
+            result.Tags.Add(newTag);
+        }
+
+        /// <summary>F147: копия строки по всем колонкам (реестр полей) — склейка меняет копию,
+        /// исходная (архивная) остаётся для сравнения «было → стало» в аудите.</summary>
+        private static IoPoint CopyPoint(IoPoint source)
+        {
+            var copy = new IoPoint();
+            foreach (var f in FieldRegistry.Fields)
+                f.Set(copy, f.Get(source));
+            copy.Id = source.Id;
+            return copy;
+        }
+
+
+        // ===== F2.11/F2.16: замена документа (документ = файл + вкладка) =====
         /// <summary>Список документов таблицы (пары непустой REV_FileName + REV_Sheet)
         /// — для диалога «взамен какого». Старые записи без вкладки — Sheet = null.
         /// F139: имена нормализуются (DocumentRef — пробелы по краям снимаются) и пары
