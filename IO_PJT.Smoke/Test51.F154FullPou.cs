@@ -1,7 +1,8 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using IO_PJT.Models;
 using IO_PJT.Services;
@@ -30,6 +31,42 @@ namespace IO_PJT.Smoke
             FileWriteChecks51();
             RealGoldenChecks51();
             DocsAndUiChecks51();
+            BindingChecks51();
+        }
+
+        /// <summary>F154.1: чекбокс-колонки таблиц не пишут в ВЫЧИСЛЯЕМЫЕ свойства моделей.
+        /// DataGridCheckBoxColumn по умолчанию создаёт двусторонний биндинг, а предикаты
+        /// (<c>ScadaSchemeEdge.IsResolved</c> и т.п.) только для чтения — WPF падал с
+        /// «A TwoWay or OneWayToSource binding cannot work on the read-only property»
+        /// при переходе на вкладки «Структура схемы» и «Связи (FP/LP/PL)».</summary>
+        private static void BindingChecks51()
+        {
+            string[] computed =
+            {
+                "IsResolved", "HasMissingEnd", "IsConnection", "IsFunctional", "IsBindable",
+                "IsChannel", "IsIoListSource", "IsLiteralSource", "HasVarToken"
+            };
+            string views = Path.Combine("IO_PJT", "Views");
+            if (!Directory.Exists(views)) views = Path.Combine("..", views);
+            string[] files = Directory.Exists(views) ? Directory.GetFiles(views, "*.xaml") : Array.Empty<string>();
+            Check(files.Length > 5, $"F154.1: разметка окон найдена ({files.Length} файлов .xaml)");
+
+            int checkedColumns = 0;
+            foreach (string file in files)
+            {
+                string text = File.ReadAllText(file);
+                foreach (Match m in Regex.Matches(text, "<DataGridCheckBoxColumn[^>]*>", RegexOptions.Singleline))
+                {
+                    string element = m.Value;
+                    string? prop = computed.FirstOrDefault(p =>
+                        element.Contains("Binding=\"{Binding " + p, StringComparison.Ordinal));
+                    if (prop == null) continue;
+                    checkedColumns++;
+                    Check(element.Contains("Mode=OneWay"),
+                        $"F154.1: {Path.GetFileName(file)} — чекбокс «{prop}» привязан односторонне (Mode=OneWay)");
+                }
+            }
+            Check(checkedColumns >= 1, $"F154.1: проверено вычисляемых чекбокс-свойств — {checkedColumns}");
         }
 
         /// <summary>Классификатор строки перечня → KLPath карточки: сегменты через 0x08,
@@ -592,7 +629,7 @@ namespace IO_PJT.Smoke
             Check(lib.Contains("DISC"),
                 "F154: DISC объекта состава читается из библиотеки (имя карточки)");
 
-            Check(AppInfo.Version == "1.64", $"F154: версия программы 1.64 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.65", $"F154: версия программы 1.65 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F154"), "F154: ТЗ дополнено пунктом F154");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F154"), "F154: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("ScadaPouFileBuilder"),

@@ -171,7 +171,7 @@
                                 <DataGridTextColumn Header="Конец [LP]" Binding="{Binding To.Display}" Width="200" />
                                 <DataGridTextColumn Header="Точек" Binding="{Binding Points.Count}" Width="60" />
                                 <DataGridTextColumn Header="«*»" Binding="{Binding StarPoints}" Width="45" />
-                                <DataGridCheckBoxColumn Header="OK" Binding="{Binding IsResolved}" Width="45" />
+                                <DataGridCheckBoxColumn Header="OK" Binding="{Binding IsResolved, Mode=OneWay}" Width="45" />
                                 <DataGridTextColumn Header="[PL]" Binding="{Binding RawPl}" Width="*" />
                             </DataGrid.Columns>
                         </DataGrid>

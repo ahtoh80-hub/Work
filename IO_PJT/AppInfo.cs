@@ -580,6 +580,17 @@
         /// выполняется аудит карточек F143 (ScadaCardAuditService). Сверка с эталоном заказчика:
         /// 17 блоков, 16 связей, 3 подписи, 11 карточек, IsaObjId/Info/CI/CO/IV/GetBitNum/порты/
         /// KLPath/ISAOBJSINFO/COLORSTYLES — совпадают. smoke Test 51.
-        public const string Version = "1.64";
+        /// 1.65 = F154.1: исправлено падение окна «Генерация технологических объектов на POU» при
+        /// переходе на вкладки «Структура схемы» и «Связи (FP/LP/PL)»: «A TwoWay or OneWayToSource
+        /// binding cannot work on the read-only property "IsResolved" of type
+        /// IO_PJT.Models.ScadaSchemeEdge». Причина — разметка F142: чекбокс-колонка «OK» таблицы
+        /// связей была привязана как <c>Binding="{Binding IsResolved}"</c>, а DataGridCheckBoxColumn
+        /// по умолчанию создаёт ДВУСТОРОННИЙ биндинг, тогда как IsResolved — вычисляемый предикат
+        /// (только чтение). Теперь привязка односторонняя (Mode=OneWay), как у аналогичной колонки
+        /// «Поле обязательно» в окне импорта. Тест 51 дополнен проверкой разметки: любая
+        /// DataGridCheckBoxColumn, привязанная к вычисляемому свойству (IsResolved/HasMissingEnd/
+        /// IsConnection/IsFunctional/IsBindable/IsChannel/HasVarToken), обязана иметь Mode=OneWay —
+        /// так класс ошибки не вернётся в другие окна. smoke Test 51.
+        public const string Version = "1.65";
     }
 }
