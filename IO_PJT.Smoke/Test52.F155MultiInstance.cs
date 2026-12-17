@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using IO_PJT.Data;
 using IO_PJT.Models;
 using IO_PJT.Services;
 
@@ -79,6 +80,19 @@ namespace IO_PJT.Smoke
         private static int BlockX52(XElement block) => AttrInt52(block.Element("Graphics"), "X");
 
         private static int BlockY52(XElement block) => AttrInt52(block.Element("Graphics"), "Y");
+
+        /// <summary>F155.1: COLORSTYLES проекта заказчика — 15 записей; в первом имени «№» и
+        /// кириллица, длина списка заметно больше 255 символов (проверка хранения в базе).</summary>
+        private static string Styles52() => string.Join("", Enumerable.Range(1, 15).Select(i =>
+            i == 1
+                ? "<rec ID=\"35\" Name=\"№_TenixClosedWindow\" Color=\"15790320\"/>"
+                : $"<rec ID=\"{i}\" Name=\"Стиль проекта {i} — фон мнемосхемы\" Color=\"{100000 + i}\"/>"));
+
+        /// <summary>Имена записей <c>&lt;rec Name="…"/&gt;</c> из строки настройки COLORSTYLES.</summary>
+        private static List<string> RecNames52(string? styles) =>
+            Regex.Matches(styles ?? "", "Name=\"(?<n>[^\"]*)\"")
+                .Select(m => m.Groups["n"].Value)
+                .ToList();
 
         /// <summary>Режим 1 (по умолчанию) — прежнее поведение F154: строка перечня = POU.</summary>
         private static void SingleModeChecks52()
@@ -414,10 +428,61 @@ namespace IO_PJT.Smoke
                       empty.AutoGrowPage && empty.InstanceGapX == 100 && empty.InstanceGapY == 100 &&
                       empty.PouNameTemplate.Length == 0 && empty.InstanceColumns == 2,
                     "F155: без сохранённых настроек — 1 марка на POU и вертикальная раскладка");
+
+                // F155.1: COLORSTYLES — многострочный список (в проекте заказчика 15 и более записей,
+                // в именах есть «№»); настройка обязана сохраняться в базу ЦЕЛИКОМ и без потери символов,
+                // иначе в файл попадает обрезанный/испорченный список цветовых стилей
+                string styles = Styles52();
+                svc.SaveGenSettings(new ScadaPouGenSettings
+                {
+                    ColorStyles = styles,
+                    PouNameTemplate = "№_{Шаблон}"
+                });
+                var big = svc.LoadGenSettings();
+                Check(big.ColorStyles == styles,
+                    $"F155.1: COLORSTYLES сохранён целиком ({big.ColorStyles.Length} из {styles.Length} символов)");
+                Check(big.ColorStyles.Contains("№_TenixClosedWindow"),
+                    "F155.1: символ «№» в имени цветового стиля не потерян " +
+                    $"({string.Join(" | ", RecNames52(big.ColorStyles).Take(3))})");
+                Check(RecNames52(big.ColorStyles).Count == 15,
+                    $"F155.1: в настройке 15 записей цветовых стилей ({RecNames52(big.ColorStyles).Count})");
+                Check(big.PouNameTemplate == "№_{Шаблон}",
+                    $"F155.1: «№» сохраняется и в других настройках POU («{big.PouNameTemplate}»)");
+
+                var settings = Settings51();
+                settings.ColorStyles = styles;
+                var built = BuildOne52(Catalog51(), settings, "_2622_PM_7001A");
+                var colorRecs = built.Pou?.Document?.Root?.Element("COLORSTYLES")?.Elements("rec").ToList()
+                                ?? new List<XElement>();
+                Check(colorRecs.Count == 15 &&
+                      colorRecs.Any(r => (string?)r.Attribute("Name") == "№_TenixClosedWindow"),
+                    $"F155.1: в собранный POU попадают все 15 цветовых стилей с «№» ({colorRecs.Count})");
             }
             finally
             {
                 DeleteDb(db);
+            }
+
+            // F155.1: миграция базы, созданной до 1.67, — [Value] расширяется до MEMO,
+            // иначе сохранение параметров POU с COLORSTYLES падает целиком
+            string legacyDb = NewDbPath();
+            try
+            {
+                var creator = CreateDb(legacyDb);
+                creator.ExecuteSql($"ALTER TABLE [{Schema.ScadaSettingsTable}] ALTER COLUMN [Value] TEXT(255)");
+                Check(creator.GetColumnLength(Schema.ScadaSettingsTable, "Value") == 255,
+                    "F155.1: база «до 1.67» — колонка [Value] = TEXT(255)");
+                new ScadaPouObjectService(legacyDb).EnsureTables();
+                Check(creator.GetColumnLength(Schema.ScadaSettingsTable, "Value") == 0,
+                    "F155.1: миграция расширила [Value] до MEMO (CHARACTER_MAXIMUM_LENGTH не задан)");
+                var migrated = new ScadaPouObjectService(legacyDb);
+                migrated.SaveGenSettings(new ScadaPouGenSettings { ColorStyles = Styles52() });
+                Check(migrated.LoadGenSettings().ColorStyles == Styles52(),
+                    "F155.1: в мигрированной базе длинный COLORSTYLES сохраняется и читается целиком");
+            }
+            finally
+            {
+                DeleteDb(legacyDb);
             }
 
             string builder = ReadRepoFile(@"IO_PJT\Services\ScadaPouFileBuilder.cs");
@@ -436,7 +501,7 @@ namespace IO_PJT.Smoke
                   win.Contains("{Binding PouInstancesPerPou}") && win.Contains("{Binding PouNameTemplate}") &&
                   win.Contains("{Binding PouAutoGrowPage}"),
                 "F155: вкладка «Параметры POU» — марки на POU, имя POU, раскладка и страница");
-            Check(AppInfo.Version == "1.66", $"F155: версия программы 1.66 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.67", $"F155: версия программы 1.67 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F155"), "F155: ТЗ дополнено пунктом F155");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F155"), "F155: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F155"),

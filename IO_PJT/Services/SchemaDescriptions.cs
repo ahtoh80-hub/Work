@@ -50,7 +50,7 @@ namespace IO_PJT.Services
                 [Schema.ScadaTypeMapTable] =
                     "Маппинг типов данных IO_LIST (M_DataType) в типы объектов SCADA для перечня «Тех.объекты»",
                 [Schema.ScadaSettingsTable] =
-                    "Настройки окна генерации перечня «Тех.объекты» (Name/Value; Profile — именованный вариант)",
+                    "Настройки окон генерации (Name/Value; Value — MEMO: параметры POU и COLORSTYLES любой длины; Profile — именованный вариант)",
                 [Schema.ScadaLinkSettingsTable] =
                     "Настройки связывания IO_LIST с MODBUS_MAP (Name/Value)",
                 [Schema.ScadaMbSettingsTable] =

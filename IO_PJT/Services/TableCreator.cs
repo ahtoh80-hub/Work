@@ -134,6 +134,30 @@ namespace IO_PJT.Services
             return result;
         }
 
+        /// <summary>F155.1: длины текстовых колонок (CHARACTER_MAXIMUM_LENGTH; 0 — MEMO/не текст).
+        /// Одно чтение схемы на таблицу — дешевле для ACE OLEDB, чем запрос на каждую колонку.</summary>
+        public Dictionary<string, int> GetColumnLengths(string tableName)
+        {
+            var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            using var cn = Open();
+            var dt = cn.GetSchema("Columns", new[] { null, null, tableName, null });
+            foreach (DataRow row in dt.Rows)
+            {
+                string name = row["COLUMN_NAME"]?.ToString() ?? "";
+                if (name.Length == 0) continue;
+                object? len = dt.Columns.Contains("CHARACTER_MAXIMUM_LENGTH")
+                    ? row["CHARACTER_MAXIMUM_LENGTH"]
+                    : null;
+                result[name] = len == null || len == DBNull.Value ? 0 : Convert.ToInt32(len);
+            }
+            return result;
+        }
+
+        /// <summary>F155.1: максимальная длина текстовой колонки (255 у TEXT(255);
+        /// 0 — MEMO/не текст), нужна для миграций «расширить колонку».</summary>
+        public int GetColumnLength(string tableName, string columnName) =>
+            GetColumnLengths(tableName).TryGetValue(columnName, out int length) ? length : 0;
+
         /// <summary>
         /// Гарантия служебных таблиц: создаёт IO_LIST_Audit и MappingTemplates,
         /// если их нет (идемпотентно). Вызывается ServiceSchema перед записью.
@@ -215,10 +239,18 @@ namespace IO_PJT.Services
             else
             {
                 // F57: миграция старых баз — колонка Profile (именованные варианты настроек)
-                var stCols = new HashSet<string>(GetColumns(Schema.ScadaSettingsTable),
-                    StringComparer.OrdinalIgnoreCase);
-                if (!stCols.Contains("Profile"))
+                // F155.1: и расширение [Value] до MEMO — одно чтение схемы на обе проверки
+                var stCols = GetColumnLengths(Schema.ScadaSettingsTable);
+                if (!stCols.ContainsKey("Profile"))
                     Execute($"ALTER TABLE [{Schema.ScadaSettingsTable}] ADD COLUMN [Profile] TEXT(255)");
+                // F155.1: [Value] создавалась как TEXT(255), а COLORSTYLES проекта SCADA —
+                // 15+ записей (несколько килобайт): сохранение параметров POU падало целиком
+                // («The field is too small to accept the amount of data you attempted to add»).
+                // Колонка расширяется до MEMO; сбой (база занята) не мешает открытию — повтор
+                // при следующем открытии.
+                if (stCols.TryGetValue("Value", out int valueLen) && valueLen > 0)
+                    try { Execute($"ALTER TABLE [{Schema.ScadaSettingsTable}] ALTER COLUMN [Value] MEMO"); }
+                    catch (Exception) { /* повторим при следующем открытии базы */ }
             }
             // F13: таблицы генерации блоков Modbus (XML) (окно «Генерация блоков Modbus (XML)…»)
             if (!tables.Contains(Schema.ScadaMbSettingsTable))

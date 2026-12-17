@@ -110,12 +110,15 @@ CREATE TABLE [{ScadaTypeMapTable}] (
 
         /// <summary>DDL F12: настройки генерации перечня (значения параметров);
         /// F57: колонка Profile — именованные варианты настроек (строки без профиля
-        /// читаются как «По умолчанию»).</summary>
+        /// читаются как «По умолчанию»). F155.1: [Value] — MEMO, а не TEXT(255):
+        /// COLORSTYLES проекта SCADA — 15+ записей (несколько килобайт), в TEXT(255)
+        /// он не помещался и сохранение параметров POU падало целиком
+        /// («The field is too small to accept the amount of data…»).</summary>
         public static string CreateScadaSettingsTable => $@"
 CREATE TABLE [{ScadaSettingsTable}] (
   ID COUNTER PRIMARY KEY,
   [Name] TEXT(255),
-  [Value] TEXT(255),
+  [Value] MEMO,
   [Profile] TEXT(255)
 )";
 
