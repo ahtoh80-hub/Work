@@ -412,6 +412,79 @@ namespace IO_PJT.ViewModels
             set => Set(ref _pouPerFileText, value ?? "", nameof(PouPerFileText));
         }
 
+        // ================== F155: несколько марок в одном POU ==================
+
+        private string _pouInstancesPerPou = "1";
+
+        /// <summary>Сколько РАЗНЫХ марок (строк) одного шаблона объединять в один POU
+        /// (1 — прежнее поведение: строка = POU).</summary>
+        public string PouInstancesPerPou
+        {
+            get => _pouInstancesPerPou;
+            set => Set(ref _pouInstancesPerPou, value ?? "", nameof(PouInstancesPerPou));
+        }
+
+        private string _pouNameTemplate = "";
+
+        /// <summary>Шаблон имени POU (токены {Марка}/{Марки}/{Шаблон}/…); пусто — как в F154:
+        /// марка, а при нескольких марках — марки через «+».</summary>
+        public string PouNameTemplate
+        {
+            get => _pouNameTemplate;
+            set => Set(ref _pouNameTemplate, value ?? "", nameof(PouNameTemplate));
+        }
+
+        private string _pouInstanceLayout = ScadaInstanceLayout.Vertical;
+
+        /// <summary>Раскладка экземпляров внутри POU: «Вертикально» / «Горизонтально» / «Сетка».</summary>
+        public string PouInstanceLayout
+        {
+            get => _pouInstanceLayout;
+            set => Set(ref _pouInstanceLayout, ScadaInstanceLayout.Normalize(value), nameof(PouInstanceLayout));
+        }
+
+        /// <summary>Варианты раскладки для выпадающего списка.</summary>
+        public string[] PouInstanceLayouts => ScadaInstanceLayout.All;
+
+        /// <summary>Подсказка токенов шаблона имени POU.</summary>
+        public string PouNameTokensHint => ScadaPouNameRules.TokensHint;
+
+        private string _pouInstanceColumns = "2";
+
+        /// <summary>Столбцов в раскладке «Сетка».</summary>
+        public string PouInstanceColumns
+        {
+            get => _pouInstanceColumns;
+            set => Set(ref _pouInstanceColumns, value ?? "", nameof(PouInstanceColumns));
+        }
+
+        private string _pouInstanceGapX = "100";
+
+        /// <summary>Зазор между экземплярами по X.</summary>
+        public string PouInstanceGapX
+        {
+            get => _pouInstanceGapX;
+            set => Set(ref _pouInstanceGapX, value ?? "", nameof(PouInstanceGapX));
+        }
+
+        private string _pouInstanceGapY = "100";
+
+        /// <summary>Зазор между экземплярами по Y.</summary>
+        public string PouInstanceGapY
+        {
+            get => _pouInstanceGapY;
+            set => Set(ref _pouInstanceGapY, value ?? "", nameof(PouInstanceGapY));
+        }
+
+        private bool _pouAutoGrowPage = true;
+
+        /// <summary>Считать страницу POU под раскладку нескольких марок.</summary>
+        public bool PouAutoGrowPage
+        {
+            get => _pouAutoGrowPage;
+            set => Set(ref _pouAutoGrowPage, value, nameof(PouAutoGrowPage));
+        }
+
         private string _generationReport = "";
 
         /// <summary>Отчёт последней генерации (строки, файлы, пропуски, предупреждения).</summary>
@@ -502,6 +575,14 @@ namespace IO_PJT.ViewModels
             IdStride = ParseLongText(PouIdStride, 1000),
             PouWidth = (int)ParseLongText(PouWidth, 2000),
             PouHeight = (int)ParseLongText(PouHeight, 2000),
+            // F155: несколько марок одного шаблона в одном POU, имя POU и раскладка экземпляров
+            InstancesPerPou = (int)Math.Max(1, Math.Min(64, ParseLongText(PouInstancesPerPou, 1))),
+            PouNameTemplate = (PouNameTemplate ?? "").Trim(),
+            InstanceLayout = ScadaInstanceLayout.Normalize(PouInstanceLayout),
+            InstanceColumns = (int)Math.Max(1, ParseLongText(PouInstanceColumns, 2)),
+            InstanceGapX = (int)Math.Max(0, ParseLongText(PouInstanceGapX, 100)),
+            InstanceGapY = (int)Math.Max(0, ParseLongText(PouInstanceGapY, 100)),
+            AutoGrowPage = PouAutoGrowPage,
             PouDisc = (PouDisc ?? "").Trim(),
             DropUserGroupRoot = DropUserGroupRoot,
             LinkNegative = LinkNegative,
@@ -541,6 +622,14 @@ namespace IO_PJT.ViewModels
                 PouBuiltinNames = s.BuiltinNames;
                 PouColorStyles = s.ColorStyles;
                 PouPerFileText = s.PouPerFile > 0 ? s.PouPerFile.ToString() : "0";
+                // F155: несколько марок в одном POU, имя POU и раскладка экземпляров
+                PouInstancesPerPou = Math.Max(1, s.InstancesPerPou).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                PouNameTemplate = s.PouNameTemplate ?? "";
+                PouInstanceLayout = ScadaInstanceLayout.Normalize(s.InstanceLayout);
+                PouInstanceColumns = Math.Max(1, s.InstanceColumns).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                PouInstanceGapX = Math.Max(0, s.InstanceGapX).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                PouInstanceGapY = Math.Max(0, s.InstanceGapY).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                PouAutoGrowPage = s.AutoGrowPage;
                 PouSettingsStatus = "параметры POU прочитаны из базы";
             }
             catch (Exception ex)

@@ -264,6 +264,8 @@ namespace IO_PJT.Services
             IEnumerable<ScadaTechObjectRow>? rows, ScadaPouGenSettings? settings = null)
         {
             var result = new ScadaPouGenResult();
+            int perPou = Math.Max(1, settings?.InstancesPerPou ?? 1);
+            result.InstancesPerPou = perPou;
             var groups = new Dictionary<string, ScadaPouFileGroup>(StringComparer.OrdinalIgnoreCase);
             foreach (var row in rows ?? Array.Empty<ScadaTechObjectRow>())
             {
@@ -308,7 +310,6 @@ namespace IO_PJT.Services
                     Template = tpl,
                     Row = row
                 });
-                result.PouCount++;
             }
             result.Groups.Sort((a, b) =>
             {
@@ -319,6 +320,8 @@ namespace IO_PJT.Services
                 c = string.Compare(a.TemplateName, b.TemplateName, StringComparison.OrdinalIgnoreCase);
                 return c != 0 ? c : a.TemplateId.CompareTo(b.TemplateId);
             });
+            // F155: POU считается по N марок в одном POU (при 1 — как раньше: строка = POU)
+            result.PouCount = result.Groups.Sum(g => ScadaPouFileGroup.PouCountOf(g.Entries.Count, perPou));
             return result;
         }
 
@@ -669,6 +672,8 @@ namespace IO_PJT.Services
             "FileVersion", "Project", "ControllerTypeName", "ControllerId", "ResourceId",
             "BasePouId", "BasePouNum", "BaseT11Id", "BaseCardId", "IdStride",
             "PouWidth", "PouHeight", "PouDisc", "DropUserGroupRoot", "IncludeLabels", "PouPerFile",
+            "InstancesPerPou", "PouNameTemplate", "InstanceLayout", "InstanceColumns",
+            "InstanceGapX", "InstanceGapY", "AutoGrowPage",
             "LinkNegative", "LinkUserEdit", "BuiltinNames", "ColorStyles"
         };
 
@@ -787,6 +792,13 @@ namespace IO_PJT.Services
                 case "DropUserGroupRoot": s.DropUserGroupRoot = ParseBoolSetting(value, s.DropUserGroupRoot); break;
                 case "IncludeLabels": s.IncludeLabels = ParseBoolSetting(value, s.IncludeLabels); break;
                 case "PouPerFile": s.PouPerFile = (int)ParseLongSetting(value, s.PouPerFile); break;
+                case "InstancesPerPou": s.InstancesPerPou = (int)ParseLongSetting(value, s.InstancesPerPou); break;
+                case "PouNameTemplate": s.PouNameTemplate = value; break;
+                case "InstanceLayout": s.InstanceLayout = value; break;
+                case "InstanceColumns": s.InstanceColumns = (int)ParseLongSetting(value, s.InstanceColumns); break;
+                case "InstanceGapX": s.InstanceGapX = (int)ParseLongSetting(value, s.InstanceGapX); break;
+                case "InstanceGapY": s.InstanceGapY = (int)ParseLongSetting(value, s.InstanceGapY); break;
+                case "AutoGrowPage": s.AutoGrowPage = ParseBoolSetting(value, s.AutoGrowPage); break;
                 case "LinkNegative": s.LinkNegative = ParseBoolSetting(value, s.LinkNegative); break;
                 case "LinkUserEdit": s.LinkUserEdit = ParseBoolSetting(value, s.LinkUserEdit); break;
                 case "BuiltinNames": s.BuiltinNames = value; break;
@@ -812,6 +824,13 @@ namespace IO_PJT.Services
             "DropUserGroupRoot" => s.DropUserGroupRoot ? "1" : "0",
             "IncludeLabels" => s.IncludeLabels ? "1" : "0",
             "PouPerFile" => s.PouPerFile.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "InstancesPerPou" => s.InstancesPerPou.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "PouNameTemplate" => s.PouNameTemplate ?? "",
+            "InstanceLayout" => ScadaInstanceLayout.Normalize(s.InstanceLayout),
+            "InstanceColumns" => s.InstanceColumns.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "InstanceGapX" => s.InstanceGapX.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "InstanceGapY" => s.InstanceGapY.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "AutoGrowPage" => s.AutoGrowPage ? "1" : "0",
             "LinkNegative" => s.LinkNegative ? "1" : "0",
             "LinkUserEdit" => s.LinkUserEdit ? "1" : "0",
             "BuiltinNames" => s.BuiltinNames ?? "",
@@ -849,6 +868,32 @@ namespace IO_PJT.Services
 
         /// <summary>POU в одном файле; 0 — без ограничения (все POU пары «контроллер × шаблон»).</summary>
         public int PouPerFile { get; set; }
+
+        // ================== F155: несколько марок в одном POU ==================
+
+        /// <summary>Сколько РАЗНЫХ марок (строк перечня одной пары «контроллер × шаблон»)
+        /// объединять в один POU; 1 — прежнее поведение (строка = POU).</summary>
+        public int InstancesPerPou { get; set; } = 1;
+
+        /// <summary>Шаблон имени POU (токены <see cref="ScadaPouNameRules"/>); пусто — как в F154:
+        /// марка, а при нескольких марках — марки через «+».</summary>
+        public string PouNameTemplate { get; set; } = "";
+
+        /// <summary>Раскладка экземпляров внутри POU: «Вертикально» / «Горизонтально» / «Сетка».</summary>
+        public string InstanceLayout { get; set; } = ScadaInstanceLayout.Vertical;
+
+        /// <summary>Столбцов в раскладке «Сетка».</summary>
+        public int InstanceColumns { get; set; } = 2;
+
+        /// <summary>Зазор между экземплярами по X (раскладки «Горизонтально» и «Сетка»).</summary>
+        public int InstanceGapX { get; set; } = 100;
+
+        /// <summary>Зазор между экземплярами по Y (раскладки «Вертикально» и «Сетка»).</summary>
+        public int InstanceGapY { get; set; } = 100;
+
+        /// <summary>Считать страницу POU (<c>PARAMS/@WIDTH,@HEIGHT</c>) под раскладку нескольких
+        /// марок; выключено — размеры из настроек, экземпляры могут выйти за страницу (предупреждение).</summary>
+        public bool AutoGrowPage { get; set; } = true;
 
         // ================== F154: шапка файла (Common) ==================
 
@@ -944,6 +989,22 @@ namespace IO_PJT.Services
 
         public List<ScadaPouEntry> Entries { get; } = new();
 
+        /// <summary>F155: нарезка строк группы на POU по N марок (последний POU может быть
+        /// неполным — добора из другого шаблона нет: POU собирается только из одного шаблона).</summary>
+        public IEnumerable<List<ScadaPouEntry>> PouChunks(int instancesPerPou)
+        {
+            int per = Math.Max(1, instancesPerPou);
+            for (int start = 0; start < Entries.Count; start += per)
+                yield return Entries.GetRange(start, Math.Min(per, Entries.Count - start));
+        }
+
+        /// <summary>F155: число POU группы при N марок в одном POU (0 строк — 0 POU).</summary>
+        public static int PouCountOf(int entryCount, int instancesPerPou)
+        {
+            int per = Math.Max(1, instancesPerPou);
+            return entryCount <= 0 ? 0 : (entryCount + per - 1) / per;
+        }
+
         /// <summary>Имя файла без номера: «Контроллер_Тип_Шаблон_N.xml».</summary>
         public string BaseFileName =>
             ScadaPouObjectService.SafeFilePart(Controller, "БезКонтроллера") + "_" +
@@ -965,8 +1026,12 @@ namespace IO_PJT.Services
         public int PouCount { get; set; }
         public int SkippedCount { get; set; }
 
-        public string Summary => $"строк: {RowCount}; POU: {PouCount}; " +
-                                 $"пар контроллер×шаблон: {Groups.Count}; пропущено: {SkippedCount}; " +
+        /// <summary>F155: сколько марок объединено в один POU (1 — строка = POU).</summary>
+        public int InstancesPerPou { get; set; } = 1;
+
+        public string Summary => $"строк: {RowCount}; POU: {PouCount}" +
+                                 (InstancesPerPou > 1 ? $" (по {InstancesPerPou} марок)" : "") +
+                                 $"; пар контроллер×шаблон: {Groups.Count}; пропущено: {SkippedCount}; " +
                                  $"предупреждений: {Warnings.Count}";
 
         /// <summary>Файлы для записи: имя + XML (<c>BufScadaPOUS</c>). Пагинация —

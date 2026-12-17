@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using IO_PJT.Models;
 
@@ -27,19 +28,24 @@ namespace IO_PJT.Services
     }
 
     /// <summary>F154: результат сборки POU по перечню тех.объектов — файлы, предупреждения и
-    /// счётчики (POU, блоки, связи, подписи, карточки).</summary>
+    /// счётчики (POU, экземпляры/марки, блоки, связи, подписи, карточки).</summary>
     public sealed class ScadaPouBuildOutput
     {
         public List<(string FileName, string Xml)> Files { get; } = new();
         public List<string> Warnings { get; } = new();
         public int PouCount { get; set; }
+
+        /// <summary>F155: сколько экземпляров шаблона (марок) разложено по POU.</summary>
+        public int InstanceCount { get; set; }
+
         public int BlockCount { get; set; }
         public int LinkCount { get; set; }
         public int PrimCount { get; set; }
         public int CardCount { get; set; }
 
         public string Summary =>
-            $"F154: файлов {Files.Count}, POU {PouCount} (блоков {BlockCount}, связей {LinkCount}, " +
+            $"F154: файлов {Files.Count}, POU {PouCount} (экземпляров {InstanceCount}, " +
+            $"блоков {BlockCount}, связей {LinkCount}, " +
             $"подписей {PrimCount}), карточек {CardCount}, предупреждений {Warnings.Count}";
     }
 
@@ -85,21 +91,26 @@ namespace IO_PJT.Services
             if (plan == null) return output;
 
             var allCards = new HashSet<long>();
+            int perPou = Math.Max(1, s.InstancesPerPou);
             foreach (var group in plan.Groups)
             {
                 if (group.Entries.Count == 0) continue;
-                int per = s.PouPerFile > 0 ? s.PouPerFile : group.Entries.Count;
+                // F155: один POU — до N РАЗНЫХ марок одного шаблона; пагинация «POU в файле»
+                // считается по POU, а не по строкам перечня
+                var chunks = group.PouChunks(perPou).ToList();
+                int per = s.PouPerFile > 0 ? s.PouPerFile : chunks.Count;
                 int seq = 0;
-                for (int start = 0; start < group.Entries.Count; start += per)
+                for (int start = 0; start < chunks.Count; start += per)
                 {
                     seq++;
                     var cards = new List<ScadaPouCard>();
                     var isaInfos = new SortedDictionary<long, (string Info, string LibName)>();
                     var pous = new List<XElement>();
-                    int end = Math.Min(start + per, group.Entries.Count);
+                    var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    int end = Math.Min(start + per, chunks.Count);
                     for (int i = start; i < end; i++)
                     {
-                        var pou = BuildOnePou(catalog, group.Entries[i], s, i, cards, isaInfos, output);
+                        var pou = BuildOnePou(catalog, chunks[i], s, i, seq, cards, isaInfos, output, usedNames);
                         if (pou != null) pous.Add(pou);
                     }
                     if (pous.Count == 0) continue;
@@ -154,36 +165,45 @@ namespace IO_PJT.Services
 
         // ================== один POU ==================
 
-        private static XElement? BuildOnePou(ScadaLibraryCatalog catalog, ScadaPouEntry entry,
-            ScadaPouGenSettings s, int index, List<ScadaPouCard> cards,
-            SortedDictionary<long, (string Info, string LibName)> isaInfos, ScadaPouBuildOutput output)
+        private static XElement? BuildOnePou(ScadaLibraryCatalog catalog, IReadOnlyList<ScadaPouEntry> entries,
+            ScadaPouGenSettings s, int index, int fileSeq, List<ScadaPouCard> cards,
+            SortedDictionary<long, (string Info, string LibName)> isaInfos, ScadaPouBuildOutput output,
+            HashSet<string> usedNames)
         {
-            var template = entry.Template;
+            if (entries == null || entries.Count == 0) return null;
+            var template = entries[0].Template;
             if (template == null)
             {
-                output.Warnings.Add($"{entry.Marka}: шаблон не разрешён — POU пропущен");
+                output.Warnings.Add($"{entries[0].Marka}: шаблон не разрешён — POU пропущен");
                 return null;
             }
             var type = catalog.FindType(template.OwnerTypeId) ?? catalog.FindTypeByName(template.OwnerTypeName);
             if (type == null)
-                output.Warnings.Add($"{entry.Marka}: тип «{template.OwnerTypeName}» не найден в библиотеке — " +
+                output.Warnings.Add($"{entries[0].Marka}: тип «{template.OwnerTypeName}» не найден в библиотеке — " +
                                     "карточки будут без PREFIX/DISC/INITIALVALUE");
             var isaById = new Dictionary<long, ScadaLibraryIsa>();
             if (type != null)
                 foreach (var isa in type.IsaObjects) isaById[isa.Id] = isa;
 
-            string marka = (entry.Marka ?? "").Trim();
-            string rowName = (entry.Row?.Name ?? "").Trim();
-            if (rowName.Length == 0)
+            // F155: экземпляры POU — РАЗНЫЕ марки одного шаблона (1 марка — поведение F154).
+            // Карточки строятся по каждому экземпляру: Info = Марка + PREFIX, Name = Наименование + DISC.
+            var instances = new List<ScadaPouInstance>();
+            int cardSlot = 0;
+            foreach (var entry in entries)
             {
-                rowName = marka;
-                if (marka.Length > 0)
-                    output.Warnings.Add($"{marka}: пустое Наименование строки — имя карточек взято из Марки");
+                var inst = new ScadaPouInstance { Entry = entry, Marka = (entry.Marka ?? "").Trim() };
+                inst.RowName = (entry.Row?.Name ?? "").Trim();
+                if (inst.RowName.Length == 0)
+                {
+                    inst.RowName = inst.Marka;
+                    if (inst.Marka.Length > 0)
+                        output.Warnings.Add($"{inst.Marka}: пустое Наименование строки — имя карточек взято из Марки");
+                }
+                inst.CardIds = BuildCards(template, isaById, inst.Marka, inst.RowName, entry.Row, s, index,
+                    ref cardSlot, cards, output);
+                instances.Add(inst);
+                output.InstanceCount++;
             }
-
-            // 1) карточки: используются только объекты состава, на которые ссылается шаблон;
-            //    порядок — как в выгрузке SCADA (по Info, ordinal), ID — по порядку
-            var cardIds = BuildCards(template, isaById, marka, rowName, entry.Row, s, index, cards, output);
             var cardInfoById = new Dictionary<long, string>();
             foreach (var card in cards) cardInfoById[card.Id] = card.Info;
 
@@ -196,51 +216,69 @@ namespace IO_PJT.Services
             var labelPrims = template.Primitives.Where(IsLabel).ToList();
             var linkPrims = template.Primitives.Where(p => p.IsConnection).ToList();
 
+            // F155: габарит экземпляра — по фактическим примитивам (блоки, подписи, точки [PL]),
+            // а не по размеру страницы шаблона, иначе выноски второго экземпляра налезут на первый
+            var box = InstanceBox(template);
+            int boxW = Math.Max(1, box.MaxX - box.MinX);
+            int boxH = Math.Max(1, box.MaxY - box.MinY);
+
             long nextId = s.BaseT11Id + (long)index * s.IdStride;
-            var blockIds = new Dictionary<long, long>();
-            foreach (var p in blockPrims) blockIds[p.Id] = nextId++;
-            nextId += linkPrims.Count;
-            var labelIds = new Dictionary<long, long>();
-            foreach (var p in labelPrims) labelIds[p.Id] = nextId++;
-
             var blocks = new XElement("Blocks");
-            foreach (var p in blockPrims)
-            {
-                long cardId = p.CardId > 0 && cardIds.TryGetValue(p.CardId, out long mapped) ? mapped : 0;
-                string info = InfoOf(p, cardId > 0 && cardInfoById.TryGetValue(cardId, out string? ci) ? ci : null,
-                    s, marka, output);
-                string iv = p.CardId > 0 && isaById.TryGetValue(p.CardId, out var isa)
-                    ? ScadaPouObjectRules.RenderValue(isa.InitialValue, marka)
-                    : "";
-                blocks.Add(BuildBlock(p, blockIds[p.Id], info, cardId, iv));
-                output.BlockCount++;
-
-                if (p.ObjMsId > 0 && p.TypeName.Length > 0 && !isaInfos.ContainsKey(p.ObjMsId))
-                    isaInfos[p.ObjMsId] = (p.TypeName, p.LibName);
-            }
-
             var links = new XElement("Links");
-            foreach (var p in linkPrims)
-            {
-                links.Add(BuildLink(p, blockIds, s, marka, output));
-                output.LinkCount++;
-            }
-
             var prims = new XElement("GrObj");
-            if (s.IncludeLabels)
+            for (int i = 0; i < instances.Count; i++)
             {
-                foreach (var p in labelPrims)
+                var inst = instances[i];
+                var (dx, dy) = InstanceOffset(i, boxW, boxH, s);
+
+                var blockIds = new Dictionary<long, long>();
+                foreach (var p in blockPrims) blockIds[p.Id] = nextId++;
+                nextId += linkPrims.Count;
+                var labelIds = new Dictionary<long, long>();
+                foreach (var p in labelPrims) labelIds[p.Id] = nextId++;
+
+                foreach (var p in blockPrims)
                 {
-                    prims.Add(BuildLabel(p, labelIds[p.Id], marka));
-                    output.PrimCount++;
+                    long cardId = p.CardId > 0 && inst.CardIds.TryGetValue(p.CardId, out long mapped) ? mapped : 0;
+                    string info = InfoOf(p, cardId > 0 && cardInfoById.TryGetValue(cardId, out string? ci) ? ci : null,
+                        s, inst.Marka, output);
+                    string iv = p.CardId > 0 && isaById.TryGetValue(p.CardId, out var isa)
+                        ? ScadaPouObjectRules.RenderValue(isa.InitialValue, inst.Marka)
+                        : "";
+                    blocks.Add(BuildBlock(p, blockIds[p.Id], info, cardId, iv, dx, dy));
+                    output.BlockCount++;
+
+                    if (p.ObjMsId > 0 && p.TypeName.Length > 0 && !isaInfos.ContainsKey(p.ObjMsId))
+                        isaInfos[p.ObjMsId] = (p.TypeName, p.LibName);
+                }
+
+                foreach (var p in linkPrims)
+                {
+                    links.Add(BuildLink(p, blockIds, s, inst.Marka, dx, dy, output));
+                    output.LinkCount++;
+                }
+
+                if (s.IncludeLabels)
+                {
+                    foreach (var p in labelPrims)
+                    {
+                        prims.Add(BuildLabel(p, labelIds[p.Id], inst.Marka, dx, dy));
+                        output.PrimCount++;
+                    }
                 }
             }
 
             long pouId = s.BasePouId + (long)index;
             int pouNum = s.BasePouNum + index;
-            string pouName = marka.Length > 0 ? marka : (template.Name.Length > 0 ? template.Name : "tpl_" + template.Id);
-            int width = s.PouWidth > 0 ? s.PouWidth : template.Width;
-            int height = s.PouHeight > 0 ? s.PouHeight : template.Height;
+            string pouName = RenderPouName(template, entries, instances, index, fileSeq, s, output, usedNames);
+            var (width, height) = PageSize(instances.Count, template, s);
+            if (instances.Count > 1 && !s.AutoGrowPage)
+            {
+                var need = LayoutNeed(instances.Count, template, s);
+                if (need.Width > width || need.Height > height)
+                    output.Warnings.Add($"{pouName}: экземпляров {instances.Count} на странице {width}×{height} " +
+                                        $"не хватает (нужно {need.Width}×{need.Height}) — включите «Страница под раскладку»");
+            }
             return new XElement("OnePOU",
                 new XAttribute("ID", pouId),
                 new XAttribute("NAME", pouName),
@@ -263,11 +301,12 @@ namespace IO_PJT.Services
         }
 
         /// <summary>Карточки POU: по используемым <c>CARDID</c> шаблона, в порядке Info (ordinal),
-        /// ID = BaseCardId + номер POU × шаг + порядковый номер.</summary>
+        /// ID = BaseCardId + номер POU × шаг + слот в POU (F155: слот сквозной по всем экземплярам,
+        /// поэтому карточки разных марок одного POU не пересекаются).</summary>
         private static Dictionary<long, long> BuildCards(ScadaLibraryTemplate template,
             Dictionary<long, ScadaLibraryIsa> isaById, string marka, string rowName,
-            ScadaTechObjectRow? row, ScadaPouGenSettings s, int index, List<ScadaPouCard> cards,
-            ScadaPouBuildOutput output)
+            ScadaTechObjectRow? row, ScadaPouGenSettings s, int index, ref int cardSlot,
+            List<ScadaPouCard> cards, ScadaPouBuildOutput output)
         {
             var map = new Dictionary<long, long>();
             var used = template.Primitives.Where(p => p.CardId > 0)
@@ -290,7 +329,7 @@ namespace IO_PJT.Services
                 .ThenBy(c => c.CardId)
                 .ToList();
 
-            long baseCard = s.BaseCardId + (long)index * s.IdStride;
+            long baseCard = s.BaseCardId + (long)index * s.IdStride + cardSlot;
             for (int n = 0; n < planned.Count; n++)
             {
                 var item = planned[n];
@@ -309,10 +348,12 @@ namespace IO_PJT.Services
                     KLPath = klPath
                 });
             }
+            cardSlot += planned.Count;
             return map;
         }
 
-        private static XElement BuildBlock(ScadaSchemePrimitive p, long t11Id, string info, long cardId, string iv)
+        private static XElement BuildBlock(ScadaSchemePrimitive p, long t11Id, string info, long cardId, string iv,
+            int dx, int dy)
         {
             var par = new XElement("Params",
                 new XAttribute("T11Text", p.Text ?? ""),
@@ -329,13 +370,13 @@ namespace IO_PJT.Services
                 new XAttribute("Info", info),
                 new XAttribute("T11ID", t11Id),
                 new XElement("Graphics",
-                    new XAttribute("X", p.X), new XAttribute("Y", p.Y),
+                    new XAttribute("X", p.X + dx), new XAttribute("Y", p.Y + dy),
                     new XAttribute("WIDTH", p.W), new XAttribute("HEIGHT", p.H)),
                 par);
         }
 
         private static XElement BuildLink(ScadaSchemePrimitive p, Dictionary<long, long> blockIds,
-            ScadaPouGenSettings s, string marka, ScadaPouBuildOutput output)
+            ScadaPouGenSettings s, string marka, int dx, int dy, ScadaPouBuildOutput output)
         {
             string fp = RemapEnd(p.Values.Get("FP"), blockIds, marka, output);
             string lp = RemapEnd(p.Values.Get("LP"), blockIds, marka, output);
@@ -350,16 +391,17 @@ namespace IO_PJT.Services
                 new XAttribute("Color", "0"),
                 new XAttribute("GetBitNum", bn),
                 new XAttribute("ConvertTo", ct),
-                new XElement("PointList", new XAttribute("PL", p.Values.Get("PL").Trim())),
+                new XElement("PointList",
+                    new XAttribute("PL", OffsetPointList(p.Values.Get("PL").Trim(), dx, dy))),
                 new XElement("FirstPoint", new XAttribute("FP", fp)),
                 new XElement("LastPoint", new XAttribute("LP", lp)));
         }
 
-        private static XElement BuildLabel(ScadaSchemePrimitive p, long t11Id, string marka) =>
+        private static XElement BuildLabel(ScadaSchemePrimitive p, long t11Id, string marka, int dx, int dy) =>
             new("OnePrim",
                 new XAttribute("SourceT11ID", t11Id),
-                new XAttribute("X", p.X),
-                new XAttribute("Y", p.Y),
+                new XAttribute("X", p.X + dx),
+                new XAttribute("Y", p.Y + dy),
                 new XAttribute("WIDTH", p.W),
                 new XAttribute("HEIGHT", p.H),
                 new XAttribute("OBJTYPE", "1"),
@@ -490,6 +532,14 @@ namespace IO_PJT.Services
                 .OrderBy(c => c.Info, StringComparer.Ordinal)
                 .ThenBy(c => c.Id)
                 .ToList();
+            // F155: в POU объединены разные марки, поэтому Info карточек должны различаться;
+            // совпадение (одна марка в двух строках или столкновение «марка + PREFIX») — предупреждение,
+            // записи не выбрасываются: иначе блоки ссылались бы на отсутствующую карточку
+            foreach (var dup in uniqueCards.GroupBy(c => c.Info, StringComparer.OrdinalIgnoreCase)
+                         .Where(g => g.Key.Length > 0 && g.Count() > 1))
+                output.Warnings.Add($"в файле повторяется Info карточки «{dup.Key}» " +
+                                    $"({dup.Count()} записей: {string.Join(", ", dup.Select(c => c.Id))}) — " +
+                                    "импорт может отказать, проверьте марки строк");
             if (uniqueCards.Count > 0)
                 root.Add(new XElement("ISACARDSINFO", uniqueCards.Select(c =>
                     new XElement("rec",
@@ -523,6 +573,179 @@ namespace IO_PJT.Services
 
         private static string ToPlaceholder(string path) =>
             string.IsNullOrEmpty(path) ? "" : path.Replace(GroupSeparator.ToString(), PathSeparatorPlaceholder);
+
+        // ================== F155: несколько марок в одном POU ==================
+
+        /// <summary>Точка ломаной <c>[PL]</c> «(x,y)» с необязательным маркером «*» — тот же
+        /// формат, что разбирает <see cref="ScadaLibraryService"/>.</summary>
+        private static readonly Regex PointRe = new(
+            @"(?<star>\*)?\(\s*(?<x>-?\d+)\s*,\s*(?<y>-?\d+)\s*\)", RegexOptions.Compiled);
+
+        /// <summary>F155: сдвинуть ломаную <c>[PL]</c> экземпляра — координаты всех точек +(dx,dy),
+        /// маркер «*» и остальной текст сохраняются; без сдвига строка не меняется.</summary>
+        public static string OffsetPointList(string? rawPl, int dx, int dy)
+        {
+            string text = rawPl ?? "";
+            if (text.Length == 0 || (dx == 0 && dy == 0)) return text;
+            return PointRe.Replace(text, m =>
+            {
+                int x = int.Parse(m.Groups["x"].Value, CultureInfo.InvariantCulture) + dx;
+                int y = int.Parse(m.Groups["y"].Value, CultureInfo.InvariantCulture) + dy;
+                return (m.Groups["star"].Success ? "*" : "") + "(" +
+                       x.ToString(CultureInfo.InvariantCulture) + "," +
+                       y.ToString(CultureInfo.InvariantCulture) + ")";
+            });
+        }
+
+        /// <summary>F155: габариты экземпляра по фактическим примитивам шаблона (блоки и подписи —
+        /// прямоугольники, связи — точки <c>[PL]</c>); пустой шаблон — размер его страницы.</summary>
+        public static (int MinX, int MinY, int MaxX, int MaxY) InstanceBox(ScadaLibraryTemplate template)
+        {
+            int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+            void Grow(int x, int y, int w, int h)
+            {
+                if (x < minX) minX = x;
+                if (y < minY) minY = y;
+                if (x + w > maxX) maxX = x + w;
+                if (y + h > maxY) maxY = y + h;
+            }
+            foreach (var p in template.Primitives)
+            {
+                if (p.IsConnection)
+                {
+                    foreach (Match m in PointRe.Matches(p.Values.Get("PL")))
+                        Grow(int.Parse(m.Groups["x"].Value, CultureInfo.InvariantCulture),
+                             int.Parse(m.Groups["y"].Value, CultureInfo.InvariantCulture), 0, 0);
+                    continue;
+                }
+                Grow(p.X, p.Y, p.W, p.H);
+            }
+            if (minX == int.MaxValue)
+                return (0, 0, Math.Max(1, template.Width), Math.Max(1, template.Height));
+            return (minX, minY, maxX, maxY);
+        }
+
+        /// <summary>F155: смещение экземпляра <paramref name="i"/> при раскладке «Вертикально» /
+        /// «Горизонтально» / «Сетка» (зазоры из настроек, столбцов в сетке — не меньше 1).</summary>
+        public static (int Dx, int Dy) InstanceOffset(int i, int boxW, int boxH,
+            ScadaPouGenSettings? settings = null)
+        {
+            var s = settings ?? new ScadaPouGenSettings();
+            int gapX = Math.Max(0, s.InstanceGapX);
+            int gapY = Math.Max(0, s.InstanceGapY);
+            switch (ScadaInstanceLayout.Normalize(s.InstanceLayout))
+            {
+                case ScadaInstanceLayout.Horizontal:
+                    return (i * (Math.Max(1, boxW) + gapX), 0);
+                case ScadaInstanceLayout.Grid:
+                    int cols = Math.Max(1, s.InstanceColumns);
+                    return ((i % cols) * (Math.Max(1, boxW) + gapX),
+                            (i / cols) * (Math.Max(1, boxH) + gapY));
+                default:
+                    return (0, i * (Math.Max(1, boxH) + gapY));
+            }
+        }
+
+        /// <summary>F155: минимальный размер страницы под раскладку N экземпляров.</summary>
+        public static (int Width, int Height) LayoutNeed(int count, ScadaLibraryTemplate template,
+            ScadaPouGenSettings? settings = null)
+        {
+            var s = settings ?? new ScadaPouGenSettings();
+            var box = InstanceBox(template);
+            int boxW = Math.Max(1, box.MaxX - box.MinX);
+            int boxH = Math.Max(1, box.MaxY - box.MinY);
+            int gapX = Math.Max(0, s.InstanceGapX);
+            int gapY = Math.Max(0, s.InstanceGapY);
+            int n = Math.Max(1, count);
+            int cols = 1, rows = n;
+            switch (ScadaInstanceLayout.Normalize(s.InstanceLayout))
+            {
+                case ScadaInstanceLayout.Horizontal:
+                    cols = n;
+                    rows = 1;
+                    break;
+                case ScadaInstanceLayout.Grid:
+                    cols = Math.Min(Math.Max(1, s.InstanceColumns), n);
+                    rows = (n + cols - 1) / cols;
+                    break;
+            }
+            return (box.MaxX + (cols - 1) * (boxW + gapX), box.MaxY + (rows - 1) * (boxH + gapY));
+        }
+
+        /// <summary>F155: страница POU — размеры из настроек (0 — из шаблона); при нескольких
+        /// экземплярах и включённом «Страница под раскладку» — не меньше <see cref="LayoutNeed"/>.</summary>
+        public static (int Width, int Height) PageSize(int count, ScadaLibraryTemplate template,
+            ScadaPouGenSettings? settings = null)
+        {
+            var s = settings ?? new ScadaPouGenSettings();
+            int width = s.PouWidth > 0 ? s.PouWidth : template.Width;
+            int height = s.PouHeight > 0 ? s.PouHeight : template.Height;
+            if (width <= 0) width = 2000;
+            if (height <= 0) height = 2000;
+            if (count <= 1 || !s.AutoGrowPage) return (width, height);
+            var need = LayoutNeed(count, template, s);
+            return (Math.Max(width, need.Width), Math.Max(height, need.Height));
+        }
+
+        /// <summary>F155: имя POU из шаблона имени; пустой шаблон — правило F154 (марка, а при
+        /// нескольких марках — марки через «+»). Имя уникально в файле: дубль получает «_2», «_3».</summary>
+        private static string RenderPouName(ScadaLibraryTemplate template, IReadOnlyList<ScadaPouEntry> entries,
+            List<ScadaPouInstance> instances, int index, int fileSeq, ScadaPouGenSettings s,
+            ScadaPouBuildOutput output, HashSet<string> usedNames)
+        {
+            var markas = instances.Select(i => i.Marka).Where(m => m.Length > 0).ToList();
+            string fallback = markas.Count > 0
+                ? markas[0]
+                : (template.Name.Length > 0 ? template.Name : "tpl_" + template.Id);
+            string name;
+            string tpl = (s.PouNameTemplate ?? "").Trim();
+            bool plainMarka = tpl.Length == 0 ||
+                              (string.Equals(tpl, ScadaPouNameRules.MarkaToken, StringComparison.OrdinalIgnoreCase) &&
+                               markas.Count == 1);
+            if (plainMarka)
+            {
+                name = markas.Count > 1 ? string.Join("+", markas) : fallback;
+            }
+            else
+            {
+                var warnings = new List<string>();
+                name = ScadaPouNameRules.Render(tpl, new ScadaPouNameContext
+                {
+                    Template = template.Name,
+                    OwnerTypeName = template.OwnerTypeName,
+                    Controller = (entries[0].Controller ?? "").Trim(),
+                    Markas = markas,
+                    PouNumber = index + 1,
+                    FileNumber = fileSeq
+                }, warnings);
+                foreach (string w in warnings) output.Warnings.Add($"{fallback}: {w}");
+                name = (name ?? "").Trim();
+                if (name.Length == 0) name = fallback;
+            }
+
+            if (usedNames != null && name.Length > 0)
+            {
+                string baseName = name;
+                int n = 2;
+                while (!usedNames.Add(name) && n < 1000)
+                {
+                    name = baseName + "_" + n.ToString(CultureInfo.InvariantCulture);
+                    n++;
+                }
+                if (!string.Equals(name, baseName, StringComparison.Ordinal))
+                    output.Warnings.Add($"{baseName}: имя POU уже занято в файле — POU назван «{name}»");
+            }
+            return name;
+        }
+
+        /// <summary>F155: экземпляр шаблона внутри POU — марка, имя строки и карта ID карточек.</summary>
+        private sealed class ScadaPouInstance
+        {
+            public ScadaPouEntry Entry { get; set; } = new();
+            public string Marka { get; set; } = "";
+            public string RowName { get; set; } = "";
+            public Dictionary<long, long> CardIds { get; set; } = new();
+        }
 
         // ================== помощники ==================
 

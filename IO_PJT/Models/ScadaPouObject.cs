@@ -20,6 +20,27 @@ namespace IO_PJT.Models
         public static readonly string[] All = { TechObjects, IoList };
     }
 
+    /// <summary>F155: раскладка нескольких марок (экземпляров одного шаблона) внутри одного POU:
+    /// вертикально друг под другом, горизонтально в ряд или сеткой по «Столбцов».</summary>
+    public static class ScadaInstanceLayout
+    {
+        public const string Vertical = "Вертикально";
+        public const string Horizontal = "Горизонтально";
+        public const string Grid = "Сетка";
+
+        /// <summary>Варианты для выпадающего списка раскладки.</summary>
+        public static readonly string[] All = { Vertical, Horizontal, Grid };
+
+        /// <summary>Каноническое значение раскладки (пустое/неизвестное — «Вертикально»).</summary>
+        public static string Normalize(string? value)
+        {
+            string v = (value ?? "").Trim();
+            if (string.Equals(v, Horizontal, StringComparison.OrdinalIgnoreCase)) return Horizontal;
+            if (string.Equals(v, Grid, StringComparison.OrdinalIgnoreCase)) return Grid;
+            return Vertical;
+        }
+    }
+
     /// <summary>F144: источник значения/имени объекта шаблона в маппинге (scope <c>pouobj</c>
     /// таблицы SCADA_TEMPLATE_VARS, колонка <c>[Source]</c>).</summary>
     public static class ScadaPouObjectSource

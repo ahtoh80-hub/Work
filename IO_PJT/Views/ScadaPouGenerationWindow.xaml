@@ -384,6 +384,45 @@
                                     </StackPanel>
                                 </WrapPanel>
 
+                                <TextBlock Text="Раскладка экземпляров и имя POU (F155)"
+                                           FontWeight="SemiBold" Foreground="#1F4E79" Margin="0,0,0,4" />
+                                <WrapPanel Margin="0,0,0,4">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="Марок на POU:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouInstancesPerPou}" Width="46"
+                                                 ToolTip="Сколько РАЗНЫХ марок (строк) одного шаблона объединять в один POU; 1 — прежнее поведение (строка = POU)" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="Раскладка:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <ComboBox ItemsSource="{Binding PouInstanceLayouts}"
+                                                  SelectedItem="{Binding PouInstanceLayout}" Width="130"
+                                                  ToolTip="Как экземпляры располагаются на странице POU: друг под другом, в ряд или сеткой" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="Столбцов:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouInstanceColumns}" Width="40"
+                                                 ToolTip="Столбцов в раскладке «Сетка»" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+                                        <TextBlock Text="Отступ X×Y:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBox Text="{Binding PouInstanceGapX}" Width="50"
+                                                 ToolTip="Зазор между экземплярами по X" />
+                                        <TextBlock Text="×" VerticalAlignment="Center" Margin="2,0" />
+                                        <TextBox Text="{Binding PouInstanceGapY}" Width="50"
+                                                 ToolTip="Зазор между экземплярами по Y" />
+                                    </StackPanel>
+                                    <CheckBox Content="Страница под раскладку" IsChecked="{Binding PouAutoGrowPage}"
+                                              VerticalAlignment="Center" Margin="0,0,14,4"
+                                              ToolTip="Считать PARAMS/@WIDTH,@HEIGHT так, чтобы все экземпляры помещались на страницу POU" />
+                                </WrapPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="Имя POU:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                    <TextBox Text="{Binding PouNameTemplate}" Width="240"
+                                             ToolTip="Шаблон OnePOU/@NAME; пусто — марка, а при нескольких марках — марки через «+» (напр. {Шаблон}_{Кол}×{№})" />
+                                    <TextBlock Text="{Binding PouNameTokensHint}" VerticalAlignment="Center"
+                                               Margin="8,0,0,0" Foreground="#666666" />
+                                </StackPanel>
+
                                 <TextBlock Text="Карточки, связи и оформление"
                                            FontWeight="SemiBold" Foreground="#1F4E79" Margin="0,0,0,4" />
                                 <WrapPanel Margin="0,0,0,4">

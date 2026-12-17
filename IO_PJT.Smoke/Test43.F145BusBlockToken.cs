@@ -237,7 +237,7 @@ namespace IO_PJT.Smoke
                 "F145: журнал фич IOclass.md дополнен");
             string spec = ReadRepoFile(@"IO_PJT\AI_SPEC.md");
             Check(spec.Contains("PlanColumns"), "F145: AI_SPEC описывает PlanColumns");
-            Check(AppInfo.Version == "1.65", $"F145: версия программы 1.65 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.66", $"F145: версия программы 1.66 — {AppInfo.Version}");
         }
     }
 }

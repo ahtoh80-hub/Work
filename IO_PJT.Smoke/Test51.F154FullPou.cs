@@ -629,7 +629,7 @@ namespace IO_PJT.Smoke
             Check(lib.Contains("DISC"),
                 "F154: DISC объекта состава читается из библиотеки (имя карточки)");
 
-            Check(AppInfo.Version == "1.65", $"F154: версия программы 1.65 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.66", $"F154: версия программы 1.66 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F154"), "F154: ТЗ дополнено пунктом F154");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F154"), "F154: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("ScadaPouFileBuilder"),
