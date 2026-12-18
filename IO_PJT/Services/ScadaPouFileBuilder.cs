@@ -129,10 +129,11 @@ namespace IO_PJT.Services
         public const string DefaultColorStyles =
             "<rec ID=\"160\" Name=\"" + DefaultColorStyleName + "\" Color=\"16777215\"/>";
 
-        /// <summary>F158: полное имя дописываемого стиля ID 160 — как в палитре проекта
-        /// заказчика (указано заказчиком). Используется в <see cref="DefaultColorStyles"/>
-        /// и в строке состояния палитры.</summary>
-        public const string DefaultColorStyleName = "N?_TenixClosedWindow";
+        /// <summary>F158/F160: полное имя дописываемого стиля ID 160 — как в палитре проекта
+        /// заказчика. F160: символ «№» (U+2116), а не пара «N?» — «N?» появлялась при порче
+        /// кодировки кириллического «№» (F155.1), и по такому имени SCADA не находила стиль
+        /// проекта. Используется в <see cref="DefaultColorStyles"/> и в строке состояния палитры.</summary>
+        public const string DefaultColorStyleName = "№_TenixClosedWindow";
 
         // ================== публичный вход ==================
 

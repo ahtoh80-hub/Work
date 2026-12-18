@@ -100,6 +100,7 @@ namespace IO_PJT.Smoke
             RunTest("53. F156: палитра цветовых стилей (COLORSTYLES) в POU", Test53_F156ColorStyles);
             RunTest("54. F157: параметры POU по шаблонам (общие + переопределения)", Test54_F157TemplateSettings);
             RunTest("55. F159: рамки и линии шаблона — графика POU, а не блоки FBD", Test55_F159GraphicLayer);
+            RunTest("56. F160: имя доп-стиля ID 160 — «№», а не «N?»", Test56_F160StyleName);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

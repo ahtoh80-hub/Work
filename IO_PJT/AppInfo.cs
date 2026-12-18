@@ -1,4 +1,4 @@
-﻿namespace IO_PJT
+namespace IO_PJT
 {
     /// <summary>Program metadata (task 19.11.2026, item 6): current version is shown
     /// in the Help - About dialog.</summary>
@@ -645,6 +645,14 @@
         /// `GrObj/OnePrim` с кодом объекта из шаблона (как в выгрузке SCADA) и идут ДО подписей
         /// (подписи поверх); `CoveredLabels` считает перекрытием только блоки FBD, в сводке
         /// генерации появился счётчик «из них графики N».
-        public const string Version = "1.72";
+        /// 1.73 = F160: имя дописываемого стиля ID 160 — «№», а не «N?». В F158 имя было взято
+        /// из испорченной кодировки («N?_TenixClosedWindow» вместо «№_TenixClosedWindow» — та же
+        /// порча «№», из-за которой F155.1 терял COLORSTYLES). По имени SCADA сопоставляет запись
+        /// со стилем проекта, поэтому «N?» — снова чужое имя и новый стиль при импорте. Теперь
+        /// `ScadaPouFileBuilder.DefaultColorStyleName` = «№_TenixClosedWindow» (U+2116, UTF-8
+        /// E2 84 96); правки — константа, модель (`ScadaLibraryColorStyle.Display`), палитра
+        /// по умолчанию, строка состояния, документация и руководство; в поле «Цветовые стили»
+        /// имя по-прежнему переопределяется вручную.
+        public const string Version = "1.73";
     }
 }
