@@ -98,6 +98,7 @@ namespace IO_PJT.Smoke
             RunTest("51. F154: полный POU по перечню тех.объектов (карточки, IV, Classic-формат)", Test51_F154FullPou);
             RunTest("52. F155: несколько марок в одном POU (имя POU, раскладка)", Test52_F155MultiInstance);
             RunTest("53. F156: палитра цветовых стилей (COLORSTYLES) в POU", Test53_F156ColorStyles);
+            RunTest("54. F157: параметры POU по шаблонам (общие + переопределения)", Test54_F157TemplateSettings);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

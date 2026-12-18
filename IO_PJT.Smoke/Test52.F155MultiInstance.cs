@@ -504,7 +504,7 @@ namespace IO_PJT.Smoke
                   win.Contains("{Binding PouInstancesPerPou}") && win.Contains("{Binding PouNameTemplate}") &&
                   win.Contains("{Binding PouAutoGrowPage}"),
                 "F155: вкладка «Параметры POU» — марки на POU, имя POU, раскладка и страница");
-            Check(AppInfo.Version == "1.69", $"F155: версия программы 1.67 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.70", $"F155: версия программы 1.67 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F155"), "F155: ТЗ дополнено пунктом F155");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F155"), "F155: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F155"),

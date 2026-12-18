@@ -71,6 +71,8 @@ namespace IO_PJT.Services
                     "Маппинг переменных XML-шаблонов на колонки IO_LIST или литералы; Scope — masterobj/dataout/datain/logic/pouobj",
                 [Schema.ScadaPouTypnoMapTable] =
                     "Привязка TYPNO к шаблону библиотеки SCADA (режим генерации логики по IO_LIST)",
+                [Schema.ScadaPouTemplateSettingsTable] =
+                    "Параметры POU по шаблонам библиотеки: переопределение общих настроек «Pou.*» (марки в POU, имя, раскладка, страница, ID)",
                 [Schema.ScadaAlgoSettingsTable] =
                     "Настройки генерации экземпляров типовых алгоритмов (Name/Value)",
                 [Schema.ScadaAlgoTemplatesTable] =
@@ -288,6 +290,30 @@ namespace IO_PJT.Services
                     ["Typno"] = "Typno из IO_LIST (ключ привязки)",
                     ["Template"] = "Шаблон библиотеки SCADA: «Тип|ID», имя шаблона или имя типа",
                     ["Note"] = "Примечание к привязке (источник, автор, дата)",
+                },
+                [Schema.ScadaPouTemplateSettingsTable] = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["TemplateKey"] = "Ключ шаблона библиотеки «Тип|ID» (TEMPLATE/@ID)",
+                    ["TemplateName"] = "Имя шаблона библиотеки (TEMPLATE/@Name)",
+                    ["OwnerTypeName"] = "Имя библиотечного типа-владельца шаблона",
+                    ["TemplateId"] = "ID шаблона в библиотеке (TEMPLATE/@ID)",
+                    ["InstancesPerPou"] = "Марок шаблона в одном POU (1…64); пусто — общая настройка",
+                    ["PouNameTemplate"] = "Шаблон имени POU ({Марка} {Шаблон} {№}…); пусто — общая настройка",
+                    ["InstanceLayout"] = "Раскладка экземпляров: Вертикально/Горизонтально/Сетка",
+                    ["InstanceColumns"] = "Столбцов в раскладке «Сетка»",
+                    ["InstanceGapX"] = "Зазор между экземплярами по X",
+                    ["InstanceGapY"] = "Зазор между экземплярами по Y",
+                    ["AutoGrowPage"] = "Страница POU под раскладку: 1/0 (пусто — общая настройка)",
+                    ["PouWidth"] = "Ширина страницы POU (0 — из шаблона)",
+                    ["PouHeight"] = "Высота страницы POU (0 — из шаблона)",
+                    ["PouPerFile"] = "POU в одном файле (0 — без ограничения)",
+                    ["IncludeLabels"] = "Включать подписи схемы: 1/0",
+                    ["CoveredLabelsInBlock"] = "Текст подписей из-под блоков — в блок: 1/0",
+                    ["BasePouId"] = "Первый ID POU для этого шаблона",
+                    ["BasePouNum"] = "Первый номер POU для этого шаблона",
+                    ["BaseT11Id"] = "Первый ID элементов схемы (блоки/связи/подписи)",
+                    ["BaseCardId"] = "Первый ID карточек шаблона",
+                    ["IdStride"] = "Шаг ID между POU",
                 },
                 [Schema.ScadaAlgoBindingsTable] = new(StringComparer.OrdinalIgnoreCase)
                 {

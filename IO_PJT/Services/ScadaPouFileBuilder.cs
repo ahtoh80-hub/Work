@@ -122,7 +122,8 @@ namespace IO_PJT.Services
         /// <summary>Собрать файлы POU по плану генерации (группы «контроллер × шаблон»,
         /// пагинация <see cref="ScadaPouGenSettings.PouPerFile"/>).</summary>
         public static ScadaPouBuildOutput Build(ScadaLibraryCatalog? catalog, ScadaPouGenResult? plan,
-            ScadaPouGenSettings? settings = null)
+            ScadaPouGenSettings? settings = null,
+            IReadOnlyDictionary<string, ScadaPouTemplateSettings>? templateSettings = null)
         {
             var s = settings ?? new ScadaPouGenSettings();
             var output = new ScadaPouBuildOutput();
@@ -134,14 +135,16 @@ namespace IO_PJT.Services
             if (plan == null) return output;
 
             var allCards = new HashSet<long>();
-            int perPou = Math.Max(1, s.InstancesPerPou);
             foreach (var group in plan.Groups)
             {
                 if (group.Entries.Count == 0) continue;
-                // F155: один POU — до N РАЗНЫХ марок одного шаблона; пагинация «POU в файле»
-                // считается по POU, а не по строкам перечня
+                // F157: настройки группы — общие с переопределением шаблона (марки в POU, имя,
+                // раскладка, страница, POU в файле, ID); F155: один POU — до N РАЗНЫХ марок
+                // одного шаблона, пагинация «POU в файле» считается по POU, а не по строкам
+                var gs = GroupSettings(group, s, templateSettings);
+                int perPou = Math.Max(1, gs.InstancesPerPou);
                 var chunks = group.PouChunks(perPou).ToList();
-                int per = s.PouPerFile > 0 ? s.PouPerFile : chunks.Count;
+                int per = gs.PouPerFile > 0 ? gs.PouPerFile : chunks.Count;
                 int seq = 0;
                 for (int start = 0; start < chunks.Count; start += per)
                 {
@@ -153,7 +156,7 @@ namespace IO_PJT.Services
                     int end = Math.Min(start + per, chunks.Count);
                     for (int i = start; i < end; i++)
                     {
-                        var pou = BuildOnePou(catalog, chunks[i], s, i, seq, cards, isaInfos, output, usedNames);
+                        var pou = BuildOnePou(catalog, chunks[i], gs, i, seq, cards, isaInfos, output, usedNames);
                         if (pou != null) pous.Add(pou);
                     }
                     if (pous.Count == 0) continue;
@@ -163,7 +166,7 @@ namespace IO_PJT.Services
                         foreach (var e in chunks[i])
                             if (e.Template != null && !fileTemplates.Contains(e.Template))
                                 fileTemplates.Add(e.Template);
-                    string xml = BuildDocument(pous, fileTemplates, cards, isaInfos, s, output, catalog);
+                    string xml = BuildDocument(pous, fileTemplates, cards, isaInfos, gs, output, catalog);
                     output.Files.Add((group.BaseFileName + "_" + seq + ".xml", xml));
                     output.PouCount += pous.Count;
                     foreach (var card in cards) allCards.Add(card.Id);
@@ -173,10 +176,21 @@ namespace IO_PJT.Services
             return output;
         }
 
+        /// <summary>F157: эффективные настройки группы «контроллер × шаблон»: из плана (их
+        /// положил BuildPlan), иначе — общие с переопределением шаблона по ключу группы.</summary>
+        private static ScadaPouGenSettings GroupSettings(ScadaPouFileGroup group, ScadaPouGenSettings global,
+            IReadOnlyDictionary<string, ScadaPouTemplateSettings>? templateSettings)
+        {
+            if (group.Settings != null) return group.Settings;
+            return ScadaPouObjectService.EffectiveSettings(global,
+                ScadaPouObjectService.TemplateSettingsOf(templateSettings, group.TemplateKey));
+        }
+
         /// <summary>Собрать один POU (предпросмотр / проверка строки перечня). Результат —
         /// документ из одного POU с той же шапкой и карточками, что и при генерации.</summary>
         public static ScadaPouBuildOutput BuildPou(ScadaLibraryCatalog? catalog, ScadaLibraryTemplate? template,
-            ScadaTechObjectRow? row, ScadaPouGenSettings? settings = null)
+            ScadaTechObjectRow? row, ScadaPouGenSettings? settings = null,
+            IReadOnlyDictionary<string, ScadaPouTemplateSettings>? templateSettings = null)
         {
             var output = new ScadaPouBuildOutput();
             if (catalog == null)
@@ -209,7 +223,7 @@ namespace IO_PJT.Services
             plan.Groups.Add(group);
             plan.RowCount = 1;
             plan.PouCount = 1;
-            return Build(catalog, plan, settings);
+            return Build(catalog, plan, settings, templateSettings);
         }
 
         // ================== один POU ==================

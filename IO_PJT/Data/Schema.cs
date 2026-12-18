@@ -369,6 +369,41 @@ CREATE TABLE [{ScadaPouTypnoMapTable}] (
   [Note] TEXT(255)
 )";
 
+        /// <summary>F157: настройки POU ОТДЕЛЬНОГО шаблона библиотеки (ключ <c>[TemplateKey]</c> —
+        /// «Тип|ID», как в SCADA_TEMPLATE_VARS/SCADA_POU_TYPNO_MAP): переопределение общих
+        /// параметров «Pou.*» (марки в POU, имя POU, раскладка, страница, ID).</summary>
+        public const string ScadaPouTemplateSettingsTable = "SCADA_POU_TEMPLATE_SETTINGS";
+
+        /// <summary>DDL F157: переопределяемые параметры POU по шаблону. Колонки-значения —
+        /// TEXT(255), пустая строка = наследовать общую настройку (SCADA_TEHOBJ_SETTINGS,
+        /// ключи «Pou.*»); <c>TemplateName</c>/<c>OwnerTypeName</c> показывают строку без
+        /// открытой библиотеки. Одна строка на шаблон, сохранение — полная замена таблицы.</summary>
+        public static string CreateScadaPouTemplateSettingsTable => $@"
+CREATE TABLE [{ScadaPouTemplateSettingsTable}] (
+  ID COUNTER PRIMARY KEY,
+  [TemplateKey] TEXT(255),
+  [TemplateName] TEXT(255),
+  [OwnerTypeName] TEXT(255),
+  [TemplateId] TEXT(255),
+  [InstancesPerPou] TEXT(255),
+  [PouNameTemplate] TEXT(255),
+  [InstanceLayout] TEXT(255),
+  [InstanceColumns] TEXT(255),
+  [InstanceGapX] TEXT(255),
+  [InstanceGapY] TEXT(255),
+  [AutoGrowPage] TEXT(255),
+  [PouWidth] TEXT(255),
+  [PouHeight] TEXT(255),
+  [PouPerFile] TEXT(255),
+  [IncludeLabels] TEXT(255),
+  [CoveredLabelsInBlock] TEXT(255),
+  [BasePouId] TEXT(255),
+  [BasePouNum] TEXT(255),
+  [BaseT11Id] TEXT(255),
+  [BaseCardId] TEXT(255),
+  [IdStride] TEXT(255)
+)";
+
 
 
         /// <summary>F12: маппинг типов по умолчанию (раздел 2.5.4 спецификации;

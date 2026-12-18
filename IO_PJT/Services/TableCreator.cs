@@ -341,6 +341,10 @@ namespace IO_PJT.Services
             // F144: привязка TYPNO → шаблон библиотеки SCADA (режим генерации логики по IO_LIST)
             if (!tables.Contains(Schema.ScadaPouTypnoMapTable))
                 Execute(Schema.CreateScadaPouTypnoMapTable);
+            // F157: параметры POU по шаблонам библиотеки (переопределение общих «Pou.*»;
+            // пустое значение = наследовать общую настройку)
+            if (!tables.Contains(Schema.ScadaPouTemplateSettingsTable))
+                Execute(Schema.CreateScadaPouTemplateSettingsTable);
 
             // F65: генерация экземпляров типовых алгоритмов — настройки, шаблоны, привязки,
             // таблица описаний TYPNO (создаётся только при отсутствии — в рабочих базах

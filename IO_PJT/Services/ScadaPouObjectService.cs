@@ -261,11 +261,12 @@ namespace IO_PJT.Services
         /// берётся из поля «Шаблон», <c>{var}</c> заменяется Маркой; POU группируются по
         /// контроллеру (поле «КОНТРОЛЛЕР») и шаблону библиотеки.</summary>
         public static ScadaPouGenResult BuildPlan(ScadaLibraryCatalog? catalog,
-            IEnumerable<ScadaTechObjectRow>? rows, ScadaPouGenSettings? settings = null)
+            IEnumerable<ScadaTechObjectRow>? rows, ScadaPouGenSettings? settings = null,
+            IReadOnlyDictionary<string, ScadaPouTemplateSettings>? templateSettings = null)
         {
             var result = new ScadaPouGenResult();
-            int perPou = Math.Max(1, settings?.InstancesPerPou ?? 1);
-            result.InstancesPerPou = perPou;
+            var global = settings ?? new ScadaPouGenSettings();
+            result.InstancesPerPou = Math.Max(1, global.InstancesPerPou);
             var groups = new Dictionary<string, ScadaPouFileGroup>(StringComparer.OrdinalIgnoreCase);
             foreach (var row in rows ?? Array.Empty<ScadaTechObjectRow>())
             {
@@ -292,13 +293,16 @@ namespace IO_PJT.Services
                 string groupKey = controller.ToUpperInvariant() + "||" + templateKey;
                 if (!groups.TryGetValue(groupKey, out var group))
                 {
+                    // F157: у группы свои эффективные настройки — общие «Pou.*» с наложенным
+                    // переопределением шаблона (марки в POU, имя, раскладка, страница, ID)
                     group = new ScadaPouFileGroup
                     {
                         Controller = controller,
                         OwnerTypeName = tpl.OwnerTypeName,
                         TemplateKey = templateKey,
                         TemplateName = tpl.Name,
-                        TemplateId = tpl.Id
+                        TemplateId = tpl.Id,
+                        Settings = EffectiveSettings(global, TemplateSettingsOf(templateSettings, templateKey))
                     };
                     groups[groupKey] = group;
                     result.Groups.Add(group);
@@ -320,9 +324,34 @@ namespace IO_PJT.Services
                 c = string.Compare(a.TemplateName, b.TemplateName, StringComparison.OrdinalIgnoreCase);
                 return c != 0 ? c : a.TemplateId.CompareTo(b.TemplateId);
             });
-            // F155: POU считается по N марок в одном POU (при 1 — как раньше: строка = POU)
-            result.PouCount = result.Groups.Sum(g => ScadaPouFileGroup.PouCountOf(g.Entries.Count, perPou));
+            // F155: POU считается по N марок в одном POU (при 1 — как раньше: строка = POU);
+            // F157: N берётся из эффективных настроек группы (переопределение шаблона)
+            result.PouCount = result.Groups.Sum(g =>
+                ScadaPouFileGroup.PouCountOf(g.Entries.Count, g.InstancesPerPou));
+            result.InstancesSummary = InstancesSummaryOf(result.Groups, result.InstancesPerPou);
             return result;
+        }
+
+        /// <summary>F157: параметры шаблона по ключу «Тип|ID» (null — переопределений нет).</summary>
+        public static ScadaPouTemplateSettings? TemplateSettingsOf(
+            IReadOnlyDictionary<string, ScadaPouTemplateSettings>? map, string? templateKey)
+        {
+            string key = (templateKey ?? "").Trim();
+            if (map == null || key.Length == 0) return null;
+            return map.TryGetValue(key, out var over) ? over : null;
+        }
+
+        /// <summary>F157: как в плане записаны «марки в POU» — одно число, если у всех групп
+        /// одинаково, иначе диапазон «по шаблонам (1…4)».</summary>
+        private static string InstancesSummaryOf(IReadOnlyList<ScadaPouFileGroup> groups, int global)
+        {
+            var values = groups.Select(g => Math.Max(1, g.InstancesPerPou))
+                .Distinct().OrderBy(v => v).ToList();
+            if (values.Count == 0)
+                return global > 1 ? $"по {global} марок" : "";
+            if (values.Count == 1)
+                return values[0] > 1 ? $"по {values[0]} марок" : "";
+            return $"марки в POU — по шаблонам ({values[0]}…{values[values.Count - 1]})";
         }
 
         /// <summary>F144: один POU по шаблону библиотеки с подстановкой марки — тот же XML,
@@ -854,7 +883,289 @@ namespace IO_PJT.Services
                    string.Equals(text, "да", StringComparison.OrdinalIgnoreCase);
         }
 
+        // ================== F157: параметры POU по шаблонам (SCADA_POU_TEMPLATE_SETTINGS) ==================
 
+        /// <summary>F157: переопределяемые «по шаблону» ключи — подмножество <see cref="GenSettingKeys"/>
+        /// (шапка Common, палитра стилей, флаги связей остаются свойствами проекта). Имена
+        /// совпадают с колонками SCADA_POU_TEMPLATE_SETTINGS.</summary>
+        public static readonly string[] TemplateSettingKeys =
+        {
+            "InstancesPerPou", "PouNameTemplate", "InstanceLayout", "InstanceColumns",
+            "InstanceGapX", "InstanceGapY", "AutoGrowPage", "PouWidth", "PouHeight", "PouPerFile",
+            "IncludeLabels", "CoveredLabelsInBlock",
+            "BasePouId", "BasePouNum", "BaseT11Id", "BaseCardId", "IdStride"
+        };
+
+        /// <summary>F157: SQL чтения таблицы шаблонов (порядок колонок = порядок в
+        /// <see cref="ReadTemplateSettings"/>).</summary>
+        private static string SelectTemplateSettingsSql => $@"
+SELECT [TemplateKey], [TemplateName], [OwnerTypeName], [TemplateId],
+       [InstancesPerPou], [PouNameTemplate], [InstanceLayout], [InstanceColumns],
+       [InstanceGapX], [InstanceGapY], [AutoGrowPage], [PouWidth], [PouHeight], [PouPerFile],
+       [IncludeLabels], [CoveredLabelsInBlock],
+       [BasePouId], [BasePouNum], [BaseT11Id], [BaseCardId], [IdStride]
+FROM [{Schema.ScadaPouTemplateSettingsTable}]";
+
+        /// <summary>F157: все строки параметров по шаблонам (пусто — таблица не создана/нет базы).</summary>
+        public List<ScadaPouTemplateSettings> LoadTemplateSettings()
+        {
+            var list = new List<ScadaPouTemplateSettings>();
+            if (!Enabled) return list;
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    EnsureTables();
+                    using var cn = new OleDbConnection(ConnStr);
+                    cn.Open();
+                    using var cmd = new OleDbCommand(SelectTemplateSettingsSql + " ORDER BY [TemplateKey]", cn);
+                    cmd.CommandTimeout = DbProbe.TimeoutSeconds;
+                    using var rd = cmd.ExecuteReader();
+                    while (rd.Read()) list.Add(ReadTemplateSettings(rd));
+                    break;
+                }
+                catch (OleDbException ex) when (attempt < 3 && DbProbe.IsLockError(ex.Message))
+                {
+                    System.Threading.Thread.Sleep(300 * attempt);
+                }
+            }
+            return list;
+        }
+
+        /// <summary>F157: параметры одного шаблона (null — строки нет, всё наследуется).</summary>
+        public ScadaPouTemplateSettings? LoadTemplateSettings(string? templateKey)
+        {
+            string key = (templateKey ?? "").Trim();
+            if (!Enabled || key.Length == 0) return null;
+            return LoadTemplateSettings().FirstOrDefault(r =>
+                string.Equals(r.TemplateKey, key, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>F157: строка таблицы → модель (пустые значения остаются «наследовать»).</summary>
+        private static ScadaPouTemplateSettings ReadTemplateSettings(OleDbDataReader rd)
+        {
+            string Text(int i) => rd.IsDBNull(i) ? "" : rd.GetString(i);
+            return new ScadaPouTemplateSettings
+            {
+                TemplateKey = Text(0),
+                TemplateName = Text(1),
+                OwnerTypeName = Text(2),
+                TemplateIdText = Text(3),
+                InstancesPerPouText = Text(4),
+                PouNameTemplateText = Text(5),
+                InstanceLayoutText = Text(6),
+                InstanceColumnsText = Text(7),
+                InstanceGapXText = Text(8),
+                InstanceGapYText = Text(9),
+                AutoGrowPageText = Text(10),
+                PouWidthText = Text(11),
+                PouHeightText = Text(12),
+                PouPerFileText = Text(13),
+                IncludeLabelsText = Text(14),
+                CoveredLabelsInBlockText = Text(15),
+                BasePouIdText = Text(16),
+                BasePouNumText = Text(17),
+                BaseT11IdText = Text(18),
+                BaseCardIdText = Text(19),
+                IdStrideText = Text(20)
+            };
+        }
+
+        /// <summary>F157: сохранить параметры по шаблонам (полная замена таблицы). Строки без
+        /// ключа и строки без единого переопределения не пишутся — «наследовать всё» хранится
+        /// как отсутствие строки.</summary>
+        public int SaveTemplateSettings(IEnumerable<ScadaPouTemplateSettings>? rows)
+        {
+            if (!Enabled) throw new InvalidOperationException("База данных не задана");
+            var list = (rows ?? Array.Empty<ScadaPouTemplateSettings>())
+                .Where(r => !string.IsNullOrWhiteSpace(r.TemplateKey) && r.IsOverridden)
+                .GroupBy(r => r.TemplateKey.Trim(), StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .ToList();
+            EnsureTables();
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    using var cn = new OleDbConnection(ConnStr);
+                    cn.Open();
+                    using var tr = cn.BeginTransaction();
+                    try
+                    {
+                        using (var del = new OleDbCommand(
+                            $"DELETE FROM [{Schema.ScadaPouTemplateSettingsTable}]", cn, tr))
+                        {
+                            del.CommandTimeout = DbProbe.TimeoutSeconds;
+                            del.ExecuteNonQuery();
+                        }
+                        using (var ins = new OleDbCommand($@"
+INSERT INTO [{Schema.ScadaPouTemplateSettingsTable}]
+  ([TemplateKey], [TemplateName], [OwnerTypeName], [TemplateId],
+   [InstancesPerPou], [PouNameTemplate], [InstanceLayout], [InstanceColumns],
+   [InstanceGapX], [InstanceGapY], [AutoGrowPage], [PouWidth], [PouHeight], [PouPerFile],
+   [IncludeLabels], [CoveredLabelsInBlock],
+   [BasePouId], [BasePouNum], [BaseT11Id], [BaseCardId], [IdStride])
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", cn, tr))
+                        {
+                            ins.CommandTimeout = DbProbe.TimeoutSeconds;
+                            foreach (var r in list)
+                            {
+                                ins.Parameters.Clear();
+                                OleDbArgs.Add(ins, r.TemplateKey.Trim());
+                                OleDbArgs.Add(ins, r.TemplateName ?? "");
+                                OleDbArgs.Add(ins, r.OwnerTypeName ?? "");
+                                OleDbArgs.Add(ins, r.TemplateIdText);
+                                OleDbArgs.Add(ins, r.InstancesPerPouText);
+                                OleDbArgs.Add(ins, r.PouNameTemplateText);
+                                OleDbArgs.Add(ins, r.InstanceLayoutText);
+                                OleDbArgs.Add(ins, r.InstanceColumnsText);
+                                OleDbArgs.Add(ins, r.InstanceGapXText);
+                                OleDbArgs.Add(ins, r.InstanceGapYText);
+                                OleDbArgs.Add(ins, r.AutoGrowPageText);
+                                OleDbArgs.Add(ins, r.PouWidthText);
+                                OleDbArgs.Add(ins, r.PouHeightText);
+                                OleDbArgs.Add(ins, r.PouPerFileText);
+                                OleDbArgs.Add(ins, r.IncludeLabelsText);
+                                OleDbArgs.Add(ins, r.CoveredLabelsInBlockText);
+                                OleDbArgs.Add(ins, r.BasePouIdText);
+                                OleDbArgs.Add(ins, r.BasePouNumText);
+                                OleDbArgs.Add(ins, r.BaseT11IdText);
+                                OleDbArgs.Add(ins, r.BaseCardIdText);
+                                OleDbArgs.Add(ins, r.IdStrideText);
+                                ins.ExecuteNonQuery();
+                            }
+                        }
+                        tr.Commit();
+                    }
+                    catch
+                    {
+                        try { tr.Rollback(); } catch { /* соединение могло упасть — не мешаем исходной ошибке */ }
+                        throw;
+                    }
+                    return list.Count;
+                }
+                catch (OleDbException ex) when (attempt < 3 && DbProbe.IsLockError(ex.Message))
+                {
+                    System.Threading.Thread.Sleep(300 * attempt);
+                }
+            }
+        }
+
+        /// <summary>F157: удалить параметры шаблонов («сбросить к общим»); возвращает число
+        /// удалённых строк.</summary>
+        public int DeleteTemplateSettings(IEnumerable<string>? templateKeys)
+        {
+            if (!Enabled) throw new InvalidOperationException("База данных не задана");
+            var keys = (templateKeys ?? Array.Empty<string>())
+                .Select(k => (k ?? "").Trim())
+                .Where(k => k.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (keys.Count == 0) return 0;
+            EnsureTables();
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    int removed = 0;
+                    using var cn = new OleDbConnection(ConnStr);
+                    cn.Open();
+                    using var tr = cn.BeginTransaction();
+                    try
+                    {
+                        foreach (string key in keys)
+                        {
+                            using var del = new OleDbCommand(
+                                $"DELETE FROM [{Schema.ScadaPouTemplateSettingsTable}] WHERE [TemplateKey] = ?",
+                                cn, tr);
+                            del.CommandTimeout = DbProbe.TimeoutSeconds;
+                            OleDbArgs.Add(del, key);
+                            removed += del.ExecuteNonQuery();
+                        }
+                        tr.Commit();
+                    }
+                    catch
+                    {
+                        try { tr.Rollback(); } catch { /* соединение могло упасть — не мешаем исходной ошибке */ }
+                        throw;
+                    }
+                    return removed;
+                }
+                catch (OleDbException ex) when (attempt < 3 && DbProbe.IsLockError(ex.Message))
+                {
+                    System.Threading.Thread.Sleep(300 * attempt);
+                }
+            }
+        }
+
+        /// <summary>F157: наложить переопределения шаблона на настройки генерации (только
+        /// непустые значения; вне допустимых границ — приводятся к допустимым).</summary>
+        public static void ApplyTemplateSettings(ScadaPouGenSettings target, ScadaPouTemplateSettings? template)
+        {
+            if (target == null || template == null) return;
+            if (template.InstancesPerPouText.Length > 0)
+                target.InstancesPerPou = (int)Math.Max(1, Math.Min(64,
+                    ParseLongSetting(template.InstancesPerPouText, target.InstancesPerPou)));
+            if (template.PouNameTemplateText.Length > 0)
+                target.PouNameTemplate = template.PouNameTemplateText;
+            if (template.InstanceLayoutText.Length > 0)
+                target.InstanceLayout = ScadaInstanceLayout.Normalize(template.InstanceLayoutText);
+            if (template.InstanceColumnsText.Length > 0)
+                target.InstanceColumns = (int)Math.Max(1,
+                    ParseLongSetting(template.InstanceColumnsText, target.InstanceColumns));
+            if (template.InstanceGapXText.Length > 0)
+                target.InstanceGapX = (int)Math.Max(0,
+                    ParseLongSetting(template.InstanceGapXText, target.InstanceGapX));
+            if (template.InstanceGapYText.Length > 0)
+                target.InstanceGapY = (int)Math.Max(0,
+                    ParseLongSetting(template.InstanceGapYText, target.InstanceGapY));
+            if (template.AutoGrowPageText.Length > 0)
+                target.AutoGrowPage = ParseBoolSetting(template.AutoGrowPageText, target.AutoGrowPage);
+            if (template.PouWidthText.Length > 0)
+                target.PouWidth = (int)Math.Max(0, ParseLongSetting(template.PouWidthText, target.PouWidth));
+            if (template.PouHeightText.Length > 0)
+                target.PouHeight = (int)Math.Max(0, ParseLongSetting(template.PouHeightText, target.PouHeight));
+            if (template.PouPerFileText.Length > 0)
+                target.PouPerFile = (int)Math.Max(0, ParseLongSetting(template.PouPerFileText, target.PouPerFile));
+            if (template.IncludeLabelsText.Length > 0)
+                target.IncludeLabels = ParseBoolSetting(template.IncludeLabelsText, target.IncludeLabels);
+            if (template.CoveredLabelsInBlockText.Length > 0)
+                target.CoveredLabelsInBlock = ParseBoolSetting(template.CoveredLabelsInBlockText,
+                    target.CoveredLabelsInBlock);
+            if (template.BasePouIdText.Length > 0)
+                target.BasePouId = ParseLongSetting(template.BasePouIdText, target.BasePouId);
+            if (template.BasePouNumText.Length > 0)
+                target.BasePouNum = (int)ParseLongSetting(template.BasePouNumText, target.BasePouNum);
+            if (template.BaseT11IdText.Length > 0)
+                target.BaseT11Id = ParseLongSetting(template.BaseT11IdText, target.BaseT11Id);
+            if (template.BaseCardIdText.Length > 0)
+                target.BaseCardId = ParseLongSetting(template.BaseCardIdText, target.BaseCardId);
+            if (template.IdStrideText.Length > 0)
+                target.IdStride = Math.Max(1, ParseLongSetting(template.IdStrideText, target.IdStride));
+        }
+
+        /// <summary>F157: эффективные настройки генерации — копия общих с наложенными
+        /// переопределениями шаблона (общие настройки окна не меняются).</summary>
+        public static ScadaPouGenSettings EffectiveSettings(ScadaPouGenSettings? global,
+            ScadaPouTemplateSettings? template)
+        {
+            var settings = (global ?? new ScadaPouGenSettings()).Clone();
+            ApplyTemplateSettings(settings, template);
+            return settings;
+        }
+
+        /// <summary>F157: параметры шаблонов, разложенные по ключу «Тип|ID» (для генерации).</summary>
+        public static Dictionary<string, ScadaPouTemplateSettings> ByTemplateKey(
+            IEnumerable<ScadaPouTemplateSettings>? rows)
+        {
+            var map = new Dictionary<string, ScadaPouTemplateSettings>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in rows ?? Array.Empty<ScadaPouTemplateSettings>())
+            {
+                string key = (row.TemplateKey ?? "").Trim();
+                if (key.Length > 0) map[key] = row;
+            }
+            return map;
+        }
 
     }
 
@@ -969,6 +1280,10 @@ namespace IO_PJT.Services
 
         /// <summary>Значение <c>Link/@UserEdit</c> для новых связей (в выгрузке SCADA — false).</summary>
         public bool LinkUserEdit { get; set; }
+
+        /// <summary>F157: копия настроек — переопределения шаблона накладываются на копию,
+        /// общие настройки окна не меняются.</summary>
+        public ScadaPouGenSettings Clone() => (ScadaPouGenSettings)MemberwiseClone();
     }
 
     /// <summary>F144: один экземпляр POU — строка перечня тех.объектов с разрешённым шаблоном.</summary>
@@ -998,6 +1313,14 @@ namespace IO_PJT.Services
         public string TemplateKey { get; set; } = "";
         public string TemplateName { get; set; } = "";
         public long TemplateId { get; set; }
+
+        /// <summary>F157: эффективные настройки POU группы (общие «Pou.*» + переопределение
+        /// шаблона; сборка использует их, а не настройки окна). Заполняет BuildPlan; у групп,
+        /// созданных вручную (предпросмотр), null — берутся общие + параметры шаблона.</summary>
+        public ScadaPouGenSettings? Settings { get; set; }
+
+        /// <summary>F157: сколько марок этого шаблона в одном POU (эффективное значение).</summary>
+        public int InstancesPerPou => Math.Max(1, Settings?.InstancesPerPou ?? 1);
 
         public List<ScadaPouEntry> Entries { get; } = new();
 
@@ -1041,8 +1364,12 @@ namespace IO_PJT.Services
         /// <summary>F155: сколько марок объединено в один POU (1 — строка = POU).</summary>
         public int InstancesPerPou { get; set; } = 1;
 
+        /// <summary>F157: как записаны «марки в POU» в сводке (при настройке по шаблонам —
+        /// диапазон «марки в POU — по шаблонам (1…4)»; пусто — как в F155).</summary>
+        public string InstancesSummary { get; set; } = "";
+
         public string Summary => $"строк: {RowCount}; POU: {PouCount}" +
-                                 (InstancesPerPou > 1 ? $" (по {InstancesPerPou} марок)" : "") +
+                                 (InstancesSummary.Length > 0 ? $" ({InstancesSummary})" : "") +
                                  $"; пар контроллер×шаблон: {Groups.Count}; пропущено: {SkippedCount}; " +
                                  $"предупреждений: {Warnings.Count}";
 
@@ -1055,7 +1382,10 @@ namespace IO_PJT.Services
             foreach (var group in Groups)
             {
                 if (group.Entries.Count == 0) continue;
-                int per = s.PouPerFile > 0 ? s.PouPerFile : group.Entries.Count;
+                // F157: настройки группы (общие + переопределение шаблона); явно переданные
+                // настройки приоритетнее (легаси-путь F144: BuildFiles(settings))
+                var gs = settings ?? group.Settings ?? s;
+                int per = gs.PouPerFile > 0 ? gs.PouPerFile : group.Entries.Count;
                 int seq = 0;
                 for (int start = 0; start < group.Entries.Count; start += per)
                 {
@@ -1063,9 +1393,9 @@ namespace IO_PJT.Services
                     var pous = group.Entries.Skip(start).Take(per)
                         .Select(e => ScadaLibraryService.BuildOnePouElement(e.Template, e.Marka,
                             e.Template?.OwnerTypeName,
-                            p => ScadaPouObjectService.NameOf(p, e.Marka, s.AutoPrefixChannels),
+                            p => ScadaPouObjectService.NameOf(p, e.Marka, gs.AutoPrefixChannels),
                             p => ScadaPouObjectRules.RenderValue(p.Iv, e.Marka),
-                            s.IncludeLabels, e.Marka))
+                            gs.IncludeLabels, e.Marka))
                         .OfType<XElement>()
                         .ToList();
                     string xml = ScadaLibraryService.BuildPousDocument(pous);

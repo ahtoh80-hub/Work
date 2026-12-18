@@ -311,6 +311,9 @@
                             <Button Content="Сохранить параметры POU" Command="{Binding SavePouSettingsCommand}"
                                     Width="200" FontWeight="SemiBold" Margin="0,0,10,0"
                                     ToolTip="Сохранить шапку Common, базы ID и оформление в SCADA_TEHOBJ_SETTINGS (ключи Pou.*)" />
+                            <TextBlock Text="значения по умолчанию; индивидуально по шаблонам — вкладка «Параметры по шаблонам (F157)»"
+                                       VerticalAlignment="Center" FontSize="11" Foreground="#666666" Margin="0,0,10,0"
+                                       TextWrapping="Wrap" MaxWidth="320" />
                             <TextBlock Text="{Binding PouSettingsStatus}" VerticalAlignment="Center"
                                        Foreground="#446" TextWrapping="Wrap" MaxWidth="760" />
                         </WrapPanel>
@@ -460,6 +463,266 @@
                                          ToolTip="Записи палитры &lt;rec ID=… Name=… Color=…/&gt;. Пусто — палитра берётся из открытой библиотеки (раздел COLORSTYLES). Подписи шаблонов ссылаются на стиль числом 0x20000000|(ID−1): без нужной записи SCADA пишет «не найден раздел COLORSTYLES» и красит красным." />
                             </StackPanel>
                         </ScrollViewer>
+                    </DockPanel>
+                </TabItem>
+
+                <TabItem Header="Параметры по шаблонам (F157)">
+                    <DockPanel Margin="4">
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <Button Content="Обновить список" Command="{Binding RefreshTemplateSettingsCommand}"
+                                    Width="130" Margin="0,0,6,0"
+                                    ToolTip="Перечитать сохранённые параметры (SCADA_POU_TEMPLATE_SETTINGS) и шаблоны открытой библиотеки" />
+                            <Button Content="Сохранить всё" Command="{Binding SaveTemplateSettingsCommand}"
+                                    Width="120" FontWeight="SemiBold" Margin="0,0,6,0"
+                                    ToolTip="Сохранить переопределения по шаблонам (полная замена таблицы); строки без настроек не пишутся — они наследуют общие" />
+                            <Button Content="Сбросить к общим" Command="{Binding ResetTemplateSettingsCommand}"
+                                    Width="150" Margin="0,0,6,0"
+                                    ToolTip="Отмеченные шаблоны (колонка «☑») или выбранная строка возвращаются к общим настройкам вкладки F154; их строки удаляются из таблицы" />
+                            <Button Content="Копировать в отмеченные" Command="{Binding CopyTemplateSettingsCommand}"
+                                    Width="180" Margin="0,0,6,0"
+                                    ToolTip="Настройки выбранного шаблона копируются во все отмеченные строки" />
+                            <Button Content="Отметить все" Command="{Binding MarkAllTemplateSettingsCommand}"
+                                    Width="105" Margin="0,0,10,0"
+                                    ToolTip="Отметить/снять все видимые строки (массовые операции)" />
+                            <CheckBox Content="Только из перечня" IsChecked="{Binding TemplateSettingsOnlyUsed}"
+                                      VerticalAlignment="Center" Margin="0,0,10,0"
+                                      ToolTip="Скрыть шаблоны, которых нет в перечне тех.объектов (строки со своими настройками видны всегда)" />
+                            <TextBlock Text="Поиск:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <TextBox Text="{Binding TemplateSettingsSearch, UpdateSourceTrigger=PropertyChanged}"
+                                     Width="150" VerticalAlignment="Center"
+                                     ToolTip="Часть ключа «Тип|ID», имени шаблона или имени типа" />
+                        </WrapPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding TemplateSettingsStatus}" FontSize="11"
+                                   Foreground="#446" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding TemplateSettingsSummary}" FontSize="11"
+                                   Foreground="#444444" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="400" />
+                            </Grid.ColumnDefinitions>
+                            <DataGrid Grid.Column="0" ItemsSource="{Binding TemplateSettings}"
+                                      SelectedItem="{Binding SelectedTemplateSetting}"
+                                      AutoGenerateColumns="False" HeadersVisibility="Column"
+                                      GridLinesVisibility="Horizontal" Margin="0"
+                                      CanUserAddRows="False" SelectionMode="Single">
+                                <DataGrid.RowStyle>
+                                    <Style TargetType="DataGridRow">
+                                        <Setter Property="ToolTip" Value="{Binding OverrideSummary}" />
+                                    </Style>
+                                </DataGrid.RowStyle>
+                                <DataGrid.Columns>
+                                    <DataGridCheckBoxColumn Header="☑" Width="30"
+                                                            Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" />
+                                    <DataGridTextColumn Header="Тип" Binding="{Binding OwnerTypeName}"
+                                                        Width="95" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Шаблон" Binding="{Binding TemplateName}"
+                                                        Width="*" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="ID" Binding="{Binding TemplateIdText}"
+                                                        Width="50" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Марок" Binding="{Binding MarkaCount}"
+                                                        Width="52" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="POU" Binding="{Binding PouCountText}"
+                                                        Width="44" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Общие" Binding="{Binding GlobalPouCountText}"
+                                                        Width="52" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Свои" Binding="{Binding OverrideMark}"
+                                                        Width="42" IsReadOnly="True" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Margin="6,0,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SelectedTemplateSetting.Display}" FontWeight="SemiBold"
+                                               Foreground="#1F4E79" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding TemplateSettingHint}" Foreground="#666666"
+                                               FontSize="11" TextWrapping="Wrap" Margin="0,2,0,6" />
+                                    <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="#444444" Margin="0,0,0,6">
+                                        Пустое поле — наследовать общее значение (вкладка «Параметры POU (F154)»).
+                                        Общие сейчас: марки в POU <Run Text="{Binding PouInstancesPerPou, Mode=OneWay}" />,
+                                        имя «<Run Text="{Binding PouNameTemplate, Mode=OneWay}" />», раскладка
+                                        <Run Text="{Binding PouInstanceLayout, Mode=OneWay}" />, страница
+                                        <Run Text="{Binding PouWidth, Mode=OneWay}" />×<Run Text="{Binding PouHeight, Mode=OneWay}" />.
+                                    </TextBlock>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <TextBlock Text="Марок в POU:" Width="120" VerticalAlignment="Center" />
+                                        <TextBox Width="60" VerticalAlignment="Center"
+                                                 Text="{Binding SelectedTemplateSetting.InstancesPerPouText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="1…64 марок этого шаблона в одном POU; пусто — общее «Марок на POU» вкладки F154" />
+                                        <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="InstancesPerPouText"
+                                                ToolTip="Наследовать общее значение (очистить поле)" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <TextBlock Text="Имя POU:" Width="120" VerticalAlignment="Center" />
+                                        <TextBox Width="150" VerticalAlignment="Center"
+                                                 Text="{Binding SelectedTemplateSetting.PouNameTemplateText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="Шаблон OnePOU/@NAME для этого шаблона; пусто — общий шаблон имени. Токены: {Марка} {Марки} {Шаблон} {Тип} {Контроллер} {Кол} {№} {Файл}" />
+                                        <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="PouNameTemplateText"
+                                                ToolTip="Наследовать общее значение (очистить поле)" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <TextBlock Text="Раскладка:" Width="120" VerticalAlignment="Center" />
+                                        <TextBox Width="110" VerticalAlignment="Center"
+                                                 Text="{Binding SelectedTemplateSetting.InstanceLayoutText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="Вертикально / Горизонтально / Сетка; пусто — общая раскладка" />
+                                        <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="InstanceLayoutText"
+                                                ToolTip="Наследовать общее значение (очистить поле)" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <TextBlock Text="Столбцов / отступ:" Width="120" VerticalAlignment="Center" />
+                                        <TextBox Width="42" VerticalAlignment="Center"
+                                                 Text="{Binding SelectedTemplateSetting.InstanceColumnsText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="Столбцов в раскладке «Сетка»; пусто — общее значение" />
+                                        <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="InstanceColumnsText"
+                                                ToolTip="Наследовать общее значение (очистить поле)" />
+                                        <TextBox Width="46" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                 Text="{Binding SelectedTemplateSetting.InstanceGapXText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="Зазор между экземплярами по X; пусто — общий" />
+                                        <TextBlock Text="×" VerticalAlignment="Center" Margin="2,0" />
+                                        <TextBox Width="46" VerticalAlignment="Center"
+                                                 Text="{Binding SelectedTemplateSetting.InstanceGapYText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="Зазор между экземплярами по Y; пусто — общий" />
+                                        <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="InstanceGapXText"
+                                                ToolTip="Очистить зазор X (наследовать общий)" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <TextBlock Text="Страница Ш×В:" Width="120" VerticalAlignment="Center" />
+                                        <TextBox Width="52" VerticalAlignment="Center"
+                                                 Text="{Binding SelectedTemplateSetting.PouWidthText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="PARAMS/@WIDTH; пусто — общее значение (0 — из шаблона)" />
+                                        <TextBlock Text="×" VerticalAlignment="Center" Margin="2,0" />
+                                        <TextBox Width="52" VerticalAlignment="Center"
+                                                 Text="{Binding SelectedTemplateSetting.PouHeightText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="PARAMS/@HEIGHT; пусто — общее значение (0 — из шаблона)" />
+                                        <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="PouWidthText"
+                                                ToolTip="Очистить ширину (наследовать общую)" />
+                                        <Button Content="↺" Padding="4,0" Margin="2,0,0,0"
+                                                Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="PouHeightText"
+                                                ToolTip="Очистить высоту (наследовать общую)" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <TextBlock Text="Страница под раскладку:" Width="120" VerticalAlignment="Center" />
+                                        <TextBox Width="42" VerticalAlignment="Center"
+                                                 Text="{Binding SelectedTemplateSetting.AutoGrowPageText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="1 — считать страницу под раскладку, 0 — нет; пусто — общее значение" />
+                                        <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="AutoGrowPageText"
+                                                ToolTip="Наследовать общее значение (очистить поле)" />
+                                        <TextBlock Text="POU в файле:" Width="88" VerticalAlignment="Center"
+                                                   Margin="10,0,0,0" />
+                                        <TextBox Width="46" VerticalAlignment="Center"
+                                                 Text="{Binding SelectedTemplateSetting.PouPerFileText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="0 — без ограничения (все POU пары); пусто — общее значение" />
+                                        <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="PouPerFileText"
+                                                ToolTip="Наследовать общее значение (очистить поле)" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <TextBlock Text="Подписи (1/0):" Width="120" VerticalAlignment="Center" />
+                                        <TextBox Width="42" VerticalAlignment="Center"
+                                                 Text="{Binding SelectedTemplateSetting.IncludeLabelsText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="1 — включать подписи схемы, 0 — нет; пусто — общее значение" />
+                                        <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="IncludeLabelsText"
+                                                ToolTip="Наследовать общее значение (очистить поле)" />
+                                        <TextBlock Text="в блок:" Width="48" VerticalAlignment="Center"
+                                                   Margin="10,0,0,0"
+                                                   ToolTip="Текст подписей из-под блоков — в блок (F156.2)" />
+                                        <TextBox Width="42" VerticalAlignment="Center"
+                                                 Text="{Binding SelectedTemplateSetting.CoveredLabelsInBlockText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="1 — текст подписей из-под блоков писать в сам блок, 0 — нет; пусто — общее значение" />
+                                        <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="CoveredLabelsInBlockText"
+                                                ToolTip="Наследовать общее значение (очистить поле)" />
+                                    </StackPanel>
+                                    <Expander Header="ID (дополнительно) — свои базы ID для этого шаблона"
+                                              Margin="0,2,0,4" IsExpanded="False">
+                                        <StackPanel Margin="4,4,0,0">
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <TextBlock Text="ID POU:" Width="116" VerticalAlignment="Center" />
+                                                <TextBox Width="70" VerticalAlignment="Center"
+                                                         Text="{Binding SelectedTemplateSetting.BasePouIdText, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="Первый OnePOU/@ID; пусто — общая база ID" />
+                                                <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                        Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="BasePouIdText"
+                                                        ToolTip="Наследовать общее значение (очистить поле)" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <TextBlock Text="POUNum:" Width="116" VerticalAlignment="Center" />
+                                                <TextBox Width="52" VerticalAlignment="Center"
+                                                         Text="{Binding SelectedTemplateSetting.BasePouNumText, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="Первый OnePOU/@POUNum; пусто — общее значение" />
+                                                <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                        Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="BasePouNumText"
+                                                        ToolTip="Наследовать общее значение (очистить поле)" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <TextBlock Text="ID элементов:" Width="116" VerticalAlignment="Center" />
+                                                <TextBox Width="80" VerticalAlignment="Center"
+                                                         Text="{Binding SelectedTemplateSetting.BaseT11IdText, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="Первый T11ID блоков/связей/подписей; пусто — общая база ID" />
+                                                <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                        Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="BaseT11IdText"
+                                                        ToolTip="Наследовать общее значение (очистить поле)" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <TextBlock Text="ID карточек:" Width="116" VerticalAlignment="Center" />
+                                                <TextBox Width="70" VerticalAlignment="Center"
+                                                         Text="{Binding SelectedTemplateSetting.BaseCardIdText, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="Первый ISACARDSINFO/@ID для этого шаблона; пусто — общая база ID" />
+                                                <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                        Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="BaseCardIdText"
+                                                        ToolTip="Наследовать общее значение (очистить поле)" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <TextBlock Text="Шаг ID:" Width="116" VerticalAlignment="Center" />
+                                                <TextBox Width="60" VerticalAlignment="Center"
+                                                         Text="{Binding SelectedTemplateSetting.IdStrideText, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="Сдвиг ID между POU; пусто — общий шаг" />
+                                                <Button Content="↺" Padding="4,0" Margin="4,0,0,0"
+                                                        Command="{Binding DataContext.ClearTemplateFieldCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="IdStrideText"
+                                                        ToolTip="Наследовать общее значение (очистить поле)" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Expander>
+                                    <TextBlock Margin="0,2,0,6" TextWrapping="Wrap" FontSize="11" Foreground="#1F4E79">
+                                        → пример имени POU: <Run Text="{Binding SelectedTemplateSetting.NamePreview, Mode=OneWay}" />
+                                    </TextBlock>
+                                    <WrapPanel Margin="0,0,0,4">
+                                        <Button Content="Копировать в отмеченные" Margin="0,0,6,4"
+                                                Command="{Binding CopyTemplateSettingsCommand}"
+                                                ToolTip="Настройки этого шаблона копируются во все отмеченные строки (колонка «☑»)" />
+                                        <Button Content="Сбросить к общим" Margin="0,0,6,4"
+                                                Command="{Binding ResetTemplateSettingsCommand}"
+                                                ToolTip="Вернуть этот шаблон (или отмеченные) к общим настройкам вкладки F154" />
+                                        <Button Content="Сохранить всё" Margin="0,0,6,4"
+                                                Command="{Binding SaveTemplateSettingsCommand}"
+                                                ToolTip="Сохранить параметры по шаблонам в базу" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
                     </DockPanel>
                 </TabItem>
 

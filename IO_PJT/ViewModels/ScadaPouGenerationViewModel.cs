@@ -46,11 +46,23 @@ namespace IO_PJT.ViewModels
             SaveTypnoCommand = new RelayCommand(SaveTypnoMap, () => _pouObjects != null);
             SavePouSettingsCommand = new RelayCommand(SavePouSettings, () => _pouObjects != null);
             TakeColorStylesCommand = new RelayCommand(TakeColorStylesFromLibrary);
+            // F157: параметры POU по шаблонам (общие + переопределения, таблица шаблонов)
+            RefreshTemplateSettingsCommand = new RelayCommand(RefreshTemplateSettings);
+            SaveTemplateSettingsCommand = new RelayCommand(SaveTemplateSettings, () => _pouObjects != null);
+            ResetTemplateSettingsCommand = new RelayCommand(ResetTemplateSettings,
+                () => TemplateSettings.Count > 0);
+            CopyTemplateSettingsCommand = new RelayCommand(CopyTemplateSettingsToMarked,
+                () => SelectedTemplateSetting != null && TemplateSettings.Count > 1);
+            MarkAllTemplateSettingsCommand = new RelayCommand(MarkAllTemplateSettings,
+                () => TemplateSettings.Count > 0);
+            ClearTemplateFieldCommand = new RelayCommand<string>(ClearTemplateField,
+                _ => SelectedTemplateSetting != null);
             if (_pouObjects != null)
             {
                 LoadTypnoMap();
                 LoadPouSettings();
             }
+            RefreshTemplateSettings();
             UpdateColorStylesStatus();
         }
 
@@ -79,6 +91,24 @@ namespace IO_PJT.ViewModels
         /// <summary>F156: заполнить «Цветовые стили» палитрой открытой библиотеки (COLORSTYLES).</summary>
         public RelayCommand TakeColorStylesCommand { get; }
 
+        /// <summary>F157: перечитать параметры по шаблонам (библиотека + база).</summary>
+        public RelayCommand RefreshTemplateSettingsCommand { get; }
+
+        /// <summary>F157: сохранить параметры по шаблонам (SCADA_POU_TEMPLATE_SETTINGS).</summary>
+        public RelayCommand SaveTemplateSettingsCommand { get; }
+
+        /// <summary>F157: сбросить отмеченные шаблоны к общим настройкам.</summary>
+        public RelayCommand ResetTemplateSettingsCommand { get; }
+
+        /// <summary>F157: скопировать настройки выбранного шаблона в отмеченные.</summary>
+        public RelayCommand CopyTemplateSettingsCommand { get; }
+
+        /// <summary>F157: отметить/снять все шаблоны (массовые операции).</summary>
+        public RelayCommand MarkAllTemplateSettingsCommand { get; }
+
+        /// <summary>F157: очистить одно поле строки (кнопка «↺» — наследовать общее значение).</summary>
+        public RelayCommand<string> ClearTemplateFieldCommand { get; }
+
         private ScadaLibraryCatalog? _catalog;
 
         /// <summary>Разобранная библиотека (null — файл не открыт).</summary>
@@ -94,6 +124,8 @@ namespace IO_PJT.ViewModels
                 if (value != null)
                     foreach (var g in value.Groups) Groups.Add(g);
                 UpdateColorStylesStatus();
+                // F157: список шаблонов для параметров POU — из открытой библиотеки
+                RefreshTemplateSettings();
             }
         }
 
@@ -448,7 +480,13 @@ namespace IO_PJT.ViewModels
         public string PouInstancesPerPou
         {
             get => _pouInstancesPerPou;
-            set => Set(ref _pouInstancesPerPou, value ?? "", nameof(PouInstancesPerPou));
+            set
+            {
+                if (!Set(ref _pouInstancesPerPou, value ?? "", nameof(PouInstancesPerPou))) return;
+                // F157: общее N — «общие» в таблице шаблонов и прогноз POU
+                RebuildTemplateSettingsCounters();
+                RefreshTemplateNames();
+            }
         }
 
         private string _pouNameTemplate = "";
@@ -458,7 +496,12 @@ namespace IO_PJT.ViewModels
         public string PouNameTemplate
         {
             get => _pouNameTemplate;
-            set => Set(ref _pouNameTemplate, value ?? "", nameof(PouNameTemplate));
+            set
+            {
+                if (!Set(ref _pouNameTemplate, value ?? "", nameof(PouNameTemplate))) return;
+                // F157: у шаблонов без своего имени пример имени берётся из общего шаблона
+                RefreshTemplateNames();
+            }
         }
 
         private string _pouInstanceLayout = ScadaInstanceLayout.Vertical;
@@ -693,6 +736,438 @@ namespace IO_PJT.ViewModels
         private int ParsePouPerFile() =>
             int.TryParse((PouPerFileText ?? "").Trim(), out int n) && n > 0 ? n : 0;
 
+        // ================== F157: параметры POU по шаблонам ==================
+
+        private readonly List<ScadaPouTemplateSettings> _allTemplateSettings = new();
+
+        /// <summary>F157: строки таблицы «Параметры по шаблонам» (с учётом фильтра «только из
+        /// перечня» и поиска); одна строка на шаблон библиотеки, ключ «Тип|ID».</summary>
+        public ObservableCollection<ScadaPouTemplateSettings> TemplateSettings { get; } = new();
+
+        private ScadaPouTemplateSettings? _selectedTemplateSetting;
+
+        /// <summary>F157: выбранный шаблон — его настройки показываются в форме справа.</summary>
+        public ScadaPouTemplateSettings? SelectedTemplateSetting
+        {
+            get => _selectedTemplateSetting;
+            set
+            {
+                if (!Set(ref _selectedTemplateSetting, value, nameof(SelectedTemplateSetting))) return;
+                Raise(nameof(TemplateSettingHint));
+            }
+        }
+
+        /// <summary>F157: подсказка к выбранной строке — что переопределено, прогноз POU и пример имени.</summary>
+        public string TemplateSettingHint => SelectedTemplateSetting == null
+            ? "выберите шаблон в списке слева — справа его параметры POU"
+            : SelectedTemplateSetting.OverrideSummary +
+              "; марок в перечне: " + SelectedTemplateSetting.MarkaCount +
+              "; POU: " + SelectedTemplateSetting.PouCountText +
+              " (с общими: " + SelectedTemplateSetting.GlobalPouCountText + ")" +
+              (SelectedTemplateSetting.NamePreview.Length > 0
+                  ? "; имя POU: " + SelectedTemplateSetting.NamePreview
+                  : "");
+
+        private bool _templateSettingsOnlyUsed;
+
+        /// <summary>F157: показывать только шаблоны из перечня (и строки со своими настройками).</summary>
+        public bool TemplateSettingsOnlyUsed
+        {
+            get => _templateSettingsOnlyUsed;
+            set
+            {
+                if (!Set(ref _templateSettingsOnlyUsed, value, nameof(TemplateSettingsOnlyUsed))) return;
+                ApplyTemplateSettingsFilter();
+            }
+        }
+
+        private string _templateSettingsSearch = "";
+
+        /// <summary>F157: поиск по ключу, имени шаблона или типу.</summary>
+        public string TemplateSettingsSearch
+        {
+            get => _templateSettingsSearch;
+            set
+            {
+                if (!Set(ref _templateSettingsSearch, value ?? "", nameof(TemplateSettingsSearch))) return;
+                ApplyTemplateSettingsFilter();
+            }
+        }
+
+        private string _templateSettingsStatus = "";
+
+        /// <summary>F157: статус чтения/сохранения параметров по шаблонам.</summary>
+        public string TemplateSettingsStatus
+        {
+            get => _templateSettingsStatus;
+            private set => Set(ref _templateSettingsStatus, value, nameof(TemplateSettingsStatus));
+        }
+
+        private string _templateSettingsSummary = "";
+
+        /// <summary>F157: сводка — шаблонов, со своими настройками, марок → POU, проблемы значений.</summary>
+        public string TemplateSettingsSummary
+        {
+            get => _templateSettingsSummary;
+            private set => Set(ref _templateSettingsSummary, value, nameof(TemplateSettingsSummary));
+        }
+
+        /// <summary>F157: переопределения для генерации/предпросмотра — только строки с настройками.</summary>
+        private IReadOnlyDictionary<string, ScadaPouTemplateSettings> TemplateOverrides() =>
+            ScadaPouObjectService.ByTemplateKey(_allTemplateSettings.Where(r => r.IsOverridden));
+
+        /// <summary>F157: перечитать параметры по шаблонам — сохранённые строки базы + шаблоны
+        /// открытой библиотеки (одна строка на шаблон, ключ «Тип|ID»).</summary>
+        private void RefreshTemplateSettings()
+        {
+            var saved = new List<ScadaPouTemplateSettings>();
+            if (_pouObjects == null)
+            {
+                TemplateSettingsStatus = "база данных не открыта — параметры по шаблонам только в памяти";
+            }
+            else
+            {
+                try
+                {
+                    saved = _pouObjects.LoadTemplateSettings();
+                    TemplateSettingsStatus = saved.Count > 0
+                        ? $"параметры по шаблонам прочитаны: строк {saved.Count} " +
+                          $"(таблица {IO_PJT.Data.Schema.ScadaPouTemplateSettingsTable})"
+                        : "сохранённых параметров по шаблонам нет — все шаблоны используют общие настройки";
+                }
+                catch (Exception ex)
+                {
+                    TemplateSettingsStatus = "параметры по шаблонам не прочитаны: " + ex.Message;
+                }
+            }
+
+            var byKey = ScadaPouObjectService.ByTemplateKey(saved);
+            var rows = new List<ScadaPouTemplateSettings>();
+            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (_catalog != null)
+                foreach (var t in _catalog.Templates)
+                {
+                    string key = ScadaPouObjectRules.TemplateKey(t.OwnerTypeName, t.Id);
+                    if (!keys.Add(key)) continue;
+                    byKey.TryGetValue(key, out var over);
+                    rows.Add(NewTemplateSettingsRow(t.OwnerTypeName, t.Name, t.Id, key, over));
+                }
+            // сохранённые строки шаблонов, которых нет в открытой библиотеке (другая библиотека
+            // или перенумерованный шаблон) — показываем как есть, чтобы настройку можно было снять
+            foreach (var over in saved)
+                if (keys.Add(over.TemplateKey))
+                    rows.Add(NewTemplateSettingsRow(over.OwnerTypeName, over.TemplateName,
+                        over.TemplateId, over.TemplateKey, over));
+
+            foreach (var row in _allTemplateSettings) row.PropertyChanged -= OnTemplateSettingChanged;
+            _allTemplateSettings.Clear();
+            _allTemplateSettings.AddRange(rows
+                .OrderBy(r => r.OwnerTypeName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(r => r.TemplateName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(r => r.TemplateId));
+            foreach (var row in _allTemplateSettings) row.PropertyChanged += OnTemplateSettingChanged;
+            RebuildTemplateSettingsCounters();
+            RefreshTemplateNames();
+            ApplyTemplateSettingsFilter();
+        }
+
+        /// <summary>F157: показать строки по фильтру «только из перечня» и поиску, восстановить выбор.</summary>
+        private void ApplyTemplateSettingsFilter()
+        {
+            var previous = SelectedTemplateSetting;
+            TemplateSettings.Clear();
+            string search = (TemplateSettingsSearch ?? "").Trim();
+            foreach (var row in _allTemplateSettings)
+            {
+                if (TemplateSettingsOnlyUsed && row.MarkaCount == 0 && !row.IsOverridden) continue;
+                if (search.Length > 0 &&
+                    row.TemplateKey.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    (row.TemplateName ?? "").IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    (row.OwnerTypeName ?? "").IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                TemplateSettings.Add(row);
+            }
+            var keep = previous == null
+                ? null
+                : TemplateSettings.FirstOrDefault(r => ReferenceEquals(r, previous));
+            SelectedTemplateSetting = keep ?? TemplateSettings.FirstOrDefault();
+            UpdateTemplateSettingsSummary();
+        }
+
+        /// <summary>F157: строка таблицы шаблонов (имя/тип/ID из библиотеки + переопределения из базы).</summary>
+        private static ScadaPouTemplateSettings NewTemplateSettingsRow(string ownerTypeName,
+            string templateName, long templateId, string templateKey, ScadaPouTemplateSettings? over)
+        {
+            var row = new ScadaPouTemplateSettings
+            {
+                TemplateKey = templateKey ?? "",
+                TemplateName = templateName ?? "",
+                OwnerTypeName = ownerTypeName ?? "",
+                TemplateIdText = templateId > 0
+                    ? templateId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : ""
+            };
+            if (over != null) CopyTemplateTexts(over, row);
+            return row;
+        }
+
+        /// <summary>F157: перенос переопределений (тексты 1:1 с колонками) из одной строки в другую.</summary>
+        private static void CopyTemplateTexts(ScadaPouTemplateSettings from, ScadaPouTemplateSettings to)
+        {
+            to.InstancesPerPouText = from.InstancesPerPouText;
+            to.PouNameTemplateText = from.PouNameTemplateText;
+            to.InstanceLayoutText = from.InstanceLayoutText;
+            to.InstanceColumnsText = from.InstanceColumnsText;
+            to.InstanceGapXText = from.InstanceGapXText;
+            to.InstanceGapYText = from.InstanceGapYText;
+            to.AutoGrowPageText = from.AutoGrowPageText;
+            to.PouWidthText = from.PouWidthText;
+            to.PouHeightText = from.PouHeightText;
+            to.PouPerFileText = from.PouPerFileText;
+            to.IncludeLabelsText = from.IncludeLabelsText;
+            to.CoveredLabelsInBlockText = from.CoveredLabelsInBlockText;
+            to.BasePouIdText = from.BasePouIdText;
+            to.BasePouNumText = from.BasePouNumText;
+            to.BaseT11IdText = from.BaseT11IdText;
+            to.BaseCardIdText = from.BaseCardIdText;
+            to.IdStrideText = from.IdStrideText;
+        }
+
+        /// <summary>F157: сброс строки к общим настройкам (все переопределения — пустые).</summary>
+        private static void ClearTemplateTexts(ScadaPouTemplateSettings row) =>
+            CopyTemplateTexts(new ScadaPouTemplateSettings(), row);
+
+        /// <summary>F157: посчитать по перечню TEHOBJ «марок шаблона» и первую марку (пример
+        /// имени POU), записать общее «марок на POU» в каждую строку.</summary>
+        private void RebuildTemplateSettingsCounters(IEnumerable<ScadaPouTemplateSettings>? rows = null)
+        {
+            int globalN = (int)Math.Max(1, Math.Min(64, ParseLongText(PouInstancesPerPou, 1)));
+            var counts = new Dictionary<string, (int Count, string First)>(StringComparer.OrdinalIgnoreCase);
+            if (_catalog != null)
+                foreach (var row in TechObjectRows)
+                {
+                    string marka = (row.Marka ?? "").Trim();
+                    if (marka.Length == 0) continue;
+                    var lookup = ScadaPouObjectService.ResolveTemplate(_catalog, row.Template, row.ObjType);
+                    if (lookup.Template == null) continue;
+                    string key = ScadaPouObjectRules.TemplateKey(lookup.Template.OwnerTypeName,
+                        lookup.Template.Id);
+                    counts.TryGetValue(key, out var counter);
+                    counts[key] = (counter.Count + 1,
+                        string.IsNullOrEmpty(counter.First) ? marka : counter.First);
+                }
+            foreach (var row in rows ?? _allTemplateSettings)
+            {
+                row.GlobalInstancesPerPou = globalN;
+                counts.TryGetValue(row.TemplateKey, out var c);
+                row.MarkaCount = c.Count;
+                row.MarkaExample = string.IsNullOrEmpty(c.First) ? row.TemplateName : c.First;
+            }
+        }
+
+        /// <summary>F157: пересчитать пример имени POU у всех строк (после правки общего
+        /// шаблона имени, копирования настроек, сброса).</summary>
+        private void RefreshTemplateNames()
+        {
+            foreach (var row in _allTemplateSettings) row.NamePreview = RenderTemplateName(row);
+            UpdateTemplateSettingsSummary();
+        }
+
+        /// <summary>F157: пример имени POU по первой марке шаблона — своё имя шаблона, иначе
+        /// общее (токены F155); неизвестный токен виден в примере («⚠»).</summary>
+        private string RenderTemplateName(ScadaPouTemplateSettings row)
+        {
+            string template = row.PouNameTemplateText.Length > 0
+                ? row.PouNameTemplateText
+                : (PouNameTemplate ?? "").Trim();
+            string marka = row.MarkaExample.Length > 0 ? row.MarkaExample : row.TemplateName;
+            var warnings = new List<string>();
+            string name = ScadaPouNameRules.Render(template, new ScadaPouNameContext
+            {
+                Template = row.TemplateName,
+                OwnerTypeName = row.OwnerTypeName,
+                Markas = marka.Length > 0 ? new[] { marka } : Array.Empty<string>(),
+                PouNumber = 1,
+                FileNumber = 1
+            }, warnings);
+            if (name.Length == 0) name = marka;
+            return warnings.Count > 0 ? name + "  ⚠ " + warnings[0] : name;
+        }
+
+        /// <summary>F157: сводка вкладки — сколько шаблонов, со своими настройками, прогноз POU
+        /// (и сколько было бы с общими), проблемы значений.</summary>
+        private void UpdateTemplateSettingsSummary()
+        {
+            var rows = _allTemplateSettings;
+            int used = rows.Count(r => r.MarkaCount > 0);
+            int own = rows.Count(r => r.IsOverridden);
+            int markas = rows.Sum(r => r.MarkaCount);
+            int pou = rows.Sum(r => r.MarkaCount <= 0
+                ? 0
+                : (r.MarkaCount + r.EffectiveInstancesPerPou - 1) / r.EffectiveInstancesPerPou);
+            int globalPou = rows.Sum(r => r.MarkaCount <= 0
+                ? 0
+                : (r.MarkaCount + r.GlobalInstancesPerPou - 1) / r.GlobalInstancesPerPou);
+            var problems = rows.SelectMany(r => r.Validate()).ToList();
+            TemplateSettingsSummary =
+                $"шаблонов: {rows.Count} (в перечне: {used}); со своими настройками: {own}; " +
+                $"марок: {markas} → POU: {pou}" +
+                (pou != globalPou ? $" (с общими настройками: {globalPou})" : "") +
+                (problems.Count == 0
+                    ? "; проблем нет"
+                    : $"; проблем: {problems.Count} — " + string.Join("; ", problems.Take(5)) +
+                      (problems.Count > 5 ? $" … всего {problems.Count}" : ""));
+            Raise(nameof(TemplateSettingHint));
+        }
+
+        /// <summary>F157: правка строки в форме — обновить пример имени и сводку (отметка
+        /// «☑» сводку не меняет).</summary>
+        private void OnTemplateSettingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(ScadaPouTemplateSettings.IsSelected)) return;
+            if (sender is ScadaPouTemplateSettings row) row.NamePreview = RenderTemplateName(row);
+            UpdateTemplateSettingsSummary();
+        }
+
+        /// <summary>F157: сохранить параметры по шаблонам (полная замена таблицы; строки без
+        /// переопределений не пишутся).</summary>
+        private void SaveTemplateSettings()
+        {
+            if (_pouObjects == null)
+            {
+                TemplateSettingsStatus = "база данных не открыта — параметры по шаблонам сохранять некуда";
+                return;
+            }
+            try
+            {
+                var problems = _allTemplateSettings.SelectMany(r => r.Validate()).ToList();
+                int n = _pouObjects.SaveTemplateSettings(_allTemplateSettings);
+                TemplateSettingsStatus = $"параметры по шаблонам сохранены: строк {n} " +
+                                         $"(таблица {IO_PJT.Data.Schema.ScadaPouTemplateSettingsTable})" +
+                                         (problems.Count > 0
+                                             ? $"; замечаний: {problems.Count} — " +
+                                               string.Join("; ", problems.Take(3))
+                                             : "");
+                StatusText = TemplateSettingsStatus;
+                UpdateTemplateSettingsSummary();
+                CommandManager.InvalidateRequerySuggested();
+            }
+            catch (Exception ex)
+            {
+                TemplateSettingsStatus = "параметры по шаблонам не сохранены: " + ex.Message;
+            }
+        }
+
+        /// <summary>F157: сбросить отмеченные шаблоны к общим настройкам (строки удаляются из
+        /// таблицы; без отметок — выбранная строка).</summary>
+        private void ResetTemplateSettings()
+        {
+            var marked = _allTemplateSettings.Where(r => r.IsSelected).ToList();
+            if (marked.Count == 0 && SelectedTemplateSetting != null) marked.Add(SelectedTemplateSetting);
+            if (marked.Count == 0)
+            {
+                TemplateSettingsStatus = "отметьте шаблоны (колонка «☑») или выберите строку — " +
+                                         "что сбрасывать к общим настройкам";
+                return;
+            }
+            int removed = 0;
+            try
+            {
+                if (_pouObjects != null)
+                    removed = _pouObjects.DeleteTemplateSettings(marked.Select(r => r.TemplateKey));
+            }
+            catch (Exception ex)
+            {
+                TemplateSettingsStatus = "сброс к общим настройкам не выполнен: " + ex.Message;
+                return;
+            }
+            foreach (var row in marked)
+            {
+                ClearTemplateTexts(row);
+                row.IsSelected = false;
+            }
+            RefreshTemplateNames();
+            ApplyTemplateSettingsFilter();
+            TemplateSettingsStatus = $"сброшено к общим настройкам шаблонов: {marked.Count}" +
+                                     (removed > 0 ? $"; удалено строк из базы: {removed}" : "");
+            StatusText = TemplateSettingsStatus;
+        }
+
+        /// <summary>F157: скопировать настройки выбранного шаблона в отмеченные (☑) — один
+        /// шаблон настраивается один раз, остальные получают те же значения.</summary>
+        private void CopyTemplateSettingsToMarked()
+        {
+            var source = SelectedTemplateSetting;
+            if (source == null) return;
+            var targets = _allTemplateSettings
+                .Where(r => r.IsSelected && !ReferenceEquals(r, source))
+                .ToList();
+            if (targets.Count == 0)
+            {
+                TemplateSettingsStatus = "отметьте строки (колонка «☑»), куда скопировать настройки " +
+                                         "шаблона «" + source.TemplateName + "»";
+                return;
+            }
+            foreach (var row in targets) CopyTemplateTexts(source, row);
+            RefreshTemplateNames();
+            UpdateTemplateSettingsSummary();
+            TemplateSettingsStatus = $"настройки шаблона «{source.TemplateName}» скопированы в отмеченные: " +
+                                     $"{targets.Count}; не забудьте «Сохранить всё»";
+            StatusText = TemplateSettingsStatus;
+        }
+
+        /// <summary>F157: отметить все видимые строки (повторно — снять отметки).</summary>
+        private void MarkAllTemplateSettings()
+        {
+            bool mark = TemplateSettings.Any(r => !r.IsSelected);
+            foreach (var row in TemplateSettings) row.IsSelected = mark;
+            TemplateSettingsStatus = mark ? "отмечены все видимые шаблоны" : "отметки сняты";
+        }
+
+        /// <summary>F157: очистить одно поле выбранной строки (кнопка «↺» — наследовать общее).</summary>
+        private void ClearTemplateField(string? field)
+        {
+            var row = SelectedTemplateSetting;
+            if (row == null) return;
+            switch ((field ?? "").Trim())
+            {
+                case nameof(ScadaPouTemplateSettings.InstancesPerPouText):
+                    row.InstancesPerPouText = ""; break;
+                case nameof(ScadaPouTemplateSettings.PouNameTemplateText):
+                    row.PouNameTemplateText = ""; break;
+                case nameof(ScadaPouTemplateSettings.InstanceLayoutText):
+                    row.InstanceLayoutText = ""; break;
+                case nameof(ScadaPouTemplateSettings.InstanceColumnsText):
+                    row.InstanceColumnsText = ""; break;
+                case nameof(ScadaPouTemplateSettings.InstanceGapXText):
+                    row.InstanceGapXText = ""; break;
+                case nameof(ScadaPouTemplateSettings.InstanceGapYText):
+                    row.InstanceGapYText = ""; break;
+                case nameof(ScadaPouTemplateSettings.AutoGrowPageText):
+                    row.AutoGrowPageText = ""; break;
+                case nameof(ScadaPouTemplateSettings.PouWidthText):
+                    row.PouWidthText = ""; break;
+                case nameof(ScadaPouTemplateSettings.PouHeightText):
+                    row.PouHeightText = ""; break;
+                case nameof(ScadaPouTemplateSettings.PouPerFileText):
+                    row.PouPerFileText = ""; break;
+                case nameof(ScadaPouTemplateSettings.IncludeLabelsText):
+                    row.IncludeLabelsText = ""; break;
+                case nameof(ScadaPouTemplateSettings.CoveredLabelsInBlockText):
+                    row.CoveredLabelsInBlockText = ""; break;
+                case nameof(ScadaPouTemplateSettings.BasePouIdText):
+                    row.BasePouIdText = ""; break;
+                case nameof(ScadaPouTemplateSettings.BasePouNumText):
+                    row.BasePouNumText = ""; break;
+                case nameof(ScadaPouTemplateSettings.BaseT11IdText):
+                    row.BaseT11IdText = ""; break;
+                case nameof(ScadaPouTemplateSettings.BaseCardIdText):
+                    row.BaseCardIdText = ""; break;
+                case nameof(ScadaPouTemplateSettings.IdStrideText):
+                    row.IdStrideText = ""; break;
+            }
+        }
+
         // ================== F156: цветовые стили (COLORSTYLES) ==================
 
         /// <summary>F156: взять палитру цветовых стилей из открытой библиотеки — без раздела
@@ -812,7 +1287,12 @@ namespace IO_PJT.ViewModels
                 return;
             }
             var settings = CurrentSettings();
-            var built = ScadaPouFileBuilder.BuildPou(_catalog, template, row, settings);
+            // F157: эффективные настройки шаблона — свои (из таблицы по шаблонам) или общие
+            var overrides = TemplateOverrides();
+            string templateKey = ScadaPouObjectRules.TemplateKey(template.OwnerTypeName, template.Id);
+            var effective = ScadaPouObjectService.EffectiveSettings(settings,
+                ScadaPouObjectService.TemplateSettingsOf(overrides, templateKey));
+            var built = ScadaPouFileBuilder.BuildPou(_catalog, template, row, settings, overrides);
             string xml = built.Files.Count > 0 ? built.Files[0].Xml : "";
             if (xml.Length == 0)
             {
@@ -836,7 +1316,11 @@ namespace IO_PJT.ViewModels
             string summary = $"Библиотечный шаблон {template.Id} «{template.Name}» типа {template.OwnerTypeName}; " +
                              $"строка: «{(row?.Kks ?? "")}»; Марка: «{marka}»; " +
                              $"{ScadaPouObjectService.SummaryOf(objects)}; " +
-                             $"авто-префикс каналов: {(settings.AutoPrefixChannels ? "вкл" : "выкл")}";
+                             $"марки в POU: {effective.InstancesPerPou}" +
+                             (effective.PouNameTemplate.Length > 0
+                                 ? $", имя POU «{effective.PouNameTemplate}»"
+                                 : "") +
+                             $"; авто-префикс каналов: {(settings.AutoPrefixChannels ? "вкл" : "выкл")}";
             StatusText = marka.Length > 0
                 ? $"POU по шаблону «{template.Name}» открыт в окне предпросмотра (Марка {marka})"
                 : $"POU по шаблону «{template.Name}» открыт в окне предпросмотра";
@@ -876,10 +1360,18 @@ namespace IO_PJT.ViewModels
             try
             {
                 var settings = CurrentSettings();
-                var plan = ScadaPouObjectService.BuildPlan(_catalog, TechObjectRows, settings);
+                // F157: параметры POU по шаблонам (марки в POU, имя, раскладка, страница, ID)
+                var overrides = TemplateOverrides();
+                var plan = ScadaPouObjectService.BuildPlan(_catalog, TechObjectRows, settings, overrides);
+                foreach (var group in plan.Groups)
+                {
+                    var over = ScadaPouObjectService.TemplateSettingsOf(overrides, group.TemplateKey);
+                    if (over == null) continue;
+                    plan.Warnings.AddRange(over.Validate());
+                }
                 // F154: полный POU SCADA — шапка Common, блоки с карточками и IV, связи, подписи,
                 // ISAOBJSINFO/ISACARDSINFO/COLORSTYLES
-                var built = ScadaPouFileBuilder.Build(_catalog, plan, settings);
+                var built = ScadaPouFileBuilder.Build(_catalog, plan, settings, overrides);
                 var files = built.Files;
                 string dir = dlg.FolderName;
                 Directory.CreateDirectory(dir);
@@ -1053,6 +1545,10 @@ namespace IO_PJT.ViewModels
             TechObjectsPath = file.FilePath;
             TechObjectsSummary = file.Summary +
                                  (file.Warnings.Count > 0 ? " — " + string.Join("; ", file.Warnings) : "");
+            // F157: «марок шаблона» и прогноз POU в таблице параметров по шаблонам
+            RebuildTemplateSettingsCounters();
+            RefreshTemplateNames();
+            ApplyTemplateSettingsFilter();
             StatusText = file.Error.Length > 0
                 ? file.Error
                 : $"перечень открыт: строк {file.Count} (с Маркой: {file.WithMarka}), лист «{file.SheetName}»" +

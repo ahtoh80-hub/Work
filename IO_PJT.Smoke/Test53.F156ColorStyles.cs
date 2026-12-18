@@ -366,7 +366,7 @@ namespace IO_PJT.Smoke
             string win = ReadRepoFile(@"IO_PJT\Views\ScadaPouGenerationWindow.xaml");
             Check(win.Contains("Взять стили из библиотеки") && win.Contains("{Binding PouColorStylesStatus}"),
                 "F156: на вкладке «Параметры POU» есть кнопка палитры и строка состояния");
-            Check(AppInfo.Version == "1.69", $"F156: версия программы 1.68 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.70", $"F156: версия программы 1.68 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F156"), "F156: ТЗ дополнено пунктом F156");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F156"), "F156: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F156"), "F156: AI_SPEC описывает палитру стилей");
