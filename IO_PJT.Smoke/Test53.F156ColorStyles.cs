@@ -232,7 +232,75 @@ namespace IO_PJT.Smoke
                 $"({string.Join(",", labelRefs)} при {ids.Count} записях)");
             Check(!output.Warnings.Any(w => w.Contains("цветовой стиль")),
                 "F156: предупреждений о неразрешённых цветовых стилях нет");
+
+            // F156.1: подпись-легенда входов FCOM16 (16 строк «Защита отключить» … «Управл. МЩУ»)
+            // переносится в POU как есть — с координатами и размером шаблона (680,65 110×315)
+            var legend = root.Descendants("OnePrim").FirstOrDefault(p =>
+                (p.Element("PARAMS")?.Value ?? "").Contains("Управл. МЩУ", StringComparison.Ordinal));
+            Check(legend != null &&
+                  (string?)legend.Attribute("X") == "680" && (string?)legend.Attribute("Y") == "65" &&
+                  (string?)legend.Attribute("WIDTH") == "110" && (string?)legend.Attribute("HEIGHT") == "315",
+                "F156.1: подпись-легенда FCOM16 перенесена с координатами шаблона " +
+                $"({(string?)legend?.Attribute("X")},{(string?)legend?.Attribute("Y")} " +
+                $"{(string?)legend?.Attribute("WIDTH")}×{(string?)legend?.Attribute("HEIGHT")})");
+            string legendParams = legend?.Element("PARAMS")?.Value ?? "";
+            string legendText = LegendText53(legendParams);
+            int legendParts = legendText.Split(';').Count(part => part.Trim().Length > 0);
+            Check(legendParts >= 16,
+                $"F156.1: в подписи-легенде все 16 расшифровок входов ({legendParts})");
+
+            // F156.1: видимость — подпись целиком внутри блока FCOM16; слой FBD в SCADA рисуется
+            // поверх GrObj, поэтому генератор обязан предупредить (иначе текст «пропадает» молча)
+            var covered = ScadaPouFileBuilder.CoveredLabels(template);
+            Check(covered.Count > 0 && covered.Any(c => c.Text.Contains("Управл. МЩУ", StringComparison.Ordinal)),
+                $"F156.1: перекрытые блоками подписи шаблона найдены ({covered.Count}: " +
+                string.Join(", ", covered.Take(3).Select(c => $"«{c.Text}» ≈ {c.BlockText}")) + ")");
+            Check(output.Warnings.Any(w => w.Contains("перекрыта")),
+                "F156.1: генерация предупреждает о подписи, перекрытой блоком");
+
+            // F156.2: «на первый план» — порядок в GrObj; перекрытая подпись выводится ПОСЛЕДНЕЙ
+            var grPrims = root.Descendants("OnePOU").FirstOrDefault()?.Element("GrObj")
+                              ?.Elements("OnePrim").ToList() ?? new List<XElement>();
+            Check(grPrims.Count >= 2 && ReferenceEquals(grPrims[grPrims.Count - 1], legend),
+                $"F156.2: подпись из-под блока идёт последней в GrObj «на первый план» " +
+                $"({grPrims.Count} подписей)");
+
+            // F156.2: опция «текст подписей из-под блоков — в блок» (Params/@T11Text блока)
+            XElement? Fcom() => root.Descendants("Block").FirstOrDefault(b =>
+                (string?)b.Element("Graphics")?.Attribute("X") == "650" &&
+                (string?)b.Element("Graphics")?.Attribute("Y") == "50");
+            Check((string?)Fcom()?.Element("Params")?.Attribute("T11Text") == "",
+                "F156.2: по умолчанию Params/@T11Text блока FCOM16 пуст (как в шаблоне)");
+            var withBlock = new ScadaPouGenSettings
+            {
+                BasePouId = settings.BasePouId,
+                BasePouNum = settings.BasePouNum,
+                BaseT11Id = settings.BaseT11Id,
+                BaseCardId = settings.BaseCardId,
+                IdStride = settings.IdStride,
+                PouWidth = settings.PouWidth,
+                PouHeight = settings.PouHeight,
+                ColorStyles = "",
+                CoveredLabelsInBlock = true
+            };
+            var plan2 = ScadaPouObjectService.BuildPlan(lib,
+                new[] { Row51("_2622_PM_7001A", "Насос 2622-P-7001A") }, withBlock);
+            var output2 = ScadaPouFileBuilder.Build(lib, plan2, withBlock);
+            var root2 = output2.Files.Count > 0 ? Parse51(output2.Files[0].Xml).Root : null;
+            string fcomText = (string?)root2?.Descendants("Block").FirstOrDefault(b =>
+                (string?)b.Element("Graphics")?.Attribute("X") == "650" &&
+                (string?)b.Element("Graphics")?.Attribute("Y") == "50")?.Element("Params")?.Attribute("T11Text") ?? "";
+            Check(fcomText.Contains("Управл. МЩУ", StringComparison.Ordinal),
+                $"F156.2: с опцией текст легенды попадает в блок FCOM16 (T11Text: «{Shorten53(fcomText)}»)");
+            Check((string?)root2?.Descendants("OnePrim").FirstOrDefault(p =>
+                      (p.Element("PARAMS")?.Value ?? "").Contains("Управл. МЩУ", StringComparison.Ordinal))
+                      ?.Attribute("X") == "680",
+                "F156.2: подпись при этом остаётся на своих координатах (680)");
         }
+
+        /// <summary>Короткая строка для сообщения теста.</summary>
+        private static string Shorten53(string text) =>
+            text.Length > 60 ? text.Substring(0, 60) + "…" : text;
 
         /// <summary>Выгрузка живого POU (<c>Work\_Шаблоны\242134234234.xml</c>): в ней есть COLORSTYLES
         /// ровно из тех стилей, на которые ссылаются её примитивы — подтверждение правила
@@ -274,6 +342,14 @@ namespace IO_PJT.Smoke
                 "F156: в выгрузке SCADA COLORSTYLES стоит сразу после POUS");
         }
 
+        /// <summary>Значение <c>[TEXT]</c> из PARAMS подписи (первая строка с ключом).</summary>
+        private static string LegendText53(string raw)
+        {
+            foreach (string line in raw.Replace("\r", "").Split('\n'))
+                if (line.StartsWith("[TEXT]=", StringComparison.Ordinal)) return line.Substring("[TEXT]=".Length);
+            return "";
+        }
+
         /// <summary>Версия, разметка окна и документация F156.</summary>
         private static void DocsAndUiChecks53()
         {
@@ -290,7 +366,7 @@ namespace IO_PJT.Smoke
             string win = ReadRepoFile(@"IO_PJT\Views\ScadaPouGenerationWindow.xaml");
             Check(win.Contains("Взять стили из библиотеки") && win.Contains("{Binding PouColorStylesStatus}"),
                 "F156: на вкладке «Параметры POU» есть кнопка палитры и строка состояния");
-            Check(AppInfo.Version == "1.68", $"F156: версия программы 1.68 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.69", $"F156: версия программы 1.68 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F156"), "F156: ТЗ дополнено пунктом F156");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F156"), "F156: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F156"), "F156: AI_SPEC описывает палитру стилей");

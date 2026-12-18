@@ -8,6 +8,33 @@ using IO_PJT.Models;
 
 namespace IO_PJT.Services
 {
+    /// <summary>F156.1: подпись схемы, лежащая ВНУТРИ прямоугольника блока. В шаблоне порядок
+    /// отрисовки задаёт <c>MSORT</c> (у легенды FCOM16 он 35, у блока 33), но в формате POU
+    /// этого атрибута нет — порядок слоёв после импорта определяет сама SCADA, и блок
+    /// (FBD-слой) перекрывает подпись: текст на POU не виден.</summary>
+    public sealed class ScadaPouCoveredLabel
+    {
+        /// <summary>ID примитива-подписи в шаблоне (<c>grprim/@ID</c>).</summary>
+        public long Id { get; set; }
+
+        /// <summary>Текст подписи (<c>[TEXT]</c>) целиком, переводы строк сохранены.</summary>
+        public string Text { get; set; } = "";
+
+        /// <summary>Что перекрывает: тип блока (TYPENAME) или текст/вид примитива.</summary>
+        public string BlockText { get; set; } = "";
+
+        /// <summary>Какая доля площади подписи попадает в прямоугольник блока (%).</summary>
+        public int CoveredPercent { get; set; }
+
+        /// <summary>ID перекрывающего блока в шаблоне (для переноса текста в блок, F156.2).</summary>
+        public long BlockId { get; set; }
+
+        /// <summary>Первая строка подписи (для предупреждения).</summary>
+        public string FirstLine => Text.Replace("\r", "").Split('\n')[0].Trim();
+
+        public override string ToString() => Id + " «" + FirstLine + "» ≈ " + BlockText + " (" + CoveredPercent + "%)";
+    }
+
     /// <summary>F154: карточка POU — запись <c>ISACARDSINFO/rec</c>. В SCADA это переменная
     /// (тег), которую создаёт импорт POU: <c>Info</c> = «Марка + PREFIX объекта состава»,
     /// <c>Name</c> = «NAME строки перечня + DISC», <c>KLPath</c> = классификатор строки
@@ -235,7 +262,13 @@ namespace IO_PJT.Services
                 .Where(p => !p.IsConnection && !IsLabel(p))
                 .OrderByDescending(GroBjTypeNumber)
                 .ToList();
-            var labelPrims = template.Primitives.Where(IsLabel).ToList();
+            // F156.2: подписи, лежащие внутри блоков, выводятся ПОСЛЕДНИМИ — «на первый план»
+            // среди графики (порядок в GrObj и есть z-порядок графики; координаты не меняются)
+            var coveredLabels = CoveredLabels(template);
+            var coveredIds = new HashSet<long>(coveredLabels.Select(c => c.Id));
+            var labelPrims = template.Primitives.Where(IsLabel)
+                .OrderBy(p => coveredIds.Contains(p.Id) ? 1 : 0)
+                .ToList();
             var linkPrims = template.Primitives.Where(p => p.IsConnection).ToList();
 
             // F155: габарит экземпляра — по фактическим примитивам (блоки, подписи, точки [PL]),
@@ -248,6 +281,20 @@ namespace IO_PJT.Services
             var blocks = new XElement("Blocks");
             var links = new XElement("Links");
             var prims = new XElement("GrObj");
+            // F156.2: текст подписи, перекрытой блоком, можно дополнительно записать в сам блок
+            // (Params/@T11Text) — блоки рисуются поверх графики, поэтому только так текст
+            // оказывается «на первом плане» без изменения координат
+            var blockExtras = new Dictionary<long, string>();
+            if (s.IncludeLabels && s.CoveredLabelsInBlock)
+                foreach (var covered in coveredLabels)
+                {
+                    string text = (covered.Text ?? "").Trim();
+                    if (covered.BlockId == 0 || text.Length == 0) continue;
+                    blockExtras[covered.BlockId] = blockExtras.TryGetValue(covered.BlockId, out string? run) &&
+                                                   run.Length > 0
+                        ? run + ";" + text
+                        : text;
+                }
             for (int i = 0; i < instances.Count; i++)
             {
                 var inst = instances[i];
@@ -267,7 +314,8 @@ namespace IO_PJT.Services
                     string iv = p.CardId > 0 && isaById.TryGetValue(p.CardId, out var isa)
                         ? ScadaPouObjectRules.RenderValue(isa.InitialValue, inst.Marka)
                         : "";
-                    blocks.Add(BuildBlock(p, blockIds[p.Id], info, cardId, iv, dx, dy));
+                    blocks.Add(BuildBlock(p, blockIds[p.Id], info, cardId, iv, dx, dy,
+                        blockExtras.TryGetValue(p.Id, out string? extra) ? extra : ""));
                     output.BlockCount++;
 
                     if (p.ObjMsId > 0 && p.TypeName.Length > 0 && !isaInfos.ContainsKey(p.ObjMsId))
@@ -301,6 +349,13 @@ namespace IO_PJT.Services
                     output.Warnings.Add($"{pouName}: экземпляров {instances.Count} на странице {width}×{height} " +
                                         $"не хватает (нужно {need.Width}×{need.Height}) — включите «Страница под раскладку»");
             }
+            // F156.1: подпись внутри блока после импорта перекрывается FBD-слоем — предупреждаем,
+            // иначе текст «пропадает» на POU молча (легенда входов FCOM16 и подобные)
+            if (s.IncludeLabels)
+                foreach (var covered in CoveredLabels(template))
+                    output.Warnings.Add($"{entries[0].Marka}: подпись «{Shorten(covered.FirstLine, 40)}» перекрыта " +
+                                        $"блоком {covered.BlockText} ({covered.CoveredPercent}% площади) — на POU " +
+                                        "текст читаться не будет; подпись нужно вынести за блок в шаблоне библиотеки");
             return new XElement("OnePOU",
                 new XAttribute("ID", pouId),
                 new XAttribute("NAME", pouName),
@@ -374,11 +429,17 @@ namespace IO_PJT.Services
             return map;
         }
 
+        /// <summary>F154: блок POU. F156.2: <paramref name="extraText"/> — текст подписи, которая
+        /// лежит внутри этого блока (пишется в <c>Params/@T11Text</c>: блоки рисуются поверх
+        /// графики, поэтому только так текст виден на POU).</summary>
         private static XElement BuildBlock(ScadaSchemePrimitive p, long t11Id, string info, long cardId, string iv,
-            int dx, int dy)
+            int dx, int dy, string extraText = "")
         {
+            string blockText = (p.Text ?? "").Trim();
+            if (!string.IsNullOrEmpty(extraText))
+                blockText = blockText.Length > 0 ? blockText + ";" + extraText : extraText;
             var par = new XElement("Params",
-                new XAttribute("T11Text", p.Text ?? ""),
+                new XAttribute("T11Text", blockText),
                 new XAttribute("CI", p.Ci),
                 new XAttribute("CO", p.Co),
                 new XAttribute("VMODE", p.VMode),
@@ -742,6 +803,61 @@ namespace IO_PJT.Services
                     new XAttribute("Name", c.Name ?? ""),
                     new XAttribute("Color", c.Color)));
             return element;
+        }
+
+        /// <summary>F156.1: подписи шаблона, лежащие ВНУТРИ прямоугольников блоков (доля площади
+        /// не меньше <paramref name="minPercent"/>). Так в библиотеке сделаны подписи входов
+        /// FCOM16/FCOM8 (<c>DVG0033</c>, <c>DVG15002</c>, <c>KLPD4101</c>): в шаблоне они видны —
+        /// порядок отрисовки задаёт <c>MSORT</c>, а в файле POU его нет, поэтому слой блоков
+        /// (FBD) перекрывает подпись и текст на POU не читается.</summary>
+        public static List<ScadaPouCoveredLabel> CoveredLabels(ScadaLibraryTemplate? template, int minPercent = 60)
+        {
+            var list = new List<ScadaPouCoveredLabel>();
+            if (template == null) return list;
+            int threshold = Math.Max(1, Math.Min(100, minPercent));
+            var blocks = template.Primitives
+                .Where(p => !p.IsConnection && !IsLabel(p) && p.W > 0 && p.H > 0)
+                .ToList();
+            if (blocks.Count == 0) return list;
+            foreach (var label in template.Primitives.Where(IsLabel))
+            {
+                if (label.W <= 0 || label.H <= 0) continue;
+                long area = (long)label.W * label.H;
+                foreach (var block in blocks)
+                {
+                    long dx = Math.Min(label.X + label.W, block.X + block.W) - Math.Max(label.X, block.X);
+                    long dy = Math.Min(label.Y + label.H, block.Y + block.H) - Math.Max(label.Y, block.Y);
+                    if (dx <= 0 || dy <= 0) continue;
+                    int percent = (int)(dx * dy * 100 / area);
+                    if (percent < threshold) continue;
+                    list.Add(new ScadaPouCoveredLabel
+                    {
+                        Id = label.Id,
+                        Text = label.Text ?? "",
+                        BlockText = BlockName(block),
+                        BlockId = block.Id,
+                        CoveredPercent = percent
+                    });
+                    break;
+                }
+            }
+            return list;
+        }
+
+        /// <summary>Имя блока для предупреждений: TYPENAME, текст константы или вид примитива.</summary>
+        private static string BlockName(ScadaSchemePrimitive block)
+        {
+            if (block.TypeName.Length > 0) return block.TypeName;
+            string text = Shorten(block.Text, 30);
+            return text.Length > 0 ? block.KindText + " «" + text + "»" : block.KindText;
+        }
+
+        /// <summary>Обрезать текст для предупреждения (переводы строк → пробелы).</summary>
+        private static string Shorten(string? text, int max)
+        {
+            string value = (text ?? "").Replace("\r", "").Replace("\n", " ").Trim();
+            while (value.Contains("  ", StringComparison.Ordinal)) value = value.Replace("  ", " ");
+            return value.Length > max ? value.Substring(0, max) + "…" : value;
         }
 
         /// <summary>Атрибут элемента без учёта регистра имени (нет — null).</summary>

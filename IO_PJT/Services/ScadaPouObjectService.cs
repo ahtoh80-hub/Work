@@ -674,7 +674,7 @@ namespace IO_PJT.Services
             "PouWidth", "PouHeight", "PouDisc", "DropUserGroupRoot", "IncludeLabels", "PouPerFile",
             "InstancesPerPou", "PouNameTemplate", "InstanceLayout", "InstanceColumns",
             "InstanceGapX", "InstanceGapY", "AutoGrowPage",
-            "LinkNegative", "LinkUserEdit", "BuiltinNames", "ColorStyles"
+            "LinkNegative", "LinkUserEdit", "BuiltinNames", "ColorStyles", "CoveredLabelsInBlock"
         };
 
         /// <summary>F154: прочитать настройки генерации POU из базы (нет строк — значения по умолчанию).</summary>
@@ -803,6 +803,9 @@ namespace IO_PJT.Services
                 case "LinkUserEdit": s.LinkUserEdit = ParseBoolSetting(value, s.LinkUserEdit); break;
                 case "BuiltinNames": s.BuiltinNames = value; break;
                 case "ColorStyles": s.ColorStyles = value; break;
+                case "CoveredLabelsInBlock":
+                    s.CoveredLabelsInBlock = ParseBoolSetting(value, s.CoveredLabelsInBlock);
+                    break;
             }
         }
 
@@ -835,6 +838,7 @@ namespace IO_PJT.Services
             "LinkUserEdit" => s.LinkUserEdit ? "1" : "0",
             "BuiltinNames" => s.BuiltinNames ?? "",
             "ColorStyles" => s.ColorStyles ?? "",
+            "CoveredLabelsInBlock" => s.CoveredLabelsInBlock ? "1" : "0",
             _ => ""
         };
 
@@ -954,6 +958,11 @@ namespace IO_PJT.Services
         /// библиотеки. Без палитры ссылки <c>0x20000000|(ID−1)</c> не разрешаются — SCADA
         /// красит подписи красным.</summary>
         public string ColorStyles { get; set; } = "";
+
+        /// <summary>F156.2: текст подписи, лежащей внутри блока, дополнительно писать в сам блок
+        /// (<c>Params/@T11Text</c>). В POU блоки (FBD) рисуются поверх графики <c>GrObj</c>,
+        /// поэтому такая подпись не читается; координаты при этом не меняются.</summary>
+        public bool CoveredLabelsInBlock { get; set; }
 
         /// <summary>Значение <c>Link/@Negative</c> для новых связей (в выгрузке SCADA — false).</summary>
         public bool LinkNegative { get; set; }

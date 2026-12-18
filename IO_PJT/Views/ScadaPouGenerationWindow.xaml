@@ -435,6 +435,10 @@
                                     <CheckBox Content="UserEdit связей" IsChecked="{Binding LinkUserEdit}"
                                               VerticalAlignment="Center" Margin="0,0,14,4"
                                               ToolTip="Link/@UserEdit для всех связей" />
+                                    <CheckBox Content="Текст подписей из-под блоков — в блок"
+                                              IsChecked="{Binding PouCoveredLabelsInBlock}"
+                                              VerticalAlignment="Center" Margin="0,0,14,4"
+                                              ToolTip="Блоки (FBD) рисуются поверх графики, поэтому подпись, лежащая внутри блока (легенда входов FCOM16/FCOM8), на POU не читается. Включено — её текст дополнительно пишется в сам блок (Params/@T11Text). Координаты не меняются" />
                                 </WrapPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                     <TextBlock Text="Имена встроенных блоков:" VerticalAlignment="Center" Margin="0,0,4,0" />

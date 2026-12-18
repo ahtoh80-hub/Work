@@ -401,6 +401,16 @@ namespace IO_PJT.ViewModels
             set => Set(ref _pouColorStyles, value ?? "", nameof(PouColorStyles));
         }
 
+        private bool _pouCoveredLabelsInBlock;
+
+        /// <summary>F156.2: текст подписи, лежащей внутри блока, дополнительно писать в блок
+        /// (<c>Params/@T11Text</c>) — блоки рисуются поверх графики, координаты не меняются.</summary>
+        public bool PouCoveredLabelsInBlock
+        {
+            get => _pouCoveredLabelsInBlock;
+            set => Set(ref _pouCoveredLabelsInBlock, value, nameof(PouCoveredLabelsInBlock));
+        }
+
         private string _pouColorStylesStatus = "";
 
         /// <summary>F156: состояние палитры — сколько записей в настройке и в библиотеке, что
@@ -605,7 +615,9 @@ namespace IO_PJT.ViewModels
             LinkNegative = LinkNegative,
             LinkUserEdit = LinkUserEdit,
             BuiltinNames = (PouBuiltinNames ?? "").Trim(),
-            ColorStyles = PouColorStyles ?? ""
+            ColorStyles = PouColorStyles ?? "",
+            // F156.2: текст перекрытых подписей — в блок (Params/@T11Text), координаты не меняются
+            CoveredLabelsInBlock = PouCoveredLabelsInBlock
         };
 
         private static long ParseLongText(string? text, long fallback) =>
@@ -638,6 +650,7 @@ namespace IO_PJT.ViewModels
                 LinkUserEdit = s.LinkUserEdit;
                 PouBuiltinNames = s.BuiltinNames;
                 PouColorStyles = s.ColorStyles;
+                PouCoveredLabelsInBlock = s.CoveredLabelsInBlock;
                 PouPerFileText = s.PouPerFile > 0 ? s.PouPerFile.ToString() : "0";
                 // F155: несколько марок в одном POU, имя POU и раскладка экземпляров
                 PouInstancesPerPou = Math.Max(1, s.InstancesPerPou).ToString(System.Globalization.CultureInfo.InvariantCulture);
