@@ -441,12 +441,19 @@
                                     <TextBox Text="{Binding PouBuiltinNames}" Width="420"
                                              ToolTip="IsaObjId=Имя через «;»: у операций GROBJTYPE 35 нет TYPENAME, имена взяты из выгрузок SCADA (-33=OR;-12=AND;-32=NOT;-9==;-1=*)" />
                                 </StackPanel>
-                                <TextBlock Text="Цветовые стили (COLORSTYLES) — записи проекта SCADA:"
-                                           Foreground="#444444" Margin="0,4,0,2" />
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,2">
+                                    <TextBlock Text="Цветовые стили (COLORSTYLES) — палитра проекта SCADA:"
+                                               Foreground="#444444" VerticalAlignment="Center" />
+                                    <Button Content="Взять стили из библиотеки" Command="{Binding TakeColorStylesCommand}"
+                                            Margin="8,0,0,0" Padding="8,1" FontWeight="SemiBold"
+                                            ToolTip="Заполнить поле разделом COLORSTYLES открытой библиотеки типов (в «Библиотека.xml» — 31 запись). Записи поля сохраняются и имеют приоритет" />
+                                    <TextBlock Text="{Binding PouColorStylesStatus}" VerticalAlignment="Center"
+                                               Margin="10,0,0,0" Foreground="#666666" TextWrapping="Wrap" MaxWidth="620" />
+                                </StackPanel>
                                 <TextBox Text="{Binding PouColorStyles}" Height="64" AcceptsReturn="True"
                                          TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
                                          FontFamily="Consolas" FontSize="12"
-                                         ToolTip="В библиотеке типов цветовых стилей нет: вставьте записи из выгрузки POU (rec ID/Name/Color). Пусто — раздел COLORSTYLES не пишется." />
+                                         ToolTip="Записи палитры &lt;rec ID=… Name=… Color=…/&gt;. Пусто — палитра берётся из открытой библиотеки (раздел COLORSTYLES). Подписи шаблонов ссылаются на стиль числом 0x20000000|(ID−1): без нужной записи SCADA пишет «не найден раздел COLORSTYLES» и красит красным." />
                             </StackPanel>
                         </ScrollViewer>
                     </DockPanel>

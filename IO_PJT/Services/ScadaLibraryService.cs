@@ -62,6 +62,11 @@ namespace IO_PJT.Services
                         case "OTHER":
                             otherDepth = reader.Depth;
                             continue;
+                        case "COLORSTYLES":
+                            // F156: палитра цветовых стилей проекта — по ней SCADA разрешает
+                            // ссылки PENCOLOR/BRUSHCOLOR вида 0x20000000|(ID − 1)
+                            ReadColorStyles(LoadSubtree(reader), catalog);
+                            continue;
                         case "OBJTYPE" when otherDepth >= 0 && reader.Depth == otherDepth + 1:
                             var element = LoadSubtree(reader);
                             currentGroup = ReadTypeOrGroup(element, currentGroup, catalog);
@@ -76,6 +81,28 @@ namespace IO_PJT.Services
 
         /// <summary>Контейнер <c>OTHER/OBJTYPE</c>: группа, если внутри есть <c>CHILD/OBJTYPE</c>,
         /// иначе — обычный (плоский) библиотечный тип.</summary>
+        /// <summary>F156: палитра цветовых стилей проекта — <c>COLORSTYLES/rec</c> (ID/Name/Color).
+        /// Экспорт библиотеки содержит почти всю палитру заказчика (31 запись в «Библиотека.xml»),
+        /// экспорт POU — только ИСПОЛЬЗУЕМЫЕ им стили. Текст записей сохраняется для поля настроек.</summary>
+        private static void ReadColorStyles(XElement element, ScadaLibraryCatalog catalog)
+        {
+            foreach (var rec in Children(element, "rec"))
+            {
+                long id = LongAttr(rec, "ID");
+                if (id <= 0 || catalog.ColorStyles.Any(c => c.Id == id)) continue;
+                catalog.ColorStyles.Add(new ScadaLibraryColorStyle
+                {
+                    Id = id,
+                    Name = (Attr(rec, "Name") ?? "").Trim(),
+                    Color = (int)LongAttr(rec, "Color")
+                });
+            }
+            if (catalog.ColorStylesText.Length == 0 && element.Elements().Any())
+                catalog.ColorStylesText = string.Join("\r\n",
+                    element.Elements().Select(e => e.ToString(SaveOptions.DisableFormatting)));
+        }
+
+        /// <summary>F142: группа библиотечных типов</summary>
         private static ScadaLibraryGroup? ReadTypeOrGroup(XElement element, ScadaLibraryGroup? current,
             ScadaLibraryCatalog catalog)
         {
@@ -353,6 +380,11 @@ namespace IO_PJT.Services
             if (computeHash) catalog.Sha256 = HashOf(catalog.FilePath);
             if (catalog.FormatVersion.Length == 0)
                 catalog.Warnings.Add("в файле нет SCADATA_VER — версия формата неизвестна");
+
+            // F156: без палитры ссылки на цветовые стили (0x20000000|…) не разрешаются
+            if (catalog.ColorStyleCount == 0)
+                catalog.Warnings.Add("в файле нет раздела COLORSTYLES — цвета подписей по ссылкам " +
+                                     "не разрешатся (SCADA подставит красный)");
 
             if (catalog.EmptyTemplateCount > 0)
                 catalog.Warnings.Add($"пустых шаблонов: {catalog.EmptyTemplateCount} — схему по ним построить нельзя");

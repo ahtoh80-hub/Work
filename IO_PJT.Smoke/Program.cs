@@ -97,6 +97,7 @@ namespace IO_PJT.Smoke
             RunTest("50. F153: руководство пользователя в HTML и кнопка Help", Test50_F153HtmlManual);
             RunTest("51. F154: полный POU по перечню тех.объектов (карточки, IV, Classic-формат)", Test51_F154FullPou);
             RunTest("52. F155: несколько марок в одном POU (имя POU, раскладка)", Test52_F155MultiInstance);
+            RunTest("53. F156: палитра цветовых стилей (COLORSTYLES) в POU", Test53_F156ColorStyles);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

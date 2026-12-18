@@ -45,11 +45,13 @@ namespace IO_PJT.ViewModels
             FillTypnoCommand = new RelayCommand(FillTypnoFromTypnoTable, () => _services != null);
             SaveTypnoCommand = new RelayCommand(SaveTypnoMap, () => _pouObjects != null);
             SavePouSettingsCommand = new RelayCommand(SavePouSettings, () => _pouObjects != null);
+            TakeColorStylesCommand = new RelayCommand(TakeColorStylesFromLibrary);
             if (_pouObjects != null)
             {
                 LoadTypnoMap();
                 LoadPouSettings();
             }
+            UpdateColorStylesStatus();
         }
 
         /// <summary>Открыть схему в окне предпросмотра POU: (заголовок, XML, «что показано», предупреждения).</summary>
@@ -74,6 +76,9 @@ namespace IO_PJT.ViewModels
         /// <summary>F154: сохранить параметры POU (SCADA_TEHOBJ_SETTINGS, ключи «Pou.*»).</summary>
         public RelayCommand SavePouSettingsCommand { get; }
 
+        /// <summary>F156: заполнить «Цветовые стили» палитрой открытой библиотеки (COLORSTYLES).</summary>
+        public RelayCommand TakeColorStylesCommand { get; }
+
         private ScadaLibraryCatalog? _catalog;
 
         /// <summary>Разобранная библиотека (null — файл не открыт).</summary>
@@ -88,6 +93,7 @@ namespace IO_PJT.ViewModels
                 Groups.Clear();
                 if (value != null)
                     foreach (var g in value.Groups) Groups.Add(g);
+                UpdateColorStylesStatus();
             }
         }
 
@@ -387,11 +393,22 @@ namespace IO_PJT.ViewModels
         }
 
         private string _pouColorStyles = "";
-        /// <summary>Записи COLORSTYLES проекта SCADA (&lt;rec …/&gt;), пусто — раздел не пишется.</summary>
+        /// <summary>F156: записи палитры COLORSTYLES (&lt;rec …/&gt;). Пусто — палитра берётся из
+        /// открытой библиотеки; заполненное поле имеет приоритет.</summary>
         public string PouColorStyles
         {
             get => _pouColorStyles;
             set => Set(ref _pouColorStyles, value ?? "", nameof(PouColorStyles));
+        }
+
+        private string _pouColorStylesStatus = "";
+
+        /// <summary>F156: состояние палитры — сколько записей в настройке и в библиотеке, что
+        /// дополнено по умолчанию и каких ID стилей не хватает (иначе SCADA красит красным).</summary>
+        public string PouColorStylesStatus
+        {
+            get => _pouColorStylesStatus;
+            private set => Set(ref _pouColorStylesStatus, value, nameof(PouColorStylesStatus));
         }
 
         private string _pouSettingsStatus = "";
@@ -662,6 +679,65 @@ namespace IO_PJT.ViewModels
 
         private int ParsePouPerFile() =>
             int.TryParse((PouPerFileText ?? "").Trim(), out int n) && n > 0 ? n : 0;
+
+        // ================== F156: цветовые стили (COLORSTYLES) ==================
+
+        /// <summary>F156: взять палитру цветовых стилей из открытой библиотеки — без раздела
+        /// <c>COLORSTYLES</c> ссылки <c>0x20000000|(ID−1)</c> не разрешаются и SCADA красит
+        /// подписи красным. Записи поля сохраняются и имеют приоритет.</summary>
+        private void TakeColorStylesFromLibrary()
+        {
+            if (_catalog == null)
+            {
+                PouSettingsStatus = "сначала откройте библиотеку типов SCADA — палитра цветовых стилей берётся из неё";
+                StatusText = PouSettingsStatus;
+                return;
+            }
+            if (_catalog.ColorStyleCount == 0)
+            {
+                PouSettingsStatus = "в открытом файле библиотеки нет раздела COLORSTYLES — " +
+                                    "вставьте записи <rec ID=… Name=… Color=…/> из выгрузки POU вручную";
+                StatusText = PouSettingsStatus;
+                return;
+            }
+            var merged = ScadaPouFileBuilder.MergeColorStyles(PouColorStyles, _catalog.ColorStylesText);
+            PouColorStyles = ScadaPouFileBuilder.FormatColorStyles(merged);
+            UpdateColorStylesStatus();
+            PouSettingsStatus = $"цветовые стили взяты из библиотеки: записей {merged.Count} " +
+                                $"(в файле {_catalog.ColorStyleCount})";
+            StatusText = PouSettingsStatus + "; " + PouColorStylesStatus;
+        }
+
+        /// <summary>F156: пересчитать строку состояния палитры (сколько записей, что дополнено,
+        /// каких ID не хватает).</summary>
+        private void UpdateColorStylesStatus()
+        {
+            try
+            {
+                PouColorStylesStatus = ScadaPouFileBuilder.ColorStylesStatus(PouColorStyles, _catalog,
+                    ColorStyleTemplates());
+            }
+            catch (Exception ex)
+            {
+                PouColorStylesStatus = "состояние цветовых стилей не посчитано: " + ex.Message;
+            }
+        }
+
+        /// <summary>F156: шаблоны, по которым идёт генерация или предпросмотр (для сверки ссылок
+        /// на стили); ничего не выбрано — вся библиотека.</summary>
+        private List<ScadaLibraryTemplate> ColorStyleTemplates()
+        {
+            var list = new List<ScadaLibraryTemplate>();
+            if (SelectedTemplate != null) list.Add(SelectedTemplate);
+            if (SelectedTechObject != null && _catalog != null)
+            {
+                var lookup = ScadaPouObjectService.ResolveTemplate(_catalog,
+                    SelectedTechObject.Template, SelectedTechObject.ObjType);
+                if (lookup.Template != null && !list.Contains(lookup.Template)) list.Add(lookup.Template);
+            }
+            if (list.Count == 0 && _catalog != null) list.AddRange(_catalog.Templates);
+            return list;
+        }
 
         /// <summary>Сохранить привязки объектов выбранного шаблона (scope pouobj).</summary>
         private void SaveObjects()

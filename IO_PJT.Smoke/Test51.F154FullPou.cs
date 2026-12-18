@@ -216,7 +216,9 @@ namespace IO_PJT.Smoke
             Template = "DVG0033"
         };
 
-        /// <summary>Настройки F154, повторяющие эталонную выгрузку (ID и размеры страницы).</summary>
+        /// <summary>Настройки F154, повторяющие эталонную выгрузку (ID и размеры страницы).
+        /// F156: в поле — реальная запись палитры заказчика («я_TenixClosedWindow», ID 35);
+        /// недостающий стиль ID 160 (на него ссылается подпись шаблона) дополняется сборщиком.</summary>
         private static ScadaPouGenSettings Settings51() => new()
         {
             BasePouId = 20984,
@@ -226,7 +228,7 @@ namespace IO_PJT.Smoke
             IdStride = 1000,
             PouWidth = 2000,
             PouHeight = 2000,
-            ColorStyles = "<rec ID=\"160\" Name=\"№_TenixClosedWindow\" Color=\"15790320\"/>"
+            ColorStyles = "<rec ID=\"35\" Name=\"я_TenixClosedWindow\" Color=\"15790320\"/>"
         };
 
         /// <summary>Разбор сгенерированного POU: разделитель 0x08 в KLPath — недопустимый символ XML
@@ -352,8 +354,13 @@ namespace IO_PJT.Smoke
                 "F154: ISAOBJSINFO — TYPENAME и LIBNAME");
 
             var colorStyles = root.Element("COLORSTYLES")?.Elements("rec").ToList() ?? new List<XElement>();
-            Check(colorStyles.Count == 1 && (string?)colorStyles[0].Attribute("ID") == "160",
-                "F154: COLORSTYLES из настроек (записи проекта SCADA)");
+            Check(string.Join(",", colorStyles.Select(c => (string?)c.Attribute("ID"))) == "35,160",
+                "F154: COLORSTYLES — записи настройки + дополнение по ссылкам " +
+                $"({string.Join(",", colorStyles.Select(c => (string?)c.Attribute("ID")))})");
+            Check(colorStyles.Any(c => (string?)c.Attribute("Name") == "я_TenixClosedWindow") &&
+                  colorStyles.Any(c => (string?)c.Attribute("ID") == "160" &&
+                                       (string?)c.Attribute("Color") == "16777215"),
+                "F156: в палитре есть стиль «я_TenixClosedWindow» и белый стиль ID 160 (ссылка подписи)");
 
             var links = pou?.Descendants("Link").ToList() ?? new List<XElement>();
             Check(links.Count == 4, $"F154: связей 4 — {links.Count}");
@@ -621,6 +628,8 @@ namespace IO_PJT.Smoke
             Check(win.Contains("Параметры POU (F154)") && win.Contains("{Binding PouBaseT11Id}") &&
                   win.Contains("{Binding PouColorStyles}") && win.Contains("Сохранить параметры POU"),
                 "F154: вкладка «Параметры POU (F154)» с полями и кнопкой сохранения");
+            Check(win.Contains("Взять стили из библиотеки") && win.Contains("{Binding PouColorStylesStatus}"),
+                "F156: на вкладке есть кнопка «Взять стили из библиотеки» и строка состояния палитры");
 
             string svc = ReadRepoFile(@"IO_PJT\Services\ScadaPouObjectService.cs");
             Check(svc.Contains("GenSettingPrefix") && svc.Contains("\"Pou.\""),
@@ -629,7 +638,7 @@ namespace IO_PJT.Smoke
             Check(lib.Contains("DISC"),
                 "F154: DISC объекта состава читается из библиотеки (имя карточки)");
 
-            Check(AppInfo.Version == "1.67", $"F154: версия программы 1.67 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.68", $"F154: версия программы 1.67 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F154"), "F154: ТЗ дополнено пунктом F154");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F154"), "F154: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("ScadaPouFileBuilder"),
@@ -677,9 +686,26 @@ namespace IO_PJT.Smoke
             Check(Values51(mRoot.Element("ISAOBJSINFO")!.Elements("rec"), "ID") ==
                   Values51(gRoot.Element("ISAOBJSINFO")!.Elements("rec"), "ID"),
                 "F154: ISAOBJSINFO (используемые объекты библиотеки) как в эталоне");
-            Check(Values51(mRoot.Element("COLORSTYLES")!.Elements("rec"), "ID") ==
-                  Values51(gRoot.Element("COLORSTYLES")!.Elements("rec"), "ID"),
-                "F154: COLORSTYLES из настроек как в эталоне");
+            // F156: палитра теперь берётся из библиотеки (а не только из настроек), поэтому сверяется
+            // не состав палитры, а то, что КАЖДАЯ ссылка шаблона (0x20000000|ID−1) разрешается
+            var styleIds = new HashSet<string>();
+            foreach (var rec in mRoot.Element("COLORSTYLES")?.Elements("rec") ?? Enumerable.Empty<XElement>())
+            {
+                string id = (string?)rec.Attribute("ID") ?? "";
+                if (id.Length > 0) styleIds.Add(id);
+            }
+            var refIds = mRoot.Descendants("OnePrim")
+                .SelectMany(p => new[] { (string?)p.Attribute("BrushColor"), (string?)p.Attribute("PenColor") })
+                .Select(v => int.TryParse(v, out int n) ? ScadaPouFileBuilder.ColorStyleIdOf(n) : null)
+                .Where(id => id != null)
+                .Select(id => id!.Value.ToString())
+                .Distinct()
+                .ToList();
+            Check(styleIds.Count > 0 && refIds.All(styleIds.Contains),
+                "F156: все ссылки шаблона на цветовые стили разрешены палитрой " +
+                $"(записей {styleIds.Count}, ссылок {refIds.Count}: {string.Join(",", refIds)})");
+            if (gRoot.Element("COLORSTYLES") != null)
+                Log("F156: в эталоне есть COLORSTYLES — состав палитры сверяется по ссылкам шаблона");
         }
     }
 }

@@ -34,6 +34,23 @@ namespace IO_PJT.Models
         /// <summary>Плоский список шаблонов схем (TEMPLATES/TEMPLATE).</summary>
         public List<ScadaLibraryTemplate> Templates { get; } = new();
 
+        /// <summary>F156: палитра цветовых стилей проекта (<c>COLORSTYLES/rec</c>) в порядке файла.
+        /// В шаблонах цвет подписи хранится НЕ цветом, а ссылкой на стиль
+        /// (<c>0x20000000 | (ID − 1)</c>), поэтому без этой палитры импорт SCADA не может
+        /// определить заливку и пишет «Ошибка определения BrushColor … не найден раздел:
+        /// "COLORSTYLES"», подставляя красный.</summary>
+        public List<ScadaLibraryColorStyle> ColorStyles { get; } = new();
+
+        /// <summary>F156: исходный текст записей палитры (по записи на строку) — им заполняется
+        /// поле «Цветовые стили» параметров POU.</summary>
+        public string ColorStylesText { get; set; } = "";
+
+        /// <summary>F156: число записей палитры цветовых стилей.</summary>
+        public int ColorStyleCount => ColorStyles.Count;
+
+        /// <summary>F156: запись палитры по её ID (ID = индекс ссылки + 1).</summary>
+        public ScadaLibraryColorStyle? FindColorStyle(long id) => ColorStyles.FirstOrDefault(c => c.Id == id);
+
         /// <summary>Предупреждения разбора (пустой шаблон, DEFPOUID без шаблона, неразрешённые концы).</summary>
         public List<string> Warnings { get; } = new();
 
@@ -84,6 +101,26 @@ namespace IO_PJT.Models
                        string.Equals(i.IsaTName, key, StringComparison.OrdinalIgnoreCase)));
         }
     }
+    /// <summary>F156: запись палитры цветовых стилей проекта (<c>COLORSTYLES/rec</c>).
+    /// Ссылка в примитиве (<c>PENCOLOR</c>/<c>BRUSHCOLOR</c>) = <c>0x20000000 | (ID − 1)</c>:
+    /// 536871071 → стиль ID 160, 536870939 → ID 28; <c>536870911</c> — «цвета нет».</summary>
+    public sealed class ScadaLibraryColorStyle
+    {
+        /// <summary>Идентификатор записи (<c>rec/@ID</c>); по нему разрешается ссылка.</summary>
+        public long Id { get; set; }
+
+        /// <summary>Имя стиля (<c>rec/@Name</c>), например «я_TenixClosedWindow».</summary>
+        public string Name { get; set; } = "";
+
+        /// <summary>Цвет в формате SCADA (0x00BBGGRR; 255 — красный, 16777215 — белый).</summary>
+        public int Color { get; set; }
+
+        /// <summary>Подпись для окна: «160 — я_Белый (16777215)».</summary>
+        public string Display => Id + (Name.Length > 0 ? " — " + Name : "") + " (" + Color + ")";
+
+        public override string ToString() => Display;
+    }
+
     /// <summary>F142: группа библиотечных типов (в экспорте — <c>OTHER/OBJTYPE</c> с <c>CHILD/OBJTYPE</c>).</summary>
     public sealed class ScadaLibraryGroup
     {

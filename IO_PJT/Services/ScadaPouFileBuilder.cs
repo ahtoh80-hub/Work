@@ -54,7 +54,9 @@ namespace IO_PJT.Services
     /// формируется всё, что нужно импорту: шапка <c>Common</c>, <c>OnePOU</c> с ID/POUNum/PARAMS,
     /// блоки с <c>Info</c> = имя карточки, <c>IsaObjId</c> и <c>IV</c> (INITIALVALUE состава),
     /// <c>Gotos</c>, связи с атрибутами, подписи с полным набором атрибутов, <c>ISAOBJSINFO</c>,
-    /// <c>ISACARDSINFO</c> и <c>COLORSTYLES</c>.
+    /// <c>ISACARDSINFO</c> и <c>COLORSTYLES</c> (F156: палитра берётся из открытой библиотеки —
+    /// без неё ссылки <c>PENCOLOR/BRUSHCOLOR</c> вида <c>0x20000000|(ID−1)</c> не разрешаются
+    /// и SCADA красит подписи красным).
     /// Чего в библиотеке нет (и чем генерация отличается от выгрузки живого экземпляра):
     /// <c>Link/@Negative</c> и <c>UserEdit</c> (правки экземпляра — берутся из настроек),
     /// координаты после ручных перемещений, изменённые вручную тексты подписей.</summary>
@@ -73,6 +75,20 @@ namespace IO_PJT.Services
         /// Значения сняты с выгрузок SCADA заказчика (Work\_Шаблоны, Work\OUT): -1 «*»,
         /// -9 «=», -12 «AND», -32 «NOT», -33 «OR».</summary>
         public const string DefaultBuiltinNames = "-1=*;-9==;-12=AND;-32=NOT;-33=OR";
+
+        /// <summary>F156: база ссылки на цветовой стиль в <c>PENCOLOR</c>/<c>BRUSHCOLOR</c>
+        /// (<c>0x20000000</c>): значение = <c>база | (ID стиля − 1)</c>, т.е. ID = значение − база + 1.</summary>
+        public const int ColorStyleRefBase = 0x20000000;
+
+        /// <summary>F156: «цвета нет» (0x1FFFFFFF) — не ссылка на стиль.</summary>
+        public const int NoColorValue = 0x1FFFFFFF;
+
+        /// <summary>F156: стили, отсутствующие в выгрузках библиотеки заказчика, но на которые
+        /// ссылаются шаблоны (DVG0033 — подпись «Стат. бит 9…»). Цвет по данным заказчика —
+        /// белый (16777215); дописывается в палитру, только если на ID реально есть ссылка
+        /// и в настройке/библиотеке его нет. Правится вручную в поле «Цветовые стили».</summary>
+        public const string DefaultColorStyles =
+            "<rec ID=\"160\" Name=\"я_Белый\" Color=\"16777215\"/>";
 
         // ================== публичный вход ==================
 
@@ -114,7 +130,13 @@ namespace IO_PJT.Services
                         if (pou != null) pous.Add(pou);
                     }
                     if (pous.Count == 0) continue;
-                    string xml = BuildDocument(pous, cards, isaInfos, s, output);
+                    // F156: палитра и диагностика цветовых стилей — по шаблонам ЭТОГО файла
+                    var fileTemplates = new List<ScadaLibraryTemplate>();
+                    for (int i = start; i < end; i++)
+                        foreach (var e in chunks[i])
+                            if (e.Template != null && !fileTemplates.Contains(e.Template))
+                                fileTemplates.Add(e.Template);
+                    string xml = BuildDocument(pous, fileTemplates, cards, isaInfos, s, output, catalog);
                     output.Files.Add((group.BaseFileName + "_" + seq + ".xml", xml));
                     output.PouCount += pous.Count;
                     foreach (var card in cards) allCards.Add(card.Id);
@@ -501,9 +523,9 @@ namespace IO_PJT.Services
 
         // ================== документ ==================
 
-        private static string BuildDocument(IEnumerable<XElement> pous, List<ScadaPouCard> cards,
-            SortedDictionary<long, (string Info, string LibName)> isaInfos, ScadaPouGenSettings s,
-            ScadaPouBuildOutput output)
+        private static string BuildDocument(IEnumerable<XElement> pous, IEnumerable<ScadaLibraryTemplate>? templates,
+            List<ScadaPouCard> cards, SortedDictionary<long, (string Info, string LibName)> isaInfos,
+            ScadaPouGenSettings s, ScadaPouBuildOutput output, ScadaLibraryCatalog? catalog = null)
         {
             var root = new XElement("BufScadaPOUS",
                 new XElement("Common",
@@ -516,7 +538,7 @@ namespace IO_PJT.Services
                     new XAttribute("ResuorceID", s.ResourceId ?? "")),
                 new XElement("POUS", pous));
 
-            var colorStyles = BuildColorStyles(s, output);
+            var colorStyles = BuildColorStyles(s, catalog, templates, output);
             if (colorStyles != null) root.Add(colorStyles);
 
             if (isaInfos.Count > 0)
@@ -556,20 +578,181 @@ namespace IO_PJT.Services
             return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n" + body;
         }
 
-        private static XElement? BuildColorStyles(ScadaPouGenSettings s, ScadaPouBuildOutput output)
+        // ================== F156: цветовые стили (COLORSTYLES) ==================
+
+        /// <summary>F156: ID стиля по значению <c>PENCOLOR</c>/<c>BRUSHCOLOR</c>:
+        /// <c>0x20000000 | (ID − 1)</c> (536871071 → стиль 160, 536870939 → 28). Значения меньше
+        /// базы — обычный цвет, <c>536870911</c> — «цвета нет»; null — не ссылка.</summary>
+        public static int? ColorStyleIdOf(int value)
         {
-            string text = (s.ColorStyles ?? "").Trim();
-            if (text.Length == 0) return null;
+            if (value < ColorStyleRefBase || value == NoColorValue) return null;
+            long id = (long)value - ColorStyleRefBase + 1;
+            return id > 0 && id <= 100000 ? (int)id : null;
+        }
+
+        /// <summary>F156: разобрать записи палитры <c>&lt;rec ID Name Color/&gt;</c> — с обёрткой
+        /// <c>&lt;COLORSTYLES&gt;</c> или без; записи без ID пропускаются, дубли ID — первая.</summary>
+        public static List<ScadaLibraryColorStyle> ParseColorStyles(string? text)
+        {
+            var list = new List<ScadaLibraryColorStyle>();
+            string src = (text ?? "").Trim();
+            if (src.Length == 0) return list;
+            string xml = src.IndexOf("<COLORSTYLES", StringComparison.OrdinalIgnoreCase) >= 0
+                ? src
+                : "<COLORSTYLES>" + src + "</COLORSTYLES>";
+            XElement root;
             try
             {
-                return XElement.Parse("<COLORSTYLES>" + text + "</COLORSTYLES>", LoadOptions.None);
+                root = XElement.Parse(xml, LoadOptions.None);
             }
-            catch (Exception ex)
+            catch
             {
-                output.Warnings.Add("цветовые стили не разобраны (ожидаются записи <rec ID=… />): " + ex.Message);
-                return null;
+                return list;
             }
+            foreach (var rec in root.DescendantsAndSelf().Where(e =>
+                         string.Equals(e.Name.LocalName, "rec", StringComparison.OrdinalIgnoreCase)))
+            {
+                long id = LongAttrOrZero(rec, "ID");
+                if (id <= 0 || list.Any(x => x.Id == id)) continue;
+                list.Add(new ScadaLibraryColorStyle
+                {
+                    Id = id,
+                    Name = (AttrOrNull(rec, "Name") ?? "").Trim(),
+                    Color = (int)LongAttrOrZero(rec, "Color")
+                });
+            }
+            return list;
         }
+
+        /// <summary>F156: объединить палитры из нескольких источников: приоритет — порядок
+        /// аргументов (первая запись с таким ID побеждает), результат — по возрастанию ID.</summary>
+        public static List<ScadaLibraryColorStyle> MergeColorStyles(params string?[]? sources)
+        {
+            var map = new SortedDictionary<long, ScadaLibraryColorStyle>();
+            foreach (string? src in sources ?? Array.Empty<string?>())
+                foreach (var rec in ParseColorStyles(src))
+                    if (!map.ContainsKey(rec.Id)) map[rec.Id] = rec;
+            return map.Values.ToList();
+        }
+
+        /// <summary>F156: текст записей палитры (по записи на строку) — для поля «Цветовые стили».</summary>
+        public static string FormatColorStyles(IEnumerable<ScadaLibraryColorStyle>? styles) =>
+            string.Join("\r\n", (styles ?? Enumerable.Empty<ScadaLibraryColorStyle>())
+                .OrderBy(c => c.Id)
+                .Select(c => new XElement("rec",
+                    new XAttribute("ID", c.Id),
+                    new XAttribute("Name", c.Name ?? ""),
+                    new XAttribute("Color", c.Color)).ToString(SaveOptions.DisableFormatting)));
+
+        /// <summary>F156: ссылки шаблонов на цветовые стили: ID стиля → число ссылок и пример
+        /// примитива (текст подписи), чтобы предупреждение было понятным.</summary>
+        public static SortedDictionary<long, (int Uses, string Sample)> ColorStyleRefs(
+            IEnumerable<ScadaLibraryTemplate>? templates)
+        {
+            var refs = new SortedDictionary<long, (int Uses, string Sample)>();
+            if (templates == null) return refs;
+            foreach (var template in templates)
+            {
+                if (template == null) continue;
+                foreach (var p in template.Primitives)
+                    foreach (int value in new[] { p.PenColor, p.BrushColor })
+                    {
+                        int? id = ColorStyleIdOf(value);
+                        if (id == null) continue;
+                        long key = id.Value;
+                        if (refs.TryGetValue(key, out var seen))
+                            refs[key] = (seen.Uses + 1, seen.Sample);
+                        else
+                            refs[key] = (1, PrimSample(p));
+                    }
+            }
+            return refs;
+        }
+
+        /// <summary>F156: строка состояния палитры для окна генерации — что взято из настройки,
+        /// что из библиотеки, что дополнено по умолчанию и какие ID не разрешены.</summary>
+        public static string ColorStylesStatus(string? settingsText, ScadaLibraryCatalog? catalog,
+            IEnumerable<ScadaLibraryTemplate>? templates)
+        {
+            var refs = ColorStyleRefs(templates);
+            var fromSettings = ParseColorStyles(settingsText);
+            var styles = MergeColorStyles(settingsText, catalog?.ColorStylesText);
+            var defaults = new List<ScadaLibraryColorStyle>();
+            foreach (var rec in ParseColorStyles(DefaultColorStyles))
+                if (refs.ContainsKey(rec.Id) && styles.All(x => x.Id != rec.Id))
+                {
+                    styles.Add(rec);
+                    defaults.Add(rec);
+                }
+            var missing = refs.Keys.Where(id => styles.All(x => x.Id != id)).ToList();
+            var parts = new List<string>
+            {
+                $"стилей в настройке: {fromSettings.Count}",
+                $"в библиотеке: {catalog?.ColorStyleCount ?? 0}"
+            };
+            if (defaults.Count > 0)
+                parts.Add("дополнено: " + string.Join(", ",
+                    defaults.Select(d => $"ID {d.Id} (цвет {d.Color})")));
+            parts.Add(refs.Count == 0
+                ? "ссылок на стили в шаблонах нет"
+                : missing.Count == 0
+                    ? $"ссылки шаблонов разрешены все (стилей {styles.Count})"
+                    : "не хватает: ID " +
+                      string.Join(", ", missing.Select(id => id.ToString(CultureInfo.InvariantCulture))) +
+                      " — SCADA подставит красный");
+            return string.Join("; ", parts);
+        }
+
+        /// <summary>Подпись примитива для предупреждений о стилях: «подпись «Стат. бит 9…»».</summary>
+        private static string PrimSample(ScadaSchemePrimitive p)
+        {
+            string text = (p.Text ?? "").Replace("\n", " ").Trim();
+            if (text.Length > 40) text = text.Substring(0, 40) + "…";
+            return text.Length > 0 ? p.KindText + " «" + text + "»" : p.KindText + " #" + p.Id;
+        }
+
+        /// <summary>F156: раздел <c>COLORSTYLES</c> — палитра проекта. Источники по приоритету:
+        /// поле настроек, палитра открытой библиотеки, затем недостающие стили, на которые есть
+        /// реальные ссылки (<see cref="DefaultColorStyles"/>). Раздел пишется ВСЕГДА, когда палитра
+        /// непустая: без него SCADA не разрешает ссылки <c>0x20000000|…</c> и красит красным.</summary>
+        private static XElement? BuildColorStyles(ScadaPouGenSettings s, ScadaLibraryCatalog? catalog,
+            IEnumerable<ScadaLibraryTemplate>? templates, ScadaPouBuildOutput output)
+        {
+            var refs = ColorStyleRefs(templates);
+            var styles = MergeColorStyles(s.ColorStyles, catalog?.ColorStylesText);
+            if (refs.Count > 0)
+                foreach (var rec in ParseColorStyles(DefaultColorStyles))
+                    if (refs.ContainsKey(rec.Id) && styles.All(x => x.Id != rec.Id))
+                        styles.Add(rec);
+
+            foreach (var kv in refs)
+            {
+                if (styles.Any(x => x.Id == kv.Key)) continue;
+                output.Warnings.Add($"цветовой стиль ID {kv.Key} ({kv.Value.Sample}, ссылок {kv.Value.Uses}) " +
+                                    "отсутствует в палитре COLORSTYLES — SCADA подставит красный; " +
+                                    "добавьте <rec ID=… Name=… Color=…/> в «Цветовые стили» " +
+                                    "или возьмите палитру из библиотеки");
+            }
+
+            if (styles.Count == 0) return null;
+            var element = new XElement("COLORSTYLES");
+            foreach (var c in styles.OrderBy(c => c.Id))
+                element.Add(new XElement("rec",
+                    new XAttribute("ID", c.Id),
+                    new XAttribute("Name", c.Name ?? ""),
+                    new XAttribute("Color", c.Color)));
+            return element;
+        }
+
+        /// <summary>Атрибут элемента без учёта регистра имени (нет — null).</summary>
+        private static string? AttrOrNull(XElement element, string name) =>
+            element.Attributes().FirstOrDefault(a =>
+                string.Equals(a.Name.LocalName, name, StringComparison.OrdinalIgnoreCase))?.Value;
+
+        /// <summary>Числовой атрибут элемента (нет/нечисло — 0).</summary>
+        private static long LongAttrOrZero(XElement element, string name) =>
+            long.TryParse((AttrOrNull(element, name) ?? "").Trim(), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out long value) ? value : 0;
 
         private static string ToPlaceholder(string path) =>
             string.IsNullOrEmpty(path) ? "" : path.Replace(GroupSeparator.ToString(), PathSeparatorPlaceholder);

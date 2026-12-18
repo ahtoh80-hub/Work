@@ -948,8 +948,11 @@ namespace IO_PJT.Services
         /// (в библиотеке их имён нет: у примитивов GROBJTYPE 35 пустой TYPENAME).</summary>
         public string BuiltinNames { get; set; } = ScadaPouFileBuilder.DefaultBuiltinNames;
 
-        /// <summary>Цветовые стили файла — готовые записи <c>&lt;rec …/&gt;</c> (в библиотеке их нет,
-        /// они берутся из проекта SCADA); пусто — элемент <c>COLORSTYLES</c> не пишется.</summary>
+        /// <summary>F156: записи палитры цветовых стилей проекта (<c>&lt;rec ID Name Color/&gt;</c>).
+        /// Пусто — берётся палитра из открытой библиотеки (там <c>COLORSTYLES</c> есть: в
+        /// «Библиотека.xml» 31 запись); заполненное поле имеет приоритет и дополняет палитру
+        /// библиотеки. Без палитры ссылки <c>0x20000000|(ID−1)</c> не разрешаются — SCADA
+        /// красит подписи красным.</summary>
         public string ColorStyles { get; set; } = "";
 
         /// <summary>Значение <c>Link/@Negative</c> для новых связей (в выгрузке SCADA — false).</summary>
