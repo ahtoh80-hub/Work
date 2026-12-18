@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -464,7 +464,7 @@ namespace IO_PJT.Smoke
             string builder = ReadRepoFile(@"IO_PJT\Services\ScadaPouFileBuilder.cs");
             Check(builder.Contains("GroupSettings") && builder.Contains("templateSettings = null"),
                 "F157: сборщик берёт настройки группы «контроллер × шаблон»");
-            Check(AppInfo.Version == "1.70", $"F157: версия программы 1.70 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.71", $"F157: версия программы 1.71 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F157"), "F157: ТЗ дополнено пунктом F157");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F157"), "F157: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F157"),

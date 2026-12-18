@@ -110,12 +110,20 @@ namespace IO_PJT.Services
         /// <summary>F156: «цвета нет» (0x1FFFFFFF) — не ссылка на стиль.</summary>
         public const int NoColorValue = 0x1FFFFFFF;
 
-        /// <summary>F156: стили, отсутствующие в выгрузках библиотеки заказчика, но на которые
+        /// <summary>F156/F158: стили, отсутствующие в выгрузках библиотеки заказчика, но на которые
         /// ссылаются шаблоны (DVG0033 — подпись «Стат. бит 9…»). Цвет по данным заказчика —
         /// белый (16777215); дописывается в палитру, только если на ID реально есть ссылка
-        /// и в настройке/библиотеке его нет. Правится вручную в поле «Цветовые стили».</summary>
+        /// и в настройке/библиотеке его нет. F158: имя — ПОЛНОЕ имя стиля проекта
+        /// (<see cref="DefaultColorStyleName"/>), а не выдуманное ранее: по имени SCADA
+        /// сопоставляет запись с палитрой проекта, иначе при импорте создаётся новый стиль.
+        /// Правится вручную в поле «Цветовые стили».</summary>
         public const string DefaultColorStyles =
-            "<rec ID=\"160\" Name=\"я_Белый\" Color=\"16777215\"/>";
+            "<rec ID=\"160\" Name=\"" + DefaultColorStyleName + "\" Color=\"16777215\"/>";
+
+        /// <summary>F158: полное имя дописываемого стиля ID 160 — как в палитре проекта
+        /// заказчика (указано заказчиком). Используется в <see cref="DefaultColorStyles"/>
+        /// и в строке состояния палитры.</summary>
+        public const string DefaultColorStyleName = "N?_TenixClosedWindow";
 
         // ================== публичный вход ==================
 
@@ -767,7 +775,7 @@ namespace IO_PJT.Services
             };
             if (defaults.Count > 0)
                 parts.Add("дополнено: " + string.Join(", ",
-                    defaults.Select(d => $"ID {d.Id} (цвет {d.Color})")));
+                    defaults.Select(d => $"ID {d.Id} «{d.Name}» (цвет {d.Color})")));
             parts.Add(refs.Count == 0
                 ? "ссылок на стили в шаблонах нет"
                 : missing.Count == 0
@@ -788,8 +796,9 @@ namespace IO_PJT.Services
 
         /// <summary>F156: раздел <c>COLORSTYLES</c> — палитра проекта. Источники по приоритету:
         /// поле настроек, палитра открытой библиотеки, затем недостающие стили, на которые есть
-        /// реальные ссылки (<see cref="DefaultColorStyles"/>). Раздел пишется ВСЕГДА, когда палитра
-        /// непустая: без него SCADA не разрешает ссылки <c>0x20000000|…</c> и красит красным.</summary>
+        /// реальные ссылки (<see cref="DefaultColorStyles"/>; F158 — с полным проектным именем
+        /// стиля, чтобы SCADA не создавала при импорте новый стиль). Раздел пишется ВСЕГДА, когда
+        /// палитра непустая: без него SCADA не разрешает ссылки <c>0x20000000|…</c> и красит красным.</summary>
         private static XElement? BuildColorStyles(ScadaPouGenSettings s, ScadaLibraryCatalog? catalog,
             IEnumerable<ScadaLibraryTemplate>? templates, ScadaPouBuildOutput output)
         {

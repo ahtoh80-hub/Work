@@ -115,7 +115,7 @@ namespace IO_PJT.Models
         /// <summary>Цвет в формате SCADA (0x00BBGGRR; 255 — красный, 16777215 — белый).</summary>
         public int Color { get; set; }
 
-        /// <summary>Подпись для окна: «160 — я_Белый (16777215)».</summary>
+        /// <summary>Подпись для окна: «160 — N?_TenixClosedWindow (16777215)».</summary>
         public string Display => Id + (Name.Length > 0 ? " — " + Name : "") + " (" + Color + ")";
 
         public override string ToString() => Display;

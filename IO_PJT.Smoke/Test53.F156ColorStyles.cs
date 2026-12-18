@@ -18,7 +18,8 @@ namespace IO_PJT.Smoke
         /// раздел: "COLORSTYLES"», подпись красная. Причина: цвет подписи в шаблонах — не цвет, а
         /// ССЫЛКА <c>0x20000000 | (ID стиля − 1)</c>, а палитра (ID/Name/Color) в шаблоне не хранится;
         /// она есть в самой библиотеке («Библиотека.xml» — 31 запись). Проверяется: разбор ссылки,
-        /// чтение палитры библиотеки, объединение с настройкой, недостающий стиль ID 160 (белый),
+        /// чтение палитры библиотеки, объединение с настройкой, недостающий стиль ID 160 (белый,
+        /// F158 — с полным проектным именем «N?_TenixClosedWindow», а не выдуманным «я_Белый»),
         /// предупреждение о неразрешённой ссылке и наличие раздела в файле.</summary>
         private static void Test53_F156ColorStyles()
         {
@@ -54,8 +55,10 @@ namespace IO_PJT.Smoke
         /// <summary>Разбор, объединение и форматирование записей палитры.</summary>
         private static void PaletteChecks53()
         {
-            var recs = ScadaPouFileBuilder.ParseColorStyles("<rec ID=\"160\" Name=\"я_Белый\" Color=\"16777215\"/>");
-            Check(recs.Count == 1 && recs[0].Id == 160 && recs[0].Name == "я_Белый" && recs[0].Color == 16777215,
+            var recs = ScadaPouFileBuilder.ParseColorStyles(
+                "<rec ID=\"160\" Name=\"N?_TenixClosedWindow\" Color=\"16777215\"/>");
+            Check(recs.Count == 1 && recs[0].Id == 160 &&
+                  recs[0].Name == "N?_TenixClosedWindow" && recs[0].Color == 16777215,
                 "F156: запись палитры разбирается (ID/Name/Color)");
             var wrapped = ScadaPouFileBuilder.ParseColorStyles(
                 "<COLORSTYLES><rec ID=\"5\" Name=\"O,M,I,A,D-буквы\" Color=\"16760576\"/></COLORSTYLES>");
@@ -109,6 +112,15 @@ namespace IO_PJT.Smoke
             }
             Check(string.Join(",", ids) == "21,35,160",
                 $"F156: в файле есть COLORSTYLES — палитра библиотеки + стиль по ссылке ({string.Join(",", ids)})");
+            var added = root.Element("COLORSTYLES")?.Elements("rec")
+                .FirstOrDefault(r => (string?)r.Attribute("ID") == "160");
+            Check(added != null && (string?)added.Attribute("Name") == ScadaPouFileBuilder.DefaultColorStyleName &&
+                  (string?)added.Attribute("Color") == "16777215",
+                $"F158: дописанный стиль ID 160 — полное проектное имя «{ScadaPouFileBuilder.DefaultColorStyleName}» " +
+                $"(а не «я_Белый»), цвет белый ({(string?)added?.Attribute("Name")}, {(string?)added?.Attribute("Color")})");
+            Check(!(root.Element("COLORSTYLES")?.Elements("rec")
+                      .Any(r => (string?)r.Attribute("Name") == "я_Белый") ?? false),
+                "F158: выдуманного стиля «я_Белый» в палитре нет (SCADA не создаёт новый стиль)");
             var order = root.Elements().Select(e => e.Name.LocalName).ToList();
             Check(order.IndexOf("COLORSTYLES") == order.IndexOf("POUS") + 1,
                 "F156: раздел COLORSTYLES стоит сразу после POUS (как в выгрузке SCADA)");
@@ -122,6 +134,7 @@ namespace IO_PJT.Smoke
 
             string status = ScadaPouFileBuilder.ColorStylesStatus("", catalog, catalog.Templates);
             Check(status.Contains("в библиотеке: 2") && status.Contains("ID 160") &&
+                  status.Contains(ScadaPouFileBuilder.DefaultColorStyleName) &&
                   !status.Contains("не хватает"),
                 $"F156: строка состояния палитры показывает источники и дополнение («{status}»)");
         }
@@ -178,6 +191,11 @@ namespace IO_PJT.Smoke
             Check(refs.Keys.All(id => all.Any(c => c.Id == id)),
                 $"F156: с дополнением по умолчанию все {refs.Count} ссылок шаблонов разрешены " +
                 $"({all.Count} записей палитры)");
+            var fallback = all.FirstOrDefault(c => c.Id == 160);
+            Check(fallback != null && fallback.Name == "N?_TenixClosedWindow" && fallback.Color == 16777215 &&
+                  all.All(c => c.Name != "я_Белый"),
+                $"F158: стиль ID 160 дописан с полным проектным именем «{fallback?.Name}» (цвет {fallback?.Color}), " +
+                "выдуманного «я_Белый» нет");
 
             string status = ScadaPouFileBuilder.ColorStylesStatus("", lib, lib.Templates);
             Check(status.Contains("в библиотеке: 31") && !status.Contains("не хватает"),
@@ -216,9 +234,12 @@ namespace IO_PJT.Smoke
             var recs = root.Element("COLORSTYLES")?.Elements("rec").ToList() ?? new List<XElement>();
             Check(recs.Count == lib.ColorStyleCount + 1 &&
                   recs.Any(r => (string?)r.Attribute("ID") == "160" &&
+                                (string?)r.Attribute("Name") == "N?_TenixClosedWindow" &&
                                 (string?)r.Attribute("Color") == "16777215"),
-                $"F156: POU реального DVG0033 — палитра библиотеки ({lib.ColorStyleCount}) + стиль ID 160 белый " +
-                $"(записей {recs.Count}, цвет {recs.FirstOrDefault(r => (string?)r.Attribute("ID") == "160")?.Attribute("Color")?.Value})");
+                $"F156/F158: POU реального DVG0033 — палитра библиотеки ({lib.ColorStyleCount}) + стиль ID 160 " +
+                $"«N?_TenixClosedWindow» белый (записей {recs.Count}, имя " +
+                $"{recs.FirstOrDefault(r => (string?)r.Attribute("ID") == "160")?.Attribute("Name")?.Value}, " +
+                $"цвет {recs.FirstOrDefault(r => (string?)r.Attribute("ID") == "160")?.Attribute("Color")?.Value})");
             var ids = recs.Select(r => (string?)r.Attribute("ID") ?? "").ToHashSet();
             var labelRefs = root.Descendants("OnePrim")
                 .SelectMany(p => new[] { (string?)p.Attribute("BrushColor"), (string?)p.Attribute("PenColor") })
@@ -366,12 +387,22 @@ namespace IO_PJT.Smoke
             string win = ReadRepoFile(@"IO_PJT\Views\ScadaPouGenerationWindow.xaml");
             Check(win.Contains("Взять стили из библиотеки") && win.Contains("{Binding PouColorStylesStatus}"),
                 "F156: на вкладке «Параметры POU» есть кнопка палитры и строка состояния");
-            Check(AppInfo.Version == "1.70", $"F156: версия программы 1.68 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.71", $"F158: версия программы 1.71 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F156"), "F156: ТЗ дополнено пунктом F156");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F156"), "F156: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F156"), "F156: AI_SPEC описывает палитру стилей");
             Check(ReadRepoFile(@"IO_PJT\Help\manual.html").Contains("COLORSTYLES"),
                 "F156: руководство пользователя описывает палитру COLORSTYLES");
+
+            // F158: полное проектное имя дописываемого стиля — в коде, документации и руководстве
+            Check(builder.Contains("DefaultColorStyleName") &&
+                  builder.Contains("\"N?_TenixClosedWindow\"") && !builder.Contains("я_Белый"),
+                "F158: имя доп-стиля ID 160 берётся из DefaultColorStyleName, «я_Белый» из сборщика убран");
+            Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F158"), "F158: ТЗ дополнено пунктом F158");
+            Check(ReadRepoFile(@"Work\IOclass.md").Contains("F158"), "F158: журнал IOclass.md дополнен");
+            Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F158"), "F158: AI_SPEC описывает полное имя стиля");
+            Check(ReadRepoFile(@"IO_PJT\Help\manual.html").Contains("N?_TenixClosedWindow"),
+                "F158: руководство пользователя называет имя дописываемого стиля");
         }
     }
 }

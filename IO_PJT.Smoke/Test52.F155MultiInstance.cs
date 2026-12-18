@@ -455,11 +455,15 @@ namespace IO_PJT.Smoke
                 var built = BuildOne52(Catalog51(), settings, "_2622_PM_7001A");
                 var colorRecs = built.Pou?.Document?.Root?.Element("COLORSTYLES")?.Elements("rec").ToList()
                                 ?? new List<XElement>();
-                // F156: 15 записей настройки + недостающий по ссылке шаблона стиль ID 160 (белый)
+                // F156: 15 записей настройки + недостающий по ссылке шаблона стиль ID 160
+                // (F158: с полным проектным именем, а не выдуманным «я_Белый»)
                 Check(colorRecs.Count == 16 &&
                       colorRecs.Any(r => (string?)r.Attribute("Name") == "№_TenixClosedWindow") &&
-                      colorRecs.Any(r => (string?)r.Attribute("ID") == "160"),
-                    $"F155.1: в собранный POU попадают все 15 цветовых стилей с «№» + дополнение F156 ({colorRecs.Count})");
+                      colorRecs.Any(r => (string?)r.Attribute("ID") == "160" &&
+                                         (string?)r.Attribute("Name") == ScadaPouFileBuilder.DefaultColorStyleName),
+                    $"F155.1: в собранный POU попадают все 15 цветовых стилей с «№» + дополнение F156/F158 " +
+                    $"({colorRecs.Count}, имя доп-стиля " +
+                    $"{colorRecs.FirstOrDefault(r => (string?)r.Attribute("ID") == "160")?.Attribute("Name")?.Value})");
             }
             finally
             {
@@ -504,7 +508,7 @@ namespace IO_PJT.Smoke
                   win.Contains("{Binding PouInstancesPerPou}") && win.Contains("{Binding PouNameTemplate}") &&
                   win.Contains("{Binding PouAutoGrowPage}"),
                 "F155: вкладка «Параметры POU» — марки на POU, имя POU, раскладка и страница");
-            Check(AppInfo.Version == "1.70", $"F155: версия программы 1.67 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.71", $"F155: версия программы 1.67 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F155"), "F155: ТЗ дополнено пунктом F155");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F155"), "F155: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F155"),
