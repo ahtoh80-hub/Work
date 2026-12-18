@@ -277,6 +277,13 @@ namespace IO_PJT.Views
         /// (пункты → пиксели: ×96/72).</summary>
         private void AddPrim(PouPreviewPrim p, int ox, int oy)
         {
+            // F159: рамка (2) и линия (7) — графика POU, а не текст: рисуем контуром,
+            // иначе объект «пропадает» из предпросмотра (пустой TextBlock)
+            if (p.IsShape)
+            {
+                AddShape(p, ox, oy);
+                return;
+            }
             var tb = new TextBlock
             {
                 Text = p.Text,
@@ -296,6 +303,35 @@ namespace IO_PJT.Views
             Canvas.SetLeft(tb, p.X - ox);
             Canvas.SetTop(tb, p.Y - oy);
             Surface.Children.Add(tb);
+        }
+
+        /// <summary>F159: элемент графики POU — рамка рисуется прямоугольником, линия/ломаная
+        /// (<c>[PL]</c>) — полилинией; цвет контура — <c>PENCOLOR</c> шаблона.</summary>
+        private void AddShape(PouPreviewPrim p, int ox, int oy)
+        {
+            var stroke = MakeBrush(p.ColorHex);
+            string tip = (p.ObjType == "2" ? "Рамка" : p.ObjType == "7" ? "Линия" : "Графика " + p.ObjType) +
+                         $" ({p.W}×{p.H}); F159: слой GrObj";
+            if (p.ObjType == "2")
+            {
+                var rect = new Rectangle
+                {
+                    Width = Math.Max(1, p.W), Height = Math.Max(1, p.H),
+                    Stroke = stroke, StrokeThickness = 1, Fill = Brushes.Transparent, ToolTip = tip
+                };
+                Canvas.SetLeft(rect, p.X - ox);
+                Canvas.SetTop(rect, p.Y - oy);
+                Surface.Children.Add(rect);
+            }
+            if (p.Points.Count > 1)
+            {
+                var poly = new Polyline
+                {
+                    Stroke = stroke, StrokeThickness = 1, SnapsToDevicePixels = true, ToolTip = tip
+                };
+                foreach (var pt in p.Points) poly.Points.Add(new Point(pt.X - ox, pt.Y - oy));
+                Surface.Children.Add(poly);
+            }
         }
 
         /// <summary>F136: гарнитура из шаблона; неизвестная/пустая — гарнитура по умолчанию.</summary>

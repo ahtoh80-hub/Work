@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -10,9 +10,9 @@
     <AssemblyName>IO_PJT</AssemblyName>
     <!-- Версия сборки совпадает с AppInfo.Version (диалог «Справка → О программе»,
          Work/ТЗ.md — перечень изменений) -->
-    <Version>1.71</Version>
-    <FileVersion>1.71.0.0</FileVersion>
-    <AssemblyVersion>1.71.0.0</AssemblyVersion>
+    <Version>1.72</Version>
+    <FileVersion>1.72.0.0</FileVersion>
+    <AssemblyVersion>1.72.0.0</AssemblyVersion>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
     <!-- NPOI 2.8 требует явного принятия лицензии OSMF EULA (для чтения .xls) -->
     <AcceptNPOIOSMFLicense>true</AcceptNPOIOSMFLicense>

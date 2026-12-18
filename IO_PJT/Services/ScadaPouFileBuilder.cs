@@ -68,12 +68,18 @@ namespace IO_PJT.Services
         public int BlockCount { get; set; }
         public int LinkCount { get; set; }
         public int PrimCount { get; set; }
+
+        /// <summary>F159: элементов графики среди <see cref="PrimCount"/> — рамки (2), линии (7)
+        /// и прочие графические объекты шаблона, перенесённые в <c>GrObj</c> (не блоки FBD).</summary>
+        public int ShapeCount { get; set; }
+
         public int CardCount { get; set; }
 
         public string Summary =>
             $"F154: файлов {Files.Count}, POU {PouCount} (экземпляров {InstanceCount}, " +
             $"блоков {BlockCount}, связей {LinkCount}, " +
-            $"подписей {PrimCount}), карточек {CardCount}, предупреждений {Warnings.Count}";
+            $"подписей {PrimCount}, из них графики {ShapeCount}), карточек {CardCount}, " +
+            $"предупреждений {Warnings.Count}";
     }
 
     /// <summary>F154: сборка ПОЛНОГО POU SCADA (формат выгрузки экземпляра, <c>BufScadaPOUS</c>)
@@ -84,6 +90,9 @@ namespace IO_PJT.Services
     /// <c>ISACARDSINFO</c> и <c>COLORSTYLES</c> (F156: палитра берётся из открытой библиотеки —
     /// без неё ссылки <c>PENCOLOR/BRUSHCOLOR</c> вида <c>0x20000000|(ID−1)</c> не разрешаются
     /// и SCADA красит подписи красным).
+    /// F159: слой POU повторяет выгрузку SCADA — объекты логики (31/34/35/36/37) пишутся блоками
+    /// <c>ISAGraf/Blocks</c>, а рамки (2), линии (7) и подписи (1) — элементами <c>GrObj/OnePrim</c>
+    /// (рамка, записанная блоком, после импорта закрывала подписи: слой FBD рисуется поверх графики).
     /// Чего в библиотеке нет (и чем генерация отличается от выгрузки живого экземпляра):
     /// <c>Link/@Negative</c> и <c>UserEdit</c> (правки экземпляра — берутся из настроек),
     /// координаты после ручных перемещений, изменённые вручную тексты подписей.</summary>
@@ -278,11 +287,16 @@ namespace IO_PJT.Services
             var cardInfoById = new Dictionary<long, string>();
             foreach (var card in cards) cardInfoById[card.Id] = card.Info;
 
-            // 2) блоки: сначала все непустые примитивы (по убыванию GROBJTYPE, как в выгрузке),
-            //    затем резерв ID под связи (в XML они ID не содержат), затем подписи
+            // F159: в FBD-слой (<Block>) идут только объекты логики — канал (31), константа (34) и
+            // функциональные блоки (35/36/37). Рамки (2), линии (7) и прочая графика — это <OnePrim>
+            // в GrObj, как в выгрузке SCADA: слой FBD рисуется ПОВЕРХ графики, поэтому рамка,
+            // записанная блоком, после импорта закрывала подписи POU (F159)
             var blockPrims = template.Primitives
-                .Where(p => !p.IsConnection && !IsLabel(p))
+                .Where(IsFbdBlock)
                 .OrderByDescending(GroBjTypeNumber)
+                .ToList();
+            var shapePrims = template.Primitives
+                .Where(p => !p.IsConnection && !IsLabel(p) && !IsFbdBlock(p))
                 .ToList();
             // F156.2: подписи, лежащие внутри блоков, выводятся ПОСЛЕДНИМИ — «на первый план»
             // среди графики (порядок в GrObj и есть z-порядок графики; координаты не меняются)
@@ -325,6 +339,10 @@ namespace IO_PJT.Services
                 var blockIds = new Dictionary<long, long>();
                 foreach (var p in blockPrims) blockIds[p.Id] = nextId++;
                 nextId += linkPrims.Count;
+                // F159: графика (рамки/линии) — ДО подписей: в GrObj порядок элементов и есть
+                // z-порядок графики, поэтому подписи всегда оказываются поверх рамок и линий
+                var shapeIds = new Dictionary<long, long>();
+                foreach (var p in shapePrims) shapeIds[p.Id] = nextId++;
                 var labelIds = new Dictionary<long, long>();
                 foreach (var p in labelPrims) labelIds[p.Id] = nextId++;
 
@@ -348,6 +366,15 @@ namespace IO_PJT.Services
                 {
                     links.Add(BuildLink(p, blockIds, s, inst.Marka, dx, dy, output));
                     output.LinkCount++;
+                }
+
+                // F159: графика шаблона (рамки/линии) пишется ВСЕГДА — это часть схемы,
+                // от настройки «подписи» (IncludeLabels) не зависит
+                foreach (var p in shapePrims)
+                {
+                    prims.Add(BuildPrim(p, shapeIds[p.Id], inst.Marka, dx, dy));
+                    output.ShapeCount++;
+                    output.PrimCount++;
                 }
 
                 if (s.IncludeLabels)
@@ -378,6 +405,11 @@ namespace IO_PJT.Services
                     output.Warnings.Add($"{entries[0].Marka}: подпись «{Shorten(covered.FirstLine, 40)}» перекрыта " +
                                         $"блоком {covered.BlockText} ({covered.CoveredPercent}% площади) — на POU " +
                                         "текст читаться не будет; подпись нужно вынести за блок в шаблоне библиотеки");
+            // F159: рамки/линии шаблона раньше писались блоками FBD и после импорта закрывали
+            // подписи (слой FBD рисуется поверх графики) — теперь это графика GrObj
+            if (shapePrims.Count > 0)
+                output.Warnings.Add($"{entries[0].Marka}: рамки/линии шаблона ({shapePrims.Count} шт.) " +
+                                    "перенесены в графику POU (GrObj) — блоки FBD их больше не перекрывают");
             return new XElement("OnePOU",
                 new XAttribute("ID", pouId),
                 new XAttribute("NAME", pouName),
@@ -502,14 +534,25 @@ namespace IO_PJT.Services
                 new XElement("LastPoint", new XAttribute("LP", lp)));
         }
 
+        /// <summary>F154: подпись POU — <c>GrObj/OnePrim</c> с кодом объекта 1.</summary>
         private static XElement BuildLabel(ScadaSchemePrimitive p, long t11Id, string marka, int dx, int dy) =>
-            new("OnePrim",
+            BuildPrim(p, t11Id, marka, dx, dy);
+
+        /// <summary>F159: элемент графики POU (<c>GrObj/OnePrim</c>) — подпись (1), рамка (2),
+        /// линия (7) и прочие графические объекты шаблона. Код объекта переносится из шаблона
+        /// как есть: в выгрузке SCADA рамка — это <c>OnePrim OBJTYPE="2"</c>, а не <c>Block</c>
+        /// (слой FBD рисуется поверх графики и закрывал подписи).</summary>
+        private static XElement BuildPrim(ScadaSchemePrimitive p, long t11Id, string marka, int dx, int dy)
+        {
+            string code = (p.GroBjType ?? "").Trim();
+            if (code.Length == 0) code = "1";
+            return new XElement("OnePrim",
                 new XAttribute("SourceT11ID", t11Id),
                 new XAttribute("X", p.X + dx),
                 new XAttribute("Y", p.Y + dy),
                 new XAttribute("WIDTH", p.W),
                 new XAttribute("HEIGHT", p.H),
-                new XAttribute("OBJTYPE", "1"),
+                new XAttribute("OBJTYPE", code),
                 new XAttribute("GRNUM", p.GrNum),
                 new XAttribute("DRAWTYPE", p.DrawType),
                 new XAttribute("PenParams", p.PenParams),
@@ -518,6 +561,7 @@ namespace IO_PJT.Services
                 new XAttribute("GradColor", p.GradColor),
                 new XAttribute("ScriptName", ""),
                 new XElement("PARAMS", ScadaPouObjectRules.RenderValue(p.Params, marka)));
+        }
 
         /// <summary>Конец связи «ID|флаг|порт|a,b,c,d»: ID переводится на ID сгенерированного блока,
         /// флаг нормализуется как в выгрузке SCADA (True/False).</summary>
@@ -832,14 +876,16 @@ namespace IO_PJT.Services
         /// не меньше <paramref name="minPercent"/>). Так в библиотеке сделаны подписи входов
         /// FCOM16/FCOM8 (<c>DVG0033</c>, <c>DVG15002</c>, <c>KLPD4101</c>): в шаблоне они видны —
         /// порядок отрисовки задаёт <c>MSORT</c>, а в файле POU его нет, поэтому слой блоков
-        /// (FBD) перекрывает подпись и текст на POU не читается.</summary>
+        /// (FBD) перекрывает подпись и текст на POU не читается.
+        /// F159: перекрывающими считаются только блоки FBD (31/34/35/36/37) — рамки (2) и линии (7)
+        /// переносятся в графику <c>GrObj</c> и, как и подписи, лежат НИЖЕ слоя FBD.</summary>
         public static List<ScadaPouCoveredLabel> CoveredLabels(ScadaLibraryTemplate? template, int minPercent = 60)
         {
             var list = new List<ScadaPouCoveredLabel>();
             if (template == null) return list;
             int threshold = Math.Max(1, Math.Min(100, minPercent));
             var blocks = template.Primitives
-                .Where(p => !p.IsConnection && !IsLabel(p) && p.W > 0 && p.H > 0)
+                .Where(p => IsFbdBlock(p) && p.W > 0 && p.H > 0)
                 .ToList();
             if (blocks.Count == 0) return list;
             foreach (var label in template.Primitives.Where(IsLabel))
@@ -1072,6 +1118,15 @@ namespace IO_PJT.Services
         // ================== помощники ==================
 
         private static bool IsLabel(ScadaSchemePrimitive p) => (p.GroBjType ?? "").Trim() == "1";
+
+        /// <summary>F159: объект FBD-слоя POU — канал (31), константа (34), операция/функция/вызов ФБ
+        /// (35/36/37). Рамки (2), линии (7) и прочая графика объектами логики не являются и
+        /// переносятся в <c>GrObj</c> как <c>OnePrim</c> (как в выгрузке SCADA, F159).</summary>
+        private static bool IsFbdBlock(ScadaSchemePrimitive p)
+        {
+            string code = (p.GroBjType ?? "").Trim();
+            return p.IsFunctional || code == "31" || code == "34";
+        }
 
         private static int GroBjTypeNumber(ScadaSchemePrimitive p) =>
             int.TryParse((p.GroBjType ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n)

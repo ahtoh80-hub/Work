@@ -99,6 +99,7 @@ namespace IO_PJT.Smoke
             RunTest("52. F155: несколько марок в одном POU (имя POU, раскладка)", Test52_F155MultiInstance);
             RunTest("53. F156: палитра цветовых стилей (COLORSTYLES) в POU", Test53_F156ColorStyles);
             RunTest("54. F157: параметры POU по шаблонам (общие + переопределения)", Test54_F157TemplateSettings);
+            RunTest("55. F159: рамки и линии шаблона — графика POU, а не блоки FBD", Test55_F159GraphicLayer);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

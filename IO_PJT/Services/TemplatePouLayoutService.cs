@@ -68,13 +68,24 @@ namespace IO_PJT.Services
         public string ToPort { get; set; } = "";
     }
 
-    /// <summary>F128/F136: текстовая подпись [TEXT] POU вместе с настройками текста из PARAMS.</summary>
+    /// <summary>F128/F136: текстовая подпись [TEXT] POU вместе с настройками текста из PARAMS.
+    /// F159: сюда же попадают рамки (2) и линии (7) — элементы графики <c>GrObj</c>
+    /// (отличаются по <see cref="ObjType"/> и рисуются контуром, а не текстом).</summary>
     public sealed class PouPreviewPrim
     {
         public int X { get; set; }
         public int Y { get; set; }
         public int W { get; set; }
         public int H { get; set; }
+
+        /// <summary>F159: код объекта <c>OBJTYPE</c>: 1 подпись, 2 рамка, 7 линия и др.</summary>
+        public string ObjType { get; set; } = "1";
+
+        /// <summary>F159: ломаная <c>[PL]</c> линии (абсолютные координаты POU).</summary>
+        public List<(int X, int Y)> Points { get; } = new();
+
+        /// <summary>F159: элемент графики (не текст) — рамка, линия и т.п.</summary>
+        public bool IsShape => ObjType.Length > 0 && ObjType != "1";
 
         /// <summary>Только значение <c>[TEXT]</c> (без <c>[FONTID]/[USERFONT]/…</c>).</summary>
         public string Text { get; set; } = "";
@@ -244,9 +255,12 @@ namespace IO_PJT.Services
                 // к подписи, а применяются к её отрисовке в окне предпросмотра
                 string raw = (string?)p.Element("PARAMS") ?? "";
                 var style = PouPreviewTextStyle.Parse(raw);
-                page.Prims.Add(new PouPreviewPrim
+                string objType = ((string?)p.Attribute("OBJTYPE") ?? "").Trim();
+                if (objType.Length == 0) objType = "1";
+                var prim = new PouPreviewPrim
                 {
                     X = IntOf(p, "X"), Y = IntOf(p, "Y"), W = IntOf(p, "WIDTH"), H = IntOf(p, "HEIGHT"),
+                    ObjType = objType,
                     Text = style.Text,
                     Hint = style.Hint,
                     FontFamily = style.FontFamily,
@@ -258,7 +272,16 @@ namespace IO_PJT.Services
                     LineHeight = style.LineHeight,
                     CharSpacing = style.CharSpacing,
                     RawParams = raw
-                });
+                };
+                // F159: рамка/линия — графика схемы: цвет контура из PENCOLOR, ломаная из [PL]
+                if (prim.IsShape)
+                {
+                    prim.ColorHex = PouPreviewTextStyle.ColorRefToHex(IntOf(p, "PenColor"));
+                    foreach (Match m in PointRe.Matches(raw))
+                        prim.Points.Add((int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture),
+                                         int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)));
+                }
+                page.Prims.Add(prim);
             }
         }
 
@@ -330,6 +353,12 @@ namespace IO_PJT.Services
             foreach (var b in page.Blocks) Add(b.X, b.Y, b.W, b.H);
             foreach (var p in page.Prims)
             {
+                // F159: линия/ломаная графики выходит за объявленные WIDTH/HEIGHT — берём её точки
+                if (p.IsShape && p.Points.Count > 0)
+                {
+                    foreach (var pt in p.Points) Add(pt.X, pt.Y, 0, 0);
+                    continue;
+                }
                 // F136: подпись может быть шире/выше объявленного WIDTH/HEIGHT (шрифт из [USERFONT])
                 int w = Math.Max(p.W, (int)PouPreviewTextStyle.EstimateWidth(p.Text, p.FontSize));
                 int h = Math.Max(p.H, (int)Math.Ceiling(p.LineHeight > 0 ? p.LineHeight : p.FontSize * 1.35));
