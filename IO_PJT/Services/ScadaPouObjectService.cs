@@ -703,7 +703,9 @@ namespace IO_PJT.Services
             "PouWidth", "PouHeight", "PouDisc", "DropUserGroupRoot", "IncludeLabels", "PouPerFile",
             "InstancesPerPou", "PouNameTemplate", "InstanceLayout", "InstanceColumns",
             "InstanceGapX", "InstanceGapY", "AutoGrowPage",
-            "LinkNegative", "LinkUserEdit", "BuiltinNames", "ColorStyles", "CoveredLabelsInBlock"
+            "LinkNegative", "LinkUserEdit", "BuiltinNames", "ColorStyles", "CoveredLabelsInBlock",
+            // F161: правило текста перекрытых подписей (блок с карточкой / не выводить)
+            "CoveredLabelsInCardBlocks", "DropCoveredLabels"
         };
 
         /// <summary>F154: прочитать настройки генерации POU из базы (нет строк — значения по умолчанию).</summary>
@@ -835,6 +837,12 @@ namespace IO_PJT.Services
                 case "CoveredLabelsInBlock":
                     s.CoveredLabelsInBlock = ParseBoolSetting(value, s.CoveredLabelsInBlock);
                     break;
+                case "CoveredLabelsInCardBlocks":
+                    s.CoveredLabelsInCardBlocks = ParseBoolSetting(value, s.CoveredLabelsInCardBlocks);
+                    break;
+                case "DropCoveredLabels":
+                    s.DropCoveredLabels = ParseBoolSetting(value, s.DropCoveredLabels);
+                    break;
             }
         }
 
@@ -868,6 +876,8 @@ namespace IO_PJT.Services
             "BuiltinNames" => s.BuiltinNames ?? "",
             "ColorStyles" => s.ColorStyles ?? "",
             "CoveredLabelsInBlock" => s.CoveredLabelsInBlock ? "1" : "0",
+            "CoveredLabelsInCardBlocks" => s.CoveredLabelsInCardBlocks ? "1" : "0",
+            "DropCoveredLabels" => s.DropCoveredLabels ? "1" : "0",
             _ => ""
         };
 
@@ -892,7 +902,7 @@ namespace IO_PJT.Services
         {
             "InstancesPerPou", "PouNameTemplate", "InstanceLayout", "InstanceColumns",
             "InstanceGapX", "InstanceGapY", "AutoGrowPage", "PouWidth", "PouHeight", "PouPerFile",
-            "IncludeLabels", "CoveredLabelsInBlock",
+            "IncludeLabels", "CoveredLabelsInBlock", "CoveredLabelsInCardBlocks", "DropCoveredLabels",
             "BasePouId", "BasePouNum", "BaseT11Id", "BaseCardId", "IdStride"
         };
 
@@ -902,7 +912,7 @@ namespace IO_PJT.Services
 SELECT [TemplateKey], [TemplateName], [OwnerTypeName], [TemplateId],
        [InstancesPerPou], [PouNameTemplate], [InstanceLayout], [InstanceColumns],
        [InstanceGapX], [InstanceGapY], [AutoGrowPage], [PouWidth], [PouHeight], [PouPerFile],
-       [IncludeLabels], [CoveredLabelsInBlock],
+       [IncludeLabels], [CoveredLabelsInBlock], [CoveredLabelsInCardBlocks], [DropCoveredLabels],
        [BasePouId], [BasePouNum], [BaseT11Id], [BaseCardId], [IdStride]
 FROM [{Schema.ScadaPouTemplateSettingsTable}]";
 
@@ -963,11 +973,13 @@ FROM [{Schema.ScadaPouTemplateSettingsTable}]";
                 PouPerFileText = Text(13),
                 IncludeLabelsText = Text(14),
                 CoveredLabelsInBlockText = Text(15),
-                BasePouIdText = Text(16),
-                BasePouNumText = Text(17),
-                BaseT11IdText = Text(18),
-                BaseCardIdText = Text(19),
-                IdStrideText = Text(20)
+                CoveredLabelsInCardBlocksText = Text(16),
+                DropCoveredLabelsText = Text(17),
+                BasePouIdText = Text(18),
+                BasePouNumText = Text(19),
+                BaseT11IdText = Text(20),
+                BaseCardIdText = Text(21),
+                IdStrideText = Text(22)
             };
         }
 
@@ -1003,9 +1015,9 @@ INSERT INTO [{Schema.ScadaPouTemplateSettingsTable}]
   ([TemplateKey], [TemplateName], [OwnerTypeName], [TemplateId],
    [InstancesPerPou], [PouNameTemplate], [InstanceLayout], [InstanceColumns],
    [InstanceGapX], [InstanceGapY], [AutoGrowPage], [PouWidth], [PouHeight], [PouPerFile],
-   [IncludeLabels], [CoveredLabelsInBlock],
+   [IncludeLabels], [CoveredLabelsInBlock], [CoveredLabelsInCardBlocks], [DropCoveredLabels],
    [BasePouId], [BasePouNum], [BaseT11Id], [BaseCardId], [IdStride])
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", cn, tr))
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", cn, tr))
                         {
                             ins.CommandTimeout = DbProbe.TimeoutSeconds;
                             foreach (var r in list)
@@ -1027,6 +1039,8 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", cn, tr)
                                 OleDbArgs.Add(ins, r.PouPerFileText);
                                 OleDbArgs.Add(ins, r.IncludeLabelsText);
                                 OleDbArgs.Add(ins, r.CoveredLabelsInBlockText);
+                                OleDbArgs.Add(ins, r.CoveredLabelsInCardBlocksText);
+                                OleDbArgs.Add(ins, r.DropCoveredLabelsText);
                                 OleDbArgs.Add(ins, r.BasePouIdText);
                                 OleDbArgs.Add(ins, r.BasePouNumText);
                                 OleDbArgs.Add(ins, r.BaseT11IdText);
@@ -1132,6 +1146,12 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", cn, tr)
             if (template.CoveredLabelsInBlockText.Length > 0)
                 target.CoveredLabelsInBlock = ParseBoolSetting(template.CoveredLabelsInBlockText,
                     target.CoveredLabelsInBlock);
+            if (template.CoveredLabelsInCardBlocksText.Length > 0)
+                target.CoveredLabelsInCardBlocks = ParseBoolSetting(template.CoveredLabelsInCardBlocksText,
+                    target.CoveredLabelsInCardBlocks);
+            if (template.DropCoveredLabelsText.Length > 0)
+                target.DropCoveredLabels = ParseBoolSetting(template.DropCoveredLabelsText,
+                    target.DropCoveredLabels);
             if (template.BasePouIdText.Length > 0)
                 target.BasePouId = ParseLongSetting(template.BasePouIdText, target.BasePouId);
             if (template.BasePouNumText.Length > 0)
@@ -1272,8 +1292,20 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", cn, tr)
 
         /// <summary>F156.2: текст подписи, лежащей внутри блока, дополнительно писать в сам блок
         /// (<c>Params/@T11Text</c>). В POU блоки (FBD) рисуются поверх графики <c>GrObj</c>,
-        /// поэтому такая подпись не читается; координаты при этом не меняются.</summary>
+        /// поэтому такая подпись не читается; координаты при этом не меняются.
+        /// F161: у блока с карточкой так писать нельзя — см. <see cref="CoveredLabelsInCardBlocks"/>.</summary>
         public bool CoveredLabelsInBlock { get; set; }
+
+        /// <summary>F161: разрешить перенос текста перекрытой подписи в блок, у которого ЕСТЬ
+        /// карточка. По умолчанию запрещено: в SCADA тег карточки = UPPER(card.Info) + T11Text
+        /// (F109), поэтому легенда в <c>T11Text</c> блока FCOM16 меняет имя тега и может испортить
+        /// импорт. Включать только после проверки импорта пробного файла.</summary>
+        public bool CoveredLabelsInCardBlocks { get; set; }
+
+        /// <summary>F161: не выводить в POU подписи, целиком перекрытые блоком, — они всё равно
+        /// не видны (слой FBD выше графики), поэтому файл можно не загромождать. Текст в блок при
+        /// этом не переносится: подпись просто отсутствует.</summary>
+        public bool DropCoveredLabels { get; set; }
 
         /// <summary>Значение <c>Link/@Negative</c> для новых связей (в выгрузке SCADA — false).</summary>
         public bool LinkNegative { get; set; }

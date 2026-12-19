@@ -309,6 +309,8 @@ namespace IO_PJT.Services
                     ["PouPerFile"] = "POU в одном файле (0 — без ограничения)",
                     ["IncludeLabels"] = "Включать подписи схемы: 1/0",
                     ["CoveredLabelsInBlock"] = "Текст подписей из-под блоков — в блок: 1/0",
+                    ["CoveredLabelsInCardBlocks"] = "…и в блоки с карточкой (T11Text входит в тег): 1/0",
+                    ["DropCoveredLabels"] = "Не выводить перекрытые блоком подписи: 1/0",
                     ["BasePouId"] = "Первый ID POU для этого шаблона",
                     ["BasePouNum"] = "Первый номер POU для этого шаблона",
                     ["BaseT11Id"] = "Первый ID элементов схемы (блоки/связи/подписи)",

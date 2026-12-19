@@ -151,6 +151,23 @@ namespace IO_PJT.Models
             set => SetText(ref _coveredLabelsInBlockText, value, nameof(CoveredLabelsInBlockText));
         }
 
+        private string _coveredLabelsInCardBlocksText = "";
+        /// <summary>F161: писать текст и в блоки с карточкой: «1»/«0» (по умолчанию запрещено —
+        /// T11Text входит в тег карточки, F109).</summary>
+        public string CoveredLabelsInCardBlocksText
+        {
+            get => _coveredLabelsInCardBlocksText;
+            set => SetText(ref _coveredLabelsInCardBlocksText, value, nameof(CoveredLabelsInCardBlocksText));
+        }
+
+        private string _dropCoveredLabelsText = "";
+        /// <summary>F161: не выводить перекрытые блоком подписи: «1»/«0» (они всё равно не видны).</summary>
+        public string DropCoveredLabelsText
+        {
+            get => _dropCoveredLabelsText;
+            set => SetText(ref _dropCoveredLabelsText, value, nameof(DropCoveredLabelsText));
+        }
+
         private string _basePouIdText = "";
         public string BasePouIdText
         {
@@ -265,7 +282,8 @@ namespace IO_PJT.Models
             InstanceGapXText.Length > 0 || InstanceGapYText.Length > 0 ||
             AutoGrowPageText.Length > 0 || PouWidthText.Length > 0 || PouHeightText.Length > 0 ||
             PouPerFileText.Length > 0 || IncludeLabelsText.Length > 0 ||
-            CoveredLabelsInBlockText.Length > 0 || BasePouIdText.Length > 0 ||
+            CoveredLabelsInBlockText.Length > 0 || CoveredLabelsInCardBlocksText.Length > 0 ||
+            DropCoveredLabelsText.Length > 0 || BasePouIdText.Length > 0 ||
             BasePouNumText.Length > 0 || BaseT11IdText.Length > 0 ||
             BaseCardIdText.Length > 0 || IdStrideText.Length > 0;
 
@@ -319,6 +337,10 @@ namespace IO_PJT.Models
                 if (IncludeLabelsText.Length > 0) parts.Add("подписи: " + YesNo(IncludeLabelsText));
                 if (CoveredLabelsInBlockText.Length > 0)
                     parts.Add("подписи из-под блоков в блок: " + YesNo(CoveredLabelsInBlockText));
+                if (CoveredLabelsInCardBlocksText.Length > 0)
+                    parts.Add("…и в блоки с карточкой: " + YesNo(CoveredLabelsInCardBlocksText));
+                if (DropCoveredLabelsText.Length > 0)
+                    parts.Add("не выводить перекрытые подписи: " + YesNo(DropCoveredLabelsText));
                 if (BasePouIdText.Length > 0) parts.Add("ID POU " + BasePouIdText);
                 if (BasePouNumText.Length > 0) parts.Add("POUNum " + BasePouNumText);
                 if (BaseT11IdText.Length > 0) parts.Add("ID элементов " + BaseT11IdText);
@@ -358,7 +380,9 @@ namespace IO_PJT.Models
                      {
                          ("страница под раскладку", AutoGrowPageText),
                          ("подписи", IncludeLabelsText),
-                         ("подписи из-под блоков в блок", CoveredLabelsInBlockText)
+                         ("подписи из-под блоков в блок", CoveredLabelsInBlockText),
+                         ("…и в блоки с карточкой", CoveredLabelsInCardBlocksText),
+                         ("не выводить перекрытые подписи", DropCoveredLabelsText)
                      })
                 if (pair.Item2.Length > 0 && !IsBool(pair.Item2))
                     problems.Add(who + ": «" + pair.Item1 + "» = «" + pair.Item2 + "» — ожидается 1/0");

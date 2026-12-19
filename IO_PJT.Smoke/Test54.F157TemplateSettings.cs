@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -128,12 +128,12 @@ namespace IO_PJT.Smoke
                   withIds.IdStride == 2000 && withIds.PouHeight == 4000,
                 "F157: свои базы ID шаблона накладываются (ID POU 30000, элементов 40000000, шаг 2000)");
 
-            Check(ScadaPouObjectService.TemplateSettingKeys.Length == 17 &&
+            Check(ScadaPouObjectService.TemplateSettingKeys.Length == 19 &&
                   ScadaPouObjectService.TemplateSettingKeys.All(ScadaPouObjectService.GenSettingKeys.Contains),
-                $"F157: переопределяемых ключей 17, все — из Pou.* " +
+                $"F157: переопределяемых ключей 19 (F161 добавил два флага подписей), все — из Pou.* " +
                 $"({ScadaPouObjectService.TemplateSettingKeys.Length})");
-            Check(ScadaPouObjectService.GenSettingKeys.Length == 28,
-                "F157: набор общих ключей Pou.* не изменился (28)");
+            Check(ScadaPouObjectService.GenSettingKeys.Length == 30,
+                "F157: набор общих ключей Pou.* — 28 ключей F157 + 2 ключа F161 (30)");
         }
 
         /// <summary>Хранение: таблица SCADA_POU_TEMPLATE_SETTINGS — одна строка на шаблон,
@@ -165,6 +165,7 @@ namespace IO_PJT.Smoke
                         InstanceGapXText = "77", InstanceGapYText = "88", AutoGrowPageText = "0",
                         PouWidthText = "3000", PouHeightText = "4000", PouPerFileText = "2",
                         IncludeLabelsText = "1", CoveredLabelsInBlockText = "1",
+                        CoveredLabelsInCardBlocksText = "1", DropCoveredLabelsText = "0",
                         BasePouIdText = "30000", BasePouNumText = "500",
                         BaseT11IdText = "40000000", BaseCardIdText = "950000", IdStrideText = "2000"
                     },
@@ -191,10 +192,11 @@ namespace IO_PJT.Smoke
                       a.InstanceGapXText == "77" && a.InstanceGapYText == "88" &&
                       a.AutoGrowPageText == "0" && a.PouWidthText == "3000" && a.PouHeightText == "4000" &&
                       a.PouPerFileText == "2" && a.IncludeLabelsText == "1" &&
-                      a.CoveredLabelsInBlockText == "1" && a.BasePouIdText == "30000" &&
+                      a.CoveredLabelsInBlockText == "1" && a.CoveredLabelsInCardBlocksText == "1" &&
+                      a.DropCoveredLabelsText == "0" && a.BasePouIdText == "30000" &&
                       a.BasePouNumText == "500" && a.BaseT11IdText == "40000000" &&
                       a.BaseCardIdText == "950000" && a.IdStrideText == "2000",
-                    "F157: 17 переопределений шаблона сохранены и прочитаны без потерь");
+                    "F157/F161: 19 переопределений шаблона сохранены и прочитаны без потерь");
 
                 var one = svc.LoadTemplateSettings("DVG_v2|20504");
                 Check(one != null && one.InstancesPerPouText == "1" &&
@@ -237,6 +239,7 @@ namespace IO_PJT.Smoke
                     TemplateIdText = catalog.Templates[0].Id.ToString(),
                     InstancesPerPouText = "4", PouNameTemplateText = "{Шаблон}_{№}",
                     AutoGrowPageText = "0", IncludeLabelsText = "1", CoveredLabelsInBlockText = "1",
+                    CoveredLabelsInCardBlocksText = "1",
                     PouWidthText = "3000", PouHeightText = "2500", PouPerFileText = "1"
                 },
                 [keyB] = new ScadaPouTemplateSettings
@@ -464,7 +467,7 @@ namespace IO_PJT.Smoke
             string builder = ReadRepoFile(@"IO_PJT\Services\ScadaPouFileBuilder.cs");
             Check(builder.Contains("GroupSettings") && builder.Contains("templateSettings = null"),
                 "F157: сборщик берёт настройки группы «контроллер × шаблон»");
-            Check(AppInfo.Version == "1.73", $"F157: версия программы 1.72 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.74", $"F157: версия программы 1.72 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F157"), "F157: ТЗ дополнено пунктом F157");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F157"), "F157: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F157"),

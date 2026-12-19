@@ -35,6 +35,31 @@ namespace IO_PJT.Services
         public override string ToString() => Id + " «" + FirstLine + "» ≈ " + BlockText + " (" + CoveredPercent + "%)";
     }
 
+    /// <summary>F161: что генератор делает с текстом подписи, перекрытой блоком FBD. Решает
+    /// <see cref="ScadaPouFileBuilder.CoveredLabelAction"/>; правило зависит от настроек и от
+    /// того, есть ли у перекрывающего блока карточка: в SCADA тег карточки = UPPER(card.Info) +
+    /// T11Text (F109), поэтому произвольный текст в T11Text блока с карточкой меняет имя тега.</summary>
+    public enum ScadaPouCoveredLabelAction
+    {
+        /// <summary>Подписи в POU не выводятся (<c>Pou.IncludeLabels</c> выключен) — решать нечего.</summary>
+        LabelsOff,
+
+        /// <summary>Подпись не выводится: включено «Не выводить перекрытые подписи» (F161) —
+        /// в POU она всё равно не видна (слой FBD выше графики), поэтому её можно не писать.</summary>
+        Dropped,
+
+        /// <summary>Опция «Текст подписей из-под блоков — в блок» выключена: текст остаётся
+        /// только в невидимой подписи <c>GrObj/OnePrim</c>.</summary>
+        SkippedOption,
+
+        /// <summary>У блока есть карточка, а «писать и в блоки с карточкой» выключено: T11Text
+        /// входит в тег карточки, поэтому блок не трогается (безопасное умолчание F161).</summary>
+        SkippedCard,
+
+        /// <summary>Текст переносится в <c>Params/@T11Text</c> перекрывающего блока.</summary>
+        InBlock
+    }
+
     /// <summary>F154: карточка POU — запись <c>ISACARDSINFO/rec</c>. В SCADA это переменная
     /// (тег), которую создаёт импорт POU: <c>Info</c> = «Марка + PREFIX объекта состава»,
     /// <c>Name</c> = «NAME строки перечня + DISC», <c>KLPath</c> = классификатор строки
@@ -74,6 +99,16 @@ namespace IO_PJT.Services
         public int ShapeCount { get; set; }
 
         public int CardCount { get; set; }
+
+        /// <summary>F161: сколько подписей перекрыто блоками FBD (по шаблону POU).</summary>
+        public int CoveredLabelCount { get; set; }
+
+        /// <summary>F161: у скольких перекрытых подписей текст перенесён в блок (T11Text).</summary>
+        public int CoveredTextCount { get; set; }
+
+        /// <summary>F161: сколько перекрытых подписей не выведено в POU («не выводить
+        /// перекрытые подписи» либо подписи выключены).</summary>
+        public int CoveredDroppedCount { get; set; }
 
         public string Summary =>
             $"F154: файлов {Files.Count}, POU {PouCount} (экземпляров {InstanceCount}, " +
@@ -301,9 +336,11 @@ namespace IO_PJT.Services
                 .ToList();
             // F156.2: подписи, лежащие внутри блоков, выводятся ПОСЛЕДНИМИ — «на первый план»
             // среди графики (порядок в GrObj и есть z-порядок графики; координаты не меняются)
+            // F161: «не выводить перекрытые подписи» — такие подписи в POU не пишутся вовсе
             var coveredLabels = CoveredLabels(template);
             var coveredIds = new HashSet<long>(coveredLabels.Select(c => c.Id));
             var labelPrims = template.Primitives.Where(IsLabel)
+                .Where(p => !(s.DropCoveredLabels && coveredIds.Contains(p.Id)))
                 .OrderBy(p => coveredIds.Contains(p.Id) ? 1 : 0)
                 .ToList();
             var linkPrims = template.Primitives.Where(p => p.IsConnection).ToList();
@@ -320,13 +357,26 @@ namespace IO_PJT.Services
             var prims = new XElement("GrObj");
             // F156.2: текст подписи, перекрытой блоком, можно дополнительно записать в сам блок
             // (Params/@T11Text) — блоки рисуются поверх графики, поэтому только так текст
-            // оказывается «на первом плане» без изменения координат
+            // оказывается «на первом плане» без изменения координат.
+            // F161: блок с карточкой трогать нельзя без явного согласия — тег карточки в SCADA
+            // собирается как UPPER(card.Info) + T11Text (F109), т.е. легенда в T11Text меняет тег
             var blockExtras = new Dictionary<long, string>();
-            if (s.IncludeLabels && s.CoveredLabelsInBlock)
+            var blockCardIds = new Dictionary<long, long>();
+            foreach (var p in blockPrims) blockCardIds[p.Id] = p.CardId;
+            var coveredActions = new Dictionary<long, ScadaPouCoveredLabelAction>();
+            if (s.IncludeLabels)
                 foreach (var covered in coveredLabels)
                 {
+                    bool hasCard = covered.BlockId > 0 &&
+                                   blockCardIds.TryGetValue(covered.BlockId, out long card) && card > 0;
+                    var action = CoveredLabelAction(s, hasCard);
+                    if (!coveredActions.ContainsKey(covered.BlockId)) coveredActions[covered.BlockId] = action;
+                    output.CoveredLabelCount++;
+                    if (action == ScadaPouCoveredLabelAction.Dropped) output.CoveredDroppedCount++;
+                    if (action != ScadaPouCoveredLabelAction.InBlock) continue;
                     string text = (covered.Text ?? "").Trim();
                     if (covered.BlockId == 0 || text.Length == 0) continue;
+                    output.CoveredTextCount++;
                     blockExtras[covered.BlockId] = blockExtras.TryGetValue(covered.BlockId, out string? run) &&
                                                    run.Length > 0
                         ? run + ";" + text
@@ -399,13 +449,20 @@ namespace IO_PJT.Services
                     output.Warnings.Add($"{pouName}: экземпляров {instances.Count} на странице {width}×{height} " +
                                         $"не хватает (нужно {need.Width}×{need.Height}) — включите «Страница под раскладку»");
             }
-            // F156.1: подпись внутри блока после импорта перекрывается FBD-слоем — предупреждаем,
-            // иначе текст «пропадает» на POU молча (легенда входов FCOM16 и подобные)
+            // F156.1/F161: подпись внутри блока после импорта перекрывается FBD-слоем — сообщаем,
+            // что именно с ней сделано (текст в блок / подпись не выведена / оставлена невидимой)
             if (s.IncludeLabels)
-                foreach (var covered in CoveredLabels(template))
+                foreach (var covered in coveredLabels)
+                {
+                    bool hasCard = covered.BlockId > 0 &&
+                                   blockCardIds.TryGetValue(covered.BlockId, out long card) && card > 0;
+                    var action = coveredActions.TryGetValue(covered.BlockId, out var decided)
+                        ? decided
+                        : CoveredLabelAction(s, hasCard);
                     output.Warnings.Add($"{entries[0].Marka}: подпись «{Shorten(covered.FirstLine, 40)}» перекрыта " +
-                                        $"блоком {covered.BlockText} ({covered.CoveredPercent}% площади) — на POU " +
-                                        "текст читаться не будет; подпись нужно вынести за блок в шаблоне библиотеки");
+                                        $"блоком {covered.BlockText} ({covered.CoveredPercent}% площади) — " +
+                                        CoveredLabelActionName(action));
+                }
             // F159: рамки/линии шаблона раньше писались блоками FBD и после импорта закрывали
             // подписи (слой FBD рисуется поверх графики) — теперь это графика GrObj
             if (shapePrims.Count > 0)
@@ -913,6 +970,36 @@ namespace IO_PJT.Services
             }
             return list;
         }
+
+        /// <summary>F161: правило для текста перекрытой подписи. Порядок проверок — от самого
+        /// «сильного» решения: подписи выключены → «не выводить» → «в блок» выключено →
+        /// у блока есть карточка (её тег = UPPER(Info)+T11Text, F109) и «писать и в блоки
+        /// с карточкой» не разрешено → перенос в <c>T11Text</c>. Одна и та же функция решает
+        /// и саму сборку, и текст предупреждения, поэтому обе стороны не расходятся.</summary>
+        public static ScadaPouCoveredLabelAction CoveredLabelAction(ScadaPouGenSettings? settings, bool blockHasCard)
+        {
+            var s = settings ?? new ScadaPouGenSettings();
+            if (!s.IncludeLabels) return ScadaPouCoveredLabelAction.LabelsOff;
+            if (s.DropCoveredLabels) return ScadaPouCoveredLabelAction.Dropped;
+            if (!s.CoveredLabelsInBlock) return ScadaPouCoveredLabelAction.SkippedOption;
+            if (blockHasCard && !s.CoveredLabelsInCardBlocks) return ScadaPouCoveredLabelAction.SkippedCard;
+            return ScadaPouCoveredLabelAction.InBlock;
+        }
+
+        /// <summary>F161: что сделано с текстом перекрытой подписи — для предупреждений
+        /// и журнала (видно, почему легенда не попала в блок).</summary>
+        public static string CoveredLabelActionName(ScadaPouCoveredLabelAction action) => action switch
+        {
+            ScadaPouCoveredLabelAction.InBlock => "текст перенесён в блок (Params/@T11Text)",
+            ScadaPouCoveredLabelAction.Dropped => "подпись не выведена в POU (настройка «не выводить " +
+                                                 "перекрытые подписи») — в POU она всё равно не видна",
+            ScadaPouCoveredLabelAction.SkippedCard => "текст в блок НЕ перенесён: у блока есть карточка, " +
+                                                      "а её тег в SCADA = UPPER(Info)+T11Text — включите " +
+                                                      "«…и в блоки с карточкой» только после проверки импорта",
+            ScadaPouCoveredLabelAction.SkippedOption => "текст в блок не перенесён — настройка «текст " +
+                                                        "подписей из-под блоков — в блок» выключена",
+            _ => "подписи схемы не выводятся"
+        };
 
         /// <summary>Имя блока для предупреждений: TYPENAME, текст константы или вид примитива.</summary>
         private static string BlockName(ScadaSchemePrimitive block)

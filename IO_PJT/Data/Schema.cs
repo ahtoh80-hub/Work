@@ -397,6 +397,8 @@ CREATE TABLE [{ScadaPouTemplateSettingsTable}] (
   [PouPerFile] TEXT(255),
   [IncludeLabels] TEXT(255),
   [CoveredLabelsInBlock] TEXT(255),
+  [CoveredLabelsInCardBlocks] TEXT(255),
+  [DropCoveredLabels] TEXT(255),
   [BasePouId] TEXT(255),
   [BasePouNum] TEXT(255),
   [BaseT11Id] TEXT(255),

@@ -345,6 +345,19 @@ namespace IO_PJT.Services
             // пустое значение = наследовать общую настройку)
             if (!tables.Contains(Schema.ScadaPouTemplateSettingsTable))
                 Execute(Schema.CreateScadaPouTemplateSettingsTable);
+            else
+            {
+                // F161: миграция баз 1.70–1.73 — правило текста перекрытых подписей
+                // (писать ли в блок с карточкой; не выводить подпись вовсе)
+                var tsCols = new HashSet<string>(GetColumns(Schema.ScadaPouTemplateSettingsTable),
+                    StringComparer.OrdinalIgnoreCase);
+                if (!tsCols.Contains("CoveredLabelsInCardBlocks"))
+                    Execute($"ALTER TABLE [{Schema.ScadaPouTemplateSettingsTable}] " +
+                            "ADD COLUMN [CoveredLabelsInCardBlocks] TEXT(255)");
+                if (!tsCols.Contains("DropCoveredLabels"))
+                    Execute($"ALTER TABLE [{Schema.ScadaPouTemplateSettingsTable}] " +
+                            "ADD COLUMN [DropCoveredLabels] TEXT(255)");
+            }
 
             // F65: генерация экземпляров типовых алгоритмов — настройки, шаблоны, привязки,
             // таблица описаний TYPNO (создаётся только при отсутствии — в рабочих базах

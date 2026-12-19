@@ -443,6 +443,27 @@ namespace IO_PJT.ViewModels
             set => Set(ref _pouCoveredLabelsInBlock, value, nameof(PouCoveredLabelsInBlock));
         }
 
+        private bool _pouCoveredLabelsInCardBlocks;
+
+        /// <summary>F161: разрешить перенос текста перекрытой подписи в блок с карточкой.
+        /// По умолчанию выключено: в SCADA тег карточки = UPPER(card.Info) + T11Text (F109),
+        /// поэтому такой перенос меняет имя тега — включать только после проверки импорта.</summary>
+        public bool PouCoveredLabelsInCardBlocks
+        {
+            get => _pouCoveredLabelsInCardBlocks;
+            set => Set(ref _pouCoveredLabelsInCardBlocks, value, nameof(PouCoveredLabelsInCardBlocks));
+        }
+
+        private bool _pouDropCoveredLabels;
+
+        /// <summary>F161: не выводить в POU подписи, целиком перекрытые блоком (они не видны:
+        /// слой FBD выше графики) — файл не загромождается невидимыми объектами.</summary>
+        public bool PouDropCoveredLabels
+        {
+            get => _pouDropCoveredLabels;
+            set => Set(ref _pouDropCoveredLabels, value, nameof(PouDropCoveredLabels));
+        }
+
         private string _pouColorStylesStatus = "";
 
         /// <summary>F156: состояние палитры — сколько записей в настройке и в библиотеке, что
@@ -660,7 +681,10 @@ namespace IO_PJT.ViewModels
             BuiltinNames = (PouBuiltinNames ?? "").Trim(),
             ColorStyles = PouColorStyles ?? "",
             // F156.2: текст перекрытых подписей — в блок (Params/@T11Text), координаты не меняются
-            CoveredLabelsInBlock = PouCoveredLabelsInBlock
+            // F161: в блок с карточкой — только по явному разрешению (тег карточки = UPPER(Info)+T11Text)
+            CoveredLabelsInBlock = PouCoveredLabelsInBlock,
+            CoveredLabelsInCardBlocks = PouCoveredLabelsInCardBlocks,
+            DropCoveredLabels = PouDropCoveredLabels
         };
 
         private static long ParseLongText(string? text, long fallback) =>
@@ -694,6 +718,8 @@ namespace IO_PJT.ViewModels
                 PouBuiltinNames = s.BuiltinNames;
                 PouColorStyles = s.ColorStyles;
                 PouCoveredLabelsInBlock = s.CoveredLabelsInBlock;
+                PouCoveredLabelsInCardBlocks = s.CoveredLabelsInCardBlocks;
+                PouDropCoveredLabels = s.DropCoveredLabels;
                 PouPerFileText = s.PouPerFile > 0 ? s.PouPerFile.ToString() : "0";
                 // F155: несколько марок в одном POU, имя POU и раскладка экземпляров
                 PouInstancesPerPou = Math.Max(1, s.InstancesPerPou).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -926,6 +952,8 @@ namespace IO_PJT.ViewModels
             to.PouPerFileText = from.PouPerFileText;
             to.IncludeLabelsText = from.IncludeLabelsText;
             to.CoveredLabelsInBlockText = from.CoveredLabelsInBlockText;
+            to.CoveredLabelsInCardBlocksText = from.CoveredLabelsInCardBlocksText;
+            to.DropCoveredLabelsText = from.DropCoveredLabelsText;
             to.BasePouIdText = from.BasePouIdText;
             to.BasePouNumText = from.BasePouNumText;
             to.BaseT11IdText = from.BaseT11IdText;
@@ -1155,6 +1183,10 @@ namespace IO_PJT.ViewModels
                     row.IncludeLabelsText = ""; break;
                 case nameof(ScadaPouTemplateSettings.CoveredLabelsInBlockText):
                     row.CoveredLabelsInBlockText = ""; break;
+                case nameof(ScadaPouTemplateSettings.CoveredLabelsInCardBlocksText):
+                    row.CoveredLabelsInCardBlocksText = ""; break;
+                case nameof(ScadaPouTemplateSettings.DropCoveredLabelsText):
+                    row.DropCoveredLabelsText = ""; break;
                 case nameof(ScadaPouTemplateSettings.BasePouIdText):
                     row.BasePouIdText = ""; break;
                 case nameof(ScadaPouTemplateSettings.BasePouNumText):

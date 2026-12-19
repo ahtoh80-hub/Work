@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -222,7 +222,7 @@ namespace IO_PJT.Smoke
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F159"), "F159: AI_SPEC описывает слой графики");
             Check(ReadRepoFile(@"IO_PJT\Help\manual.html").Contains("F159"),
                 "F159: руководство пользователя описывает слой графики POU");
-            Check(AppInfo.Version == "1.73", $"F159: версия программы 1.72 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.74", $"F159: версия программы 1.72 — {AppInfo.Version}");
         }
     }
 }

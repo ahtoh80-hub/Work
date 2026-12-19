@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -393,12 +393,14 @@ namespace IO_PJT.Smoke
         /// <summary>Настройки F155 в базе (ключи Pou.*), интерфейс, версия и документация.</summary>
         private static void SettingsAndDocsChecks52()
         {
-            Check(ScadaPouObjectService.GenSettingKeys.Length == 28 &&
+            Check(ScadaPouObjectService.GenSettingKeys.Length == 30 &&
                   new[] { "InstancesPerPou", "PouNameTemplate", "InstanceLayout", "InstanceColumns",
-                          "InstanceGapX", "InstanceGapY", "AutoGrowPage", "CoveredLabelsInBlock" }
+                          "InstanceGapX", "InstanceGapY", "AutoGrowPage", "CoveredLabelsInBlock",
+                          "CoveredLabelsInCardBlocks", "DropCoveredLabels" }
                       .All(ScadaPouObjectService.GenSettingKeys.Contains),
-                $"F155: 7 новых ключей Pou.* + F156.2 «CoveredLabelsInBlock» " +
-                $"(всего {ScadaPouObjectService.GenSettingKeys.Length})");
+                $"F155: 7 новых ключей Pou.* + F156.2 «CoveredLabelsInBlock» + F161 " +
+                $"(«CoveredLabelsInCardBlocks»/«DropCoveredLabels», всего " +
+                $"{ScadaPouObjectService.GenSettingKeys.Length})");
 
             string db = NewDbPath();
             try
@@ -508,7 +510,7 @@ namespace IO_PJT.Smoke
                   win.Contains("{Binding PouInstancesPerPou}") && win.Contains("{Binding PouNameTemplate}") &&
                   win.Contains("{Binding PouAutoGrowPage}"),
                 "F155: вкладка «Параметры POU» — марки на POU, имя POU, раскладка и страница");
-            Check(AppInfo.Version == "1.73", $"F155: версия программы 1.67 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.74", $"F155: версия программы 1.67 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F155"), "F155: ТЗ дополнено пунктом F155");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F155"), "F155: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F155"),

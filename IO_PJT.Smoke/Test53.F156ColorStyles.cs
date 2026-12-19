@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -286,33 +286,55 @@ namespace IO_PJT.Smoke
                 $"F156.2: подпись из-под блока идёт последней в GrObj «на первый план» " +
                 $"({grPrims.Count} подписей)");
 
-            // F156.2: опция «текст подписей из-под блоков — в блок» (Params/@T11Text блока)
+            // F156.2/F161: опция «текст подписей из-под блоков — в блок» (Params/@T11Text блока)
             XElement? Fcom() => root.Descendants("Block").FirstOrDefault(b =>
                 (string?)b.Element("Graphics")?.Attribute("X") == "650" &&
                 (string?)b.Element("Graphics")?.Attribute("Y") == "50");
             Check((string?)Fcom()?.Element("Params")?.Attribute("T11Text") == "",
                 "F156.2: по умолчанию Params/@T11Text блока FCOM16 пуст (как в шаблоне)");
-            var withBlock = new ScadaPouGenSettings
+            ScadaPouGenSettings WithBlock(bool cardBlocks)
             {
-                BasePouId = settings.BasePouId,
-                BasePouNum = settings.BasePouNum,
-                BaseT11Id = settings.BaseT11Id,
-                BaseCardId = settings.BaseCardId,
-                IdStride = settings.IdStride,
-                PouWidth = settings.PouWidth,
-                PouHeight = settings.PouHeight,
-                ColorStyles = "",
-                CoveredLabelsInBlock = true
-            };
-            var plan2 = ScadaPouObjectService.BuildPlan(lib,
-                new[] { Row51("_2622_PM_7001A", "Насос 2622-P-7001A") }, withBlock);
-            var output2 = ScadaPouFileBuilder.Build(lib, plan2, withBlock);
-            var root2 = output2.Files.Count > 0 ? Parse51(output2.Files[0].Xml).Root : null;
-            string fcomText = (string?)root2?.Descendants("Block").FirstOrDefault(b =>
-                (string?)b.Element("Graphics")?.Attribute("X") == "650" &&
-                (string?)b.Element("Graphics")?.Attribute("Y") == "50")?.Element("Params")?.Attribute("T11Text") ?? "";
+                var s2 = new ScadaPouGenSettings
+                {
+                    BasePouId = settings.BasePouId,
+                    BasePouNum = settings.BasePouNum,
+                    BaseT11Id = settings.BaseT11Id,
+                    BaseCardId = settings.BaseCardId,
+                    IdStride = settings.IdStride,
+                    PouWidth = settings.PouWidth,
+                    PouHeight = settings.PouHeight,
+                    ColorStyles = "",
+                    CoveredLabelsInBlock = true,
+                    CoveredLabelsInCardBlocks = cardBlocks
+                };
+                return s2;
+            }
+            string FcomText(ScadaPouGenSettings gen, out ScadaPouBuildOutput built)
+            {
+                var p2 = ScadaPouObjectService.BuildPlan(lib,
+                    new[] { Row51("_2622_PM_7001A", "Насос 2622-P-7001A") }, gen);
+                built = ScadaPouFileBuilder.Build(lib, p2, gen);
+                var r2 = built.Files.Count > 0 ? Parse51(built.Files[0].Xml).Root : null;
+                return (string?)r2?.Descendants("Block").FirstOrDefault(b =>
+                    (string?)b.Element("Graphics")?.Attribute("X") == "650" &&
+                    (string?)b.Element("Graphics")?.Attribute("Y") == "50")?.Element("Params")?.Attribute("T11Text") ?? "";
+            }
+            // F161: у FCOM16 есть карточка, а её тег = UPPER(Info)+T11Text (F109) — по умолчанию
+            // текст в такой блок НЕ пишется, и предупреждение объясняет причину
+            string guardedText = FcomText(WithBlock(false), out var outputGuarded);
+            Check(guardedText.Length == 0 &&
+                  outputGuarded.Warnings.Any(w => w.Contains("карточка", StringComparison.Ordinal) &&
+                                                  w.Contains("T11Text", StringComparison.Ordinal)),
+                "F161: «в блок» без «…и в блоки с карточкой» — T11Text блока с карточкой не меняется, " +
+                "причина в предупреждении");
+            string fcomText = FcomText(WithBlock(true), out var output2);
             Check(fcomText.Contains("Управл. МЩУ", StringComparison.Ordinal),
-                $"F156.2: с опцией текст легенды попадает в блок FCOM16 (T11Text: «{Shorten53(fcomText)}»)");
+                $"F161: с разрешённым переносом в блоки с карточкой текст легенды попадает в FCOM16 " +
+                $"(T11Text: «{Shorten53(fcomText)}»)");
+            Check(output2.CoveredTextCount > 0 && output2.CoveredLabelCount == covered.Count,
+                $"F161: счётчики сборки — перекрытых подписей {output2.CoveredLabelCount}, " +
+                $"текстов в блок {output2.CoveredTextCount}");
+            var root2 = output2.Files.Count > 0 ? Parse51(output2.Files[0].Xml).Root : null;
             Check((string?)root2?.Descendants("OnePrim").FirstOrDefault(p =>
                       (p.Element("PARAMS")?.Value ?? "").Contains("Управл. МЩУ", StringComparison.Ordinal))
                       ?.Attribute("X") == "680",
@@ -387,7 +409,7 @@ namespace IO_PJT.Smoke
             string win = ReadRepoFile(@"IO_PJT\Views\ScadaPouGenerationWindow.xaml");
             Check(win.Contains("Взять стили из библиотеки") && win.Contains("{Binding PouColorStylesStatus}"),
                 "F156: на вкладке «Параметры POU» есть кнопка палитры и строка состояния");
-            Check(AppInfo.Version == "1.73", $"F158: версия программы 1.72 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.74", $"F158: версия программы 1.72 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F156"), "F156: ТЗ дополнено пунктом F156");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F156"), "F156: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F156"), "F156: AI_SPEC описывает палитру стилей");
