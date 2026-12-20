@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Text;
 using System.Xml.Linq;
@@ -101,7 +101,7 @@ namespace IO_PJT.Smoke
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F160"), "F160: AI_SPEC описывает имя с «№»");
             Check(ReadRepoFile(@"IO_PJT\Help\manual.html").Contains("№_TenixClosedWindow"),
                 "F160: руководство пользователя называет стиль «№_TenixClosedWindow»");
-            Check(AppInfo.Version == "1.74", $"F160: версия программы 1.73 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.75", $"F160: версия программы 1.73 — {AppInfo.Version}");
         }
 
         /// <summary>Позиция последовательности байт в массиве (-1 — не найдено).</summary>

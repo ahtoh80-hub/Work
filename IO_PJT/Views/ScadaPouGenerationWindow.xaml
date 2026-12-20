@@ -62,6 +62,9 @@
                     <Button Content="Сформировать XML по перечню…" Command="{Binding GenerateXmlCommand}"
                             Width="240" FontWeight="SemiBold"
                             ToolTip="Файлы «Контроллер_Тип_Шаблон_N.xml»: раскладка по контроллерам и шаблонам библиотеки (только режим «Технологические объекты»)" />
+                    <Button Content="Код для вставки в POU (.txt)…" Command="{Binding GenerateClipboardCommand}"
+                            Width="230" Margin="6,0,0,0"
+                            ToolTip="F163: те же POU, но в формате копирования схемы SCADA (AGRAPH>> + BufScada, PageMode=4) — по .txt на каждый POU в выбранную папку. Откройте .txt, Ctrl+A / Ctrl+C и вставьте в открытый POU (Ctrl+V): после вставки объекты можно двигать, поэтому подписи удаётся поднять над блоками (импорт XML порядок слоёв не передаёт). F163.2: кириллица в .txt записана в ANSI-совместимом виде, как в образце заказчика, — в Блокноте она выглядит искажённой, это нормально; файл не пересохранять в другой кодировке, иначе текст пропадёт" />
                     <TextBlock Text="{Binding GenerationReport}" VerticalAlignment="Center" Margin="10,0,0,0"
                                FontSize="11" Foreground="#444444" TextWrapping="Wrap" MaxWidth="620" />
                 </WrapPanel>

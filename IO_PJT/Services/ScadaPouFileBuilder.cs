@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 using IO_PJT.Models;
 
@@ -79,11 +82,60 @@ namespace IO_PJT.Services
         public override string ToString() => Id + " " + Info;
     }
 
+    /// <summary>F163: POU в формате КОПИРОВАНИЯ схемы SCADA — текст, который вставляется в
+    /// открытый POU по Ctrl+V (<c>AGRAPH>></c> + <c>&lt;BufScada&gt;</c>, <c>Common PageMode="4"
+    /// PageID</c>, без обёртки <c>POUS/OnePOU/PARAMS</c>). Формат снят с выгрузки заказчика
+    /// <c>1000_D_SC_B03_2_DVG_v2_DVG0033_1.txt</c>: те же блоки/связи/графика, что и в нашем
+    /// <c>.xml</c>; <c>ISACARDSINFO</c>/<c>ISAOBJSINFO</c> — только по этому POU.
+    /// F163.1: цвета объектов записаны ЛИТЕРАЛАМИ (<see cref="ScadaPouFileBuilder.ResolveColorStyleRefs"/>),
+    /// а раздел <c>COLORSTYLES</c> пуст: при вставке из буфера SCADA не сопоставляет стили по имени
+    /// и не создаёт их (в отличие от импорта <c>.xml</c>), а ищет ID в палитре ПРОЕКТА, где нумерация
+    /// другая (в библиотеке «№_TenixClosedWindow» — ID 160, в проекте заказчика — 180). Со ссылкой на
+    /// библиотечный стиль SCADA писала «Ошибка определения BrushColor. Имя стиля не определено».
+    /// Смысл: после ручной вставки объекты можно двигать средствами редактора SCADA, поэтому
+    /// подписи удаётся поднять над блоками FBD — импорт POU-файла порядок слоёв не передаёт (F161.1).</summary>
+    public sealed class ScadaPouClipboardPou
+    {
+        /// <summary>Имя POU в библиотеке SCADA (<c>OnePOU/@NAME</c>) — его открывают для вставки.</summary>
+        public string PouName { get; set; } = "";
+
+        /// <summary>Имя файла <c>.txt</c> (<see cref="ScadaPouFileBuilder.ClipboardFileName"/>).</summary>
+        public string FileName { get; set; } = "";
+
+        /// <summary>Номер .xml-файла группы, к которому относится POU (1, 2, …).</summary>
+        public int FileSeq { get; set; }
+
+        /// <summary>Номер POU внутри .xml-файла (1, 2, …).</summary>
+        public int PouIndex { get; set; }
+
+        /// <summary>ID страницы POU (<c>OnePOU/@ID</c>) — он же <c>Common/@PageID</c>.</summary>
+        public long PageId { get; set; }
+
+        /// <summary>Готовый текст: префикс <c>AGRAPH&gt;&gt;</c>, декларация, <c>&lt;BufScada&gt;</c>, CRLF.</summary>
+        public string Text { get; set; } = "";
+
+        public int BlockCount { get; set; }
+        public int LinkCount { get; set; }
+        public int PrimCount { get; set; }
+        public int CardCount { get; set; }
+
+        public string Summary =>
+            $"{PouName}: блоков {BlockCount}, связей {LinkCount}, подписей {PrimCount}, " +
+            $"карточек {CardCount} (PageID {PageId}, {FileName})";
+
+        public override string ToString() => Summary;
+    }
+
     /// <summary>F154: результат сборки POU по перечню тех.объектов — файлы, предупреждения и
     /// счётчики (POU, экземпляры/марки, блоки, связи, подписи, карточки).</summary>
     public sealed class ScadaPouBuildOutput
     {
         public List<(string FileName, string Xml)> Files { get; } = new();
+
+        /// <summary>F163: те же POU, но в формате копирования схемы (<c>BufScada</c>) — по записи
+        /// на POU, для ручной вставки в редактор SCADA.</summary>
+        public List<ScadaPouClipboardPou> ClipboardPous { get; } = new();
+
         public List<string> Warnings { get; } = new();
         public int PouCount { get; set; }
 
@@ -133,6 +185,14 @@ namespace IO_PJT.Services
     /// координаты после ручных перемещений, изменённые вручную тексты подписей.</summary>
     public static class ScadaPouFileBuilder
     {
+        /// <summary>F163.2: в .NET (Core/5+) кодовые страницы вроде Windows-1251 доступны только после
+        /// регистрации провайдера — иначе <c>Encoding.GetEncoding(1251)</c> бросает
+        /// <c>NotSupportedException</c> и сборка кодов вставки падает. Регистрируем один раз на класс.</summary>
+        static ScadaPouFileBuilder()
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        }
+
         /// <summary>Разделитель сегментов классификатора в выгрузке SCADA — символ 0x08.
         /// В XML его записать напрямую нельзя (недопустимый символ), поэтому при сериализации
         /// он заменяется плейсхолдером, а после — обратно.</summary>
@@ -141,6 +201,28 @@ namespace IO_PJT.Services
         /// <summary>Плейсхолдер разделителя в XML (символ области частного использования BMP:
         /// допустим в XML и не встречается в данных).</summary>
         public const string PathSeparatorPlaceholder = "\uE000";
+
+        /// <summary>F163: префикс текста, который SCADA кладёт в буфер при копировании схемы
+        /// POU («AGRAPH&gt;&gt;» — без перевода строки перед декларацией XML; иначе редактор не
+        /// распознаёт вставляемый фрагмент).</summary>
+        public const string ClipboardPrefix = "AGRAPH>>";
+
+        /// <summary>F163: <c>Common/@PageMode</c> кадра копирования — 4 (страница FBD-схемы POU),
+        /// как в выгрузке заказчика.</summary>
+        public const int ClipboardPageMode = 4;
+
+        /// <summary>F163: расширение файла с кодом для вставки (текст, ручное копирование).</summary>
+        public const string ClipboardExtension = ".txt";
+
+        /// <summary>F163: служебный файл-оглавление в папке кодов вставки (POU → файл → счётчики).</summary>
+        public const string ClipboardIndexFileName = "_index.txt";
+
+        /// <summary>F163.2: кодовая страница, которой редактор SCADA переводит буфер обмена в
+        /// байты при вставке (Delphi-приложение читает буфер как ANSI). Поэтому кириллица в
+        /// <c>.txt</c> пишется так же, как в образце заказчика: «Стат» → «РЎС‚Р°С‚». При обычной
+        /// (правильной) записи ANSI-шаг даёт байты, не являющиеся UTF-8, и SCADA заменяет ВСЕ
+        /// не-ASCII символы на «?»: «DVG_v2.????. ??? 9 - ???????;» при целых рамках и латинице.</summary>
+        public const int ClipboardAnsiCodePage = 1251;
 
         /// <summary>Имена встроенных блоков (GROBJTYPE 35, у них пустой TYPENAME) по IsaObjId.
         /// Значения сняты с выгрузок SCADA заказчика (Work\_Шаблоны, Work\OUT): -1 «*»,
@@ -219,8 +301,14 @@ namespace IO_PJT.Services
                         foreach (var e in chunks[i])
                             if (e.Template != null && !fileTemplates.Contains(e.Template))
                                 fileTemplates.Add(e.Template);
-                    string xml = BuildDocument(pous, fileTemplates, cards, isaInfos, gs, output, catalog);
+                    // F163: палитра считается ОДИН раз и передаётся и в .xml, и в коды вставки
+                    var colorStyles = BuildColorStyles(gs, catalog, fileTemplates, output);
+                    string xml = BuildDocument(pous, cards, isaInfos, gs, output, colorStyles);
                     output.Files.Add((group.BaseFileName + "_" + seq + ".xml", xml));
+                    // F163: те же POU — в формате копирования схемы (вставка в открытый POU по Ctrl+V)
+                    for (int k = 0; k < pous.Count; k++)
+                        output.ClipboardPous.Add(BuildClipboardPou(pous[k], group.BaseFileName, seq, k + 1,
+                            cards, isaInfos, colorStyles, output.Warnings, gs));
                     output.PouCount += pous.Count;
                     foreach (var card in cards) allCards.Add(card.Id);
                 }
@@ -708,9 +796,9 @@ namespace IO_PJT.Services
 
         // ================== документ ==================
 
-        private static string BuildDocument(IEnumerable<XElement> pous, IEnumerable<ScadaLibraryTemplate>? templates,
+        private static string BuildDocument(IEnumerable<XElement> pous,
             List<ScadaPouCard> cards, SortedDictionary<long, (string Info, string LibName)> isaInfos,
-            ScadaPouGenSettings s, ScadaPouBuildOutput output, ScadaLibraryCatalog? catalog = null)
+            ScadaPouGenSettings s, ScadaPouBuildOutput output, XElement? colorStyles)
         {
             var root = new XElement("BufScadaPOUS",
                 new XElement("Common",
@@ -723,9 +811,7 @@ namespace IO_PJT.Services
                     new XAttribute("ResuorceID", s.ResourceId ?? "")),
                 new XElement("POUS", pous));
 
-            var colorStyles = BuildColorStyles(s, catalog, templates, output);
             if (colorStyles != null) root.Add(colorStyles);
-
             if (isaInfos.Count > 0)
                 root.Add(new XElement("ISAOBJSINFO", isaInfos.Select(kv =>
                     new XElement("rec",
@@ -763,6 +849,234 @@ namespace IO_PJT.Services
             return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n" + body;
         }
 
+        // ================== F163: код для вставки в POU (BufScada) ==================
+
+        /// <summary>F163: собрать текст «как из буфера обмена SCADA» для одного POU: корень
+        /// <c>&lt;BufScada&gt;</c> с <c>Common PageMode="4" PageID=ID POU</c>, затем <c>ISAGraf</c>
+        /// (блоки/связи как есть), <c>GrObj</c> (F163.1: ссылки на стили заменены литеральными
+        /// цветами — см. <see cref="ResolveColorStyleRefs"/>), пустой <c>COLORSTYLES</c> и только
+        /// по этому POU <c>ISAOBJSINFO</c>/<c>ISACARDSINFO</c>. Обёртки <c>POUS/OnePOU/PARAMS</c> нет:
+        /// страница-приёмник уже открыта в SCADA, её имя и размер остаются своими (так же устроена
+        /// выгрузка заказчика <c>…DVG0033_1.txt</c>).</summary>
+        private static ScadaPouClipboardPou BuildClipboardPou(XElement pou, string baseFileName, int fileSeq,
+            int pouIndex, List<ScadaPouCard> cards,
+            SortedDictionary<long, (string Info, string LibName)> isaInfos, XElement? colorStyles,
+            ICollection<string>? warnings, ScadaPouGenSettings s)
+        {
+            string pouName = ((string?)pou.Attribute("NAME") ?? "").Trim();
+            long pageId = LongAttrOrZero(pou, "ID");
+            var isaGraf = pou.Element("ISAGraf");
+            var blocks = isaGraf?.Element("Blocks")?.Elements("Block").ToList() ?? new List<XElement>();
+            var links = isaGraf?.Element("Links")?.Elements("Link").ToList() ?? new List<XElement>();
+            var gotos = isaGraf?.Element("Gotos");
+            var prims = pou.Element("GrObj")?.Elements("OnePrim").ToList() ?? new List<XElement>();
+
+            // «Только используемое»: карточки и объекты состава — по ссылкам блоков (цвета
+            // объектов пишутся литералами, палитра в кадре не нужна — см. F163.1 ниже)
+            var usedCards = new HashSet<long>();
+            var usedIsa = new HashSet<long>();
+            foreach (var block in blocks)
+            {
+                var par = block.Element("Params");
+                long cardId = LongAttrOrZero(par, "cardId");
+                if (cardId > 0) usedCards.Add(cardId);
+                long isaId = LongAttrOrZero(par, "IsaObjId");
+                if (isaId != 0) usedIsa.Add(isaId);
+            }
+
+
+            var root = new XElement("BufScada",
+                new XElement("Common",
+                    new XAttribute("VER", s.FileVersion ?? ""),
+                    new XAttribute("PageMode", ClipboardPageMode),
+                    new XAttribute("PageID", pageId),
+                    new XAttribute("Project", s.Project ?? ""),
+                    new XAttribute("isCut", "false"),
+                    new XAttribute("isFFB", "false"),
+                    new XAttribute("ControllerTypeName", s.ControllerTypeName ?? ""),
+                    new XAttribute("ControllerID", s.ControllerId ?? ""),
+                    new XAttribute("ResuorceID", s.ResourceId ?? "")),
+                new XElement("ISAGraf",
+                    new XElement("Blocks", blocks.Select(b => new XElement(b))),
+                    gotos != null ? new XElement(gotos) : new XElement("Gotos"),
+                    new XElement("Links", links.Select(l => new XElement(l)))),
+                new XElement("GrObj", prims.Select(p => new XElement(p))));
+
+            // F163.1: цвета объектов — ЛИТЕРАЛАМИ из палитры, а не ссылками 0x20000000|(ID−1).
+            // Вставка из буфера, в отличие от импорта файла, стили по ИМЕНИ не сопоставляет и ищет
+            // их по ID в палитре ПРОЕКТА: «№_TenixClosedWindow» в библиотеке — ID 160, в проекте
+            // заказчика — 180, поэтому ссылка 536871071 давала «Ошибка определения BrushColor.
+            // Имя стиля не определено» даже при полной палитре в кадре. Цвет стиля статический,
+            // поэтому литерал рисуется так же, но не зависит от нумерации стилей проекта.
+            ResolveColorStyleRefs(root, colorStyles, warnings);
+
+            // раздел остаётся (порядок как в образце заказчика), но ПУСТЫМ: ссылок на стили в кадре
+            // нет, а записи палитры библиотеки в проекте не разрешаются
+            root.Add(new XElement("COLORSTYLES"));
+
+            if (usedIsa.Count > 0)
+            {
+                var isaUsed = isaInfos.Where(kv => usedIsa.Contains(kv.Key)).ToList();
+                if (isaUsed.Count > 0)
+                    root.Add(new XElement("ISAOBJSINFO", isaUsed.Select(kv =>
+                        new XElement("rec",
+                            new XAttribute("ID", kv.Key),
+                            new XAttribute("Info", kv.Value.Info),
+                            new XAttribute("LibName", kv.Value.LibName)))));
+            }
+
+            var cardList = cards
+                .Where(c => usedCards.Contains(c.Id))
+                .GroupBy(c => c.Id)
+                .Select(g => g.First())
+                .OrderBy(c => c.Info, StringComparer.Ordinal)
+                .ThenBy(c => c.Id)
+                .ToList();
+            if (cardList.Count > 0)
+                root.Add(new XElement("ISACARDSINFO", cardList.Select(c =>
+                    new XElement("rec",
+                        new XAttribute("ID", c.Id),
+                        new XAttribute("Info", c.Info),
+                        new XAttribute("IsRetain", c.IsRetain),
+                        new XAttribute("Name", c.Name),
+                        new XAttribute("SSize", c.SSize),
+                        new XAttribute("KLPath", ToPlaceholder(c.KLPath))))));
+
+            return new ScadaPouClipboardPou
+            {
+                PouName = pouName,
+                FileName = ClipboardFileName(baseFileName, fileSeq, pouIndex, pouName),
+                FileSeq = fileSeq,
+                PouIndex = pouIndex,
+                PageId = pageId,
+                Text = FormatClipboardText(root, warnings),
+                BlockCount = blocks.Count,
+                LinkCount = links.Count,
+                PrimCount = prims.Count,
+                CardCount = cardList.Count
+            };
+        }
+
+        /// <summary>F163: имя файла кода вставки — «База_N_MM_ИмяPOU.txt», где «База» — имя группы
+        /// «Контроллер_Тип_Шаблон», N — номер .xml-файла группы, MM — номер POU в файле (два знака),
+        /// «ИмяPOU» — имя POU по правилу F37 (пробелы и запрещённые символы → «_»). Имя POU в имени
+        /// файла нужно потому, что после вставки открывают именно этот POU.</summary>
+        public static string ClipboardFileName(string? baseFileName, int fileSeq, int pouIndex, string? pouName)
+        {
+            string b = ScadaPouObjectService.SafeFilePart(baseFileName, "POU");
+            string p = ScadaPouObjectService.SafeFilePart(pouName, "POU");
+            if (p.Length > 60) p = p.Substring(0, 60);
+            string name = b + "_" + Math.Max(1, fileSeq).ToString(CultureInfo.InvariantCulture) + "_" +
+                          Math.Max(1, pouIndex).ToString("00", CultureInfo.InvariantCulture) + "_" + p;
+            if (name.Length > 150) name = name.Substring(0, 150);
+            name = name.TrimEnd('_', '.', ' ');
+            return name + ClipboardExtension;
+        }
+
+        /// <summary>F163.2: строка в том виде, в каком её должен содержать <c>.txt</c>: перевод буфера
+        /// в ANSI (<see cref="ClipboardAnsiCodePage"/>) и обратный разбор как UTF-8 возвращают
+        /// исходный текст. Т.е. <c>ToClipboardAnsi(s)</c> = <c>CP1251.GetString(UTF8.GetBytes(s))</c>:
+        /// «Защита» → «Р—Р°С‰РёС‚Р°» — ровно так записан образец заказчика.</summary>
+        public static string ToClipboardAnsi(string? text)
+        {
+            string src = text ?? "";
+            return src.Length == 0 ? "" : ClipboardAnsiEncoding.GetString(Encoding.UTF8.GetBytes(src));
+        }
+
+        /// <summary>F163.2: что увидит SCADA — обратное к <see cref="ToClipboardAnsi"/>:
+        /// ANSI-байты строки разбираются как UTF-8. Должно в точности совпасть с текстом
+        /// <c>.xml</c> (кроме цветов, F163.1).</summary>
+        public static string FromClipboardAnsi(string? text)
+        {
+            string src = text ?? "";
+            return src.Length == 0 ? "" : Encoding.UTF8.GetString(ClipboardAnsiEncoding.GetBytes(src));
+        }
+
+        /// <summary>F163.2: кодовая страница буфера обмена SCADA (Windows-1251).</summary>
+        private static Encoding ClipboardAnsiEncoding => Encoding.GetEncoding(ClipboardAnsiCodePage);
+
+        /// <summary>F163: сериализация кадра копирования — префикс <c>AGRAPH&gt;&gt;</c> без перевода
+        /// строки, декларация UTF-8, отступы 2 пробела, ТОЛЬКО CRLF, реальный байт 0x08 в KLPath,
+        /// без BOM и без плейсхолдера разделителя (текст предназначен для вставки, а не для файла).
+        /// F163.2: тело кадра переводится в ANSI-совместимый вид (<see cref="ToClipboardAnsi"/>) —
+        /// иначе кириллица после вставки становится «?».</summary>
+        public static string FormatClipboardText(XElement root, ICollection<string>? warnings = null)
+        {
+            var settings = new XmlWriterSettings
+            {
+                Indent = true,
+                IndentChars = "  ",
+                NewLineChars = "\r\n",
+                NewLineHandling = NewLineHandling.None,
+                OmitXmlDeclaration = true,
+                CheckCharacters = false
+            };
+            var sb = new StringBuilder();
+            using (var writer = XmlWriter.Create(sb, settings)) root.Save(writer);
+            string body = sb.ToString()
+                .Replace(PathSeparatorPlaceholder, GroupSeparator.ToString())
+                .Replace(" />", "/>");
+            // редактор SCADA ждёт CRLF (в образце заказчика — только CRLF), голых LF не оставляем
+            body = body.Replace("\r\n", "\n").Replace("\n", "\r\n");
+
+            // F163.2: SCADA переводит буфер в ANSI и разбирает байты как UTF-8 — пишем кириллицу
+            // в том же «двойном» виде, что и образец заказчика, иначе все не-ASCII символы → «?»
+            string clipboard = ToClipboardAnsi(body);
+            if (!string.Equals(FromClipboardAnsi(clipboard), body, StringComparison.Ordinal))
+                warnings?.Add("F163.2: в тексте есть символы вне CP1251 — после вставки они станут «?» " +
+                              "(проверьте подписи: допустимы кириллица, «»№, тире, латиница)");
+
+            return ClipboardPrefix + "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n" + clipboard + "\r\n";
+        }
+
+        /// <summary>F163: записать коды вставки в папку — по файлу на POU (UTF-8 БЕЗ BOM, CRLF)
+        /// плюс <c>_index.txt</c> с соответствием «POU → файл → счётчики». Возвращает число
+        /// записанных файлов POU (оглавление не считается). F163.2: кириллица в файле уже
+        /// в ANSI-совместимом виде (см. <see cref="ToClipboardAnsi"/>), оглавление — обычным UTF-8.</summary>
+        public static int WriteClipboardFiles(string? dir, IReadOnlyList<ScadaPouClipboardPou>? pous)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || pous == null || pous.Count == 0) return 0;
+            Directory.CreateDirectory(dir);
+            var encoding = new UTF8Encoding(false);
+            int written = 0;
+            foreach (var pou in pous)
+            {
+                if (string.IsNullOrWhiteSpace(pou.FileName)) continue;
+                File.WriteAllText(Path.Combine(dir, pou.FileName), pou.Text ?? "", encoding);
+                written++;
+            }
+            File.WriteAllText(Path.Combine(dir, ClipboardIndexFileName), ClipboardIndexText(pous), encoding);
+            return written;
+        }
+
+        /// <summary>F163: оглавление папки кодов вставки (колонки через табуляцию — открывается
+        /// в Excel и читается глазами).</summary>
+        public static string ClipboardIndexText(IReadOnlyList<ScadaPouClipboardPou>? pous)
+        {
+            var list = pous ?? (IReadOnlyList<ScadaPouClipboardPou>)Array.Empty<ScadaPouClipboardPou>();
+            var sb = new StringBuilder();
+            sb.Append("F163: код для вставки в POU (формат копирования SCADA: ")
+              .Append(ClipboardPrefix).Append(" + BufScada, PageMode=")
+              .Append(ClipboardPageMode.ToString(CultureInfo.InvariantCulture)).Append(")\r\n");
+            sb.Append("Сформировано: ")
+              .Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture))
+              .Append("\r\n");
+            // F163.2: предупреждение для того, кто откроет папку
+            sb.Append("ВНИМАНИЕ: кириллица в .txt записана в ANSI-совместимом виде (как в образце SCADA) —\r\n")
+              .Append("в Блокноте она выглядит искажённой, это нормально. Файл НЕ пересохранять в другой\r\n")
+              .Append("кодировке: откройте .txt, Ctrl+A / Ctrl+C и вставьте в открытый POU (Ctrl+V).\r\n");
+            sb.Append("POU\tФайл\tБлоков\tСвязей\tПодписей\tКарточек\tPageID\tСимволов\r\n");
+            foreach (var p in list)
+                sb.Append(p.PouName ?? "").Append('\t').Append(p.FileName ?? "").Append('\t')
+                  .Append(p.BlockCount.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(p.LinkCount.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(p.PrimCount.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(p.CardCount.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(p.PageId.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append((p.Text ?? "").Length.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+            return sb.ToString();
+        }
+
         // ================== F156: цветовые стили (COLORSTYLES) ==================
 
         /// <summary>F156: ID стиля по значению <c>PENCOLOR</c>/<c>BRUSHCOLOR</c>:
@@ -774,6 +1088,63 @@ namespace IO_PJT.Services
             long id = (long)value - ColorStyleRefBase + 1;
             return id > 0 && id <= 100000 ? (int)id : null;
         }
+
+        /// <summary>F163.1: заменить в кадре <c>BufScada</c> (графика <c>GrObj</c>, блоки, связи)
+        /// ссылки на цветовые стили (<c>PenColor/BrushColor/GradColor = 0x20000000|(ID−1)</c>)
+        /// литеральными цветами из палитры. Нужно только КОДУ ВСТАВКИ: при вставке из буфера SCADA
+        /// стили по имени не сопоставляет и новых не создаёт (в отличие от импорта <c>.xml</c>, где
+        /// запись ищется по имени — F158/F160), а ищет ID в палитре ПРОЕКТА, нумерация которой другая
+        /// (библиотека: «№_TenixClosedWindow» — 160, проект заказчика — 180 → «Ошибка определения
+        /// BrushColor. Имя стиля не определено»). Цвет стиля статический, поэтому литерал рисуется
+        /// так же. В <c>.xml</c> ссылки остаются как есть. Возвращает число заменённых атрибутов;
+        /// стиль, которого нет в палитре, даёт <see cref="NoColorValue"/> и предупреждение.</summary>
+        public static int ResolveColorStyleRefs(XElement? grObj, XElement? colorStyles,
+            ICollection<string>? warnings = null)
+        {
+            if (grObj == null) return 0;
+            var palette = new Dictionary<int, int>();
+            if (colorStyles != null)
+                foreach (var rec in colorStyles.DescendantsAndSelf().Where(e =>
+                             string.Equals(e.Name.LocalName, "rec", StringComparison.OrdinalIgnoreCase)))
+                {
+                    long id = LongAttrOrZero(rec, "ID");
+                    if (id <= 0 || id > int.MaxValue || palette.ContainsKey((int)id)) continue;
+                    palette[(int)id] = (int)LongAttrOrZero(rec, "Color");
+                }
+
+            int replaced = 0;
+            foreach (var element in grObj.DescendantsAndSelf())
+                foreach (var attr in element.Attributes())
+                {
+                    string name = attr.Name.LocalName;
+                    if (!IsColorAttr(name) ||
+                        !int.TryParse(attr.Value, NumberStyles.Integer, CultureInfo.InvariantCulture,
+                            out int value))
+                        continue;
+                    int? styleId = ColorStyleIdOf(value);
+                    if (styleId == null) continue;
+                    if (palette.TryGetValue(styleId.Value, out int color))
+                    {
+                        attr.Value = color.ToString(CultureInfo.InvariantCulture);
+                    }
+                    else
+                    {
+                        attr.Value = NoColorValue.ToString(CultureInfo.InvariantCulture);
+                        warnings?.Add($"F163.1: цветовой стиль ID {styleId} ({name}) отсутствует в " +
+                                      "палитре — в коде вставки цвет снят («цвета нет»); добавьте " +
+                                      "<rec ID=… Name=… Color=…/> в «Цветовые стили»");
+                    }
+                    replaced++;
+                }
+            return replaced;
+        }
+
+        /// <summary>F163.1: атрибут цвета примитива — <c>PenColor</c>/<c>BrushColor</c>/<c>GradColor</c>
+        /// (в выгрузках SCADA — <c>PENCOLOR/BRUSHCOLOR/GRADCOLOR</c>).</summary>
+        private static bool IsColorAttr(string name) =>
+            string.Equals(name, "PenColor", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "BrushColor", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "GradColor", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>F156: разобрать записи палитры <c>&lt;rec ID Name Color/&gt;</c> — с обёрткой
         /// <c>&lt;COLORSTYLES&gt;</c> или без; записи без ID пропускаются, дубли ID — первая.</summary>
@@ -900,7 +1271,9 @@ namespace IO_PJT.Services
         /// поле настроек, палитра открытой библиотеки, затем недостающие стили, на которые есть
         /// реальные ссылки (<see cref="DefaultColorStyles"/>; F158 — с полным проектным именем
         /// стиля, чтобы SCADA не создавала при импорте новый стиль). Раздел пишется ВСЕГДА, когда
-        /// палитра непустая: без него SCADA не разрешает ссылки <c>0x20000000|…</c> и красит красным.</summary>
+        /// палитра непустая: без него SCADA не разрешает ссылки <c>0x20000000|…</c> и красит красным.
+        /// F163.1: это относится к <c>.xml</c> (импорт сопоставляет стили по имени); в коде вставки
+        /// цвета литеральные и раздел пуст — см. <see cref="ResolveColorStyleRefs"/>.</summary>
         private static XElement? BuildColorStyles(ScadaPouGenSettings s, ScadaLibraryCatalog? catalog,
             IEnumerable<ScadaLibraryTemplate>? templates, ScadaPouBuildOutput output)
         {
@@ -1022,9 +1395,9 @@ namespace IO_PJT.Services
             element.Attributes().FirstOrDefault(a =>
                 string.Equals(a.Name.LocalName, name, StringComparison.OrdinalIgnoreCase))?.Value;
 
-        /// <summary>Числовой атрибут элемента (нет/нечисло — 0).</summary>
-        private static long LongAttrOrZero(XElement element, string name) =>
-            long.TryParse((AttrOrNull(element, name) ?? "").Trim(), NumberStyles.Integer,
+        /// <summary>Числовой атрибут элемента (нет элемента/атрибута/нечисло — 0).</summary>
+        private static long LongAttrOrZero(XElement? element, string name) =>
+            element != null && long.TryParse((AttrOrNull(element, name) ?? "").Trim(), NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out long value) ? value : 0;
 
         private static string ToPlaceholder(string path) =>

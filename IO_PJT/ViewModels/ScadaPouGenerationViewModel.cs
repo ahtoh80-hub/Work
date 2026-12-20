@@ -42,6 +42,9 @@ namespace IO_PJT.ViewModels
                 () => Catalog != null && (SelectedTemplate != null || SelectedTechObject != null));
             GenerateXmlCommand = new RelayCommand(GenerateXmlFiles,
                 () => Catalog != null && TechObjectRows.Count > 0 && !IsIoListMode);
+            // F163: тот же POU, но в формате копирования схемы SCADA — .txt для ручной вставки
+            GenerateClipboardCommand = new RelayCommand(GenerateClipboardFiles,
+                () => Catalog != null && TechObjectRows.Count > 0 && !IsIoListMode);
             FillTypnoCommand = new RelayCommand(FillTypnoFromTypnoTable, () => _services != null);
             SaveTypnoCommand = new RelayCommand(SaveTypnoMap, () => _pouObjects != null);
             SavePouSettingsCommand = new RelayCommand(SavePouSettings, () => _pouObjects != null);
@@ -82,6 +85,10 @@ namespace IO_PJT.ViewModels
         public RelayCommand ResetObjectsCommand { get; }
         public RelayCommand ShowPouPreviewCommand { get; }
         public RelayCommand GenerateXmlCommand { get; }
+
+        /// <summary>F163: коды для ручной вставки в POU — .txt на каждый POU в формате копирования
+        /// схемы SCADA (<c>AGRAPH&gt;&gt;</c> + <c>BufScada</c>), папка выбирается диалогом.</summary>
+        public RelayCommand GenerateClipboardCommand { get; }
         public RelayCommand FillTypnoCommand { get; }
         public RelayCommand SaveTypnoCommand { get; }
 
@@ -1427,6 +1434,86 @@ namespace IO_PJT.ViewModels
             catch (Exception ex)
             {
                 StatusText = "сбой генерации POU: " + ex.Message;
+            }
+        }
+
+        /// <summary>F163: коды для РУЧНОЙ вставки в POU — тот же план и та же сборка, что у XML, но
+        /// каждый POU пишется отдельным <c>.txt</c> в формате копирования схемы SCADA
+        /// (<c>AGRAPH&gt;&gt;</c> + <c>&lt;BufScada PageMode="4"&gt;</c>, только используемые
+        /// карточки/объекты состава; F163.1: цвета объектов — литералами из палитры, раздел
+        /// <c>COLORSTYLES</c> пуст, т.к. при вставке SCADA ищет стили по ID в палитре ПРОЕКТА).
+        /// Импорт POU-файла порядок слоёв не передаёт (F161.1), а вставленный фрагмент можно
+        /// двигать в редакторе — так подписи поднимаются над блоками FBD.</summary>
+        private void GenerateClipboardFiles()
+        {
+            if (IsIoListMode)
+            {
+                StatusText = "режим IO_LIST: коды вставки собираются из перечня тех.объектов — " +
+                             "переключите режим «Технологические объекты»";
+                return;
+            }
+            if (_catalog == null)
+            {
+                StatusText = "сначала откройте библиотеку типов SCADA";
+                return;
+            }
+            if (TechObjectRows.Count == 0)
+            {
+                StatusText = "откройте перечень технологических объектов (.xls/.xlsx, лист TEHOBJ)";
+                return;
+            }
+            var dlg = new Microsoft.Win32.OpenFolderDialog
+            {
+                Title = "F163: папка для кодов вставки в POU (по .txt на POU, формат копирования SCADA)"
+            };
+            if (dlg.ShowDialog() != true)
+            {
+                StatusText = "выбор папки отменён — коды вставки не записаны";
+                return;
+            }
+            try
+            {
+                var settings = CurrentSettings();
+                // F157: параметры POU по шаблонам — те же, что у генерации XML
+                var overrides = TemplateOverrides();
+                var plan = ScadaPouObjectService.BuildPlan(_catalog, TechObjectRows, settings, overrides);
+                foreach (var group in plan.Groups)
+                {
+                    var over = ScadaPouObjectService.TemplateSettingsOf(overrides, group.TemplateKey);
+                    if (over == null) continue;
+                    plan.Warnings.AddRange(over.Validate());
+                }
+                // F163: сборка одна и та же — берём готовые коды вставки из результата
+                var built = ScadaPouFileBuilder.Build(_catalog, plan, settings, overrides);
+                string dir = dlg.FolderName;
+                int written = ScadaPouFileBuilder.WriteClipboardFiles(dir, built.ClipboardPous);
+
+                // F143: проверка привязки карточек по тем же POU (в KLPath лежит 0x08 — убираем)
+                var audit = ScadaCardAuditService.Audit(
+                    built.Files.Select(f => (f.FileName, f.Xml.Replace("\b", ""))));
+                var report = new List<string>
+                {
+                    plan.Summary, built.Summary, $"папка: {dir}",
+                    $"кодов вставки: {written} (по .txt на POU, оглавление " +
+                    $"{ScadaPouFileBuilder.ClipboardIndexFileName})",
+                    audit.Summary
+                };
+                var warnings = plan.Warnings.Concat(built.Warnings).ToList();
+                if (warnings.Count > 0)
+                    report.Add("предупреждения: " + string.Join("; ", warnings.Take(10)) +
+                               (warnings.Count > 10 ? $" … всего {warnings.Count}" : ""));
+                if (audit.Errors.Count > 0)
+                    report.Add("ошибки карточек: " + string.Join("; ", audit.Errors.Take(3)));
+                GenerationReport = string.Join("; ", report);
+                StatusText = written > 0
+                    ? $"записано кодов вставки: {written} .txt ({built.Summary}) — откройте .txt, " +
+                      "Ctrl+A / Ctrl+C и вставьте в открытый POU (Ctrl+V); кириллица в .txt " +
+                      "записана ANSI-совместимо (в Блокноте выглядит искажённой — так и должно быть)"
+                    : $"коды вставки не сформированы: {built.Summary}";
+            }
+            catch (Exception ex)
+            {
+                StatusText = "сбой сборки кодов вставки: " + ex.Message;
             }
         }
 
