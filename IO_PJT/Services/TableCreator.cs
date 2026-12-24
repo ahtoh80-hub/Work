@@ -359,6 +359,27 @@ namespace IO_PJT.Services
                             "ADD COLUMN [DropCoveredLabels] TEXT(255)");
             }
 
+            // F164: правила правки шкал/уставок в XML тех. объектов (SCADA → «Обновление шкал
+            // и уставок…») и кэш каталога типов ISA (разбор IsaCard/@INITIALVALUE)
+            if (!tables.Contains(Schema.ScadaObjParamRulesTable))
+                Execute(Schema.CreateScadaObjParamRulesTable);
+            else
+            {
+                var opCols = new HashSet<string>(GetColumns(Schema.ScadaObjParamRulesTable),
+                    StringComparer.OrdinalIgnoreCase);
+                foreach (var (col, type) in new (string, string)[]
+                {
+                    ("Profile", "TEXT(255)"), ("Template", "TEXT(255)"), ("Param", "TEXT(255)"),
+                    ("Target", "TEXT(255)"), ("Source", "TEXT(30)"), ("Field", "TEXT(255)"),
+                    ("Literal", "MEMO"), ("DefaultValue", "TEXT(255)"),
+                    ("Enabled", "YESNO"), ("Priority", "LONG"), ("Note", "TEXT(255)")
+                })
+                    if (!opCols.Contains(col))
+                        Execute($"ALTER TABLE [{Schema.ScadaObjParamRulesTable}] ADD COLUMN [{col}] {type}");
+            }
+            if (!tables.Contains(Schema.ScadaIsaTypesTable))
+                Execute(Schema.CreateScadaIsaTypesTable);
+
             // F65: генерация экземпляров типовых алгоритмов — настройки, шаблоны, привязки,
             // таблица описаний TYPNO (создаётся только при отсутствии — в рабочих базах
             // уже заполнена, существующие строки не трогаются)

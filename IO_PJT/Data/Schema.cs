@@ -408,6 +408,44 @@ CREATE TABLE [{ScadaPouTemplateSettingsTable}] (
 
 
 
+        /// <summary>F164: правила «параметр шаблона SCADA → поле IO LIST / литерал / умолчание»
+        /// (окно «SCADA → Обновление шкал и уставок (XML тех. объектов)…»). Ключ профиль +
+        /// шаблон + параметр + цель; Enabled — галочка «менять этот параметр».</summary>
+        public const string ScadaObjParamRulesTable = "SCADA_TEHOBJ_PARAM_RULES";
+
+        /// <summary>DDL F164: правила правки параметров (Target: <c>Isa:Поле</c> /
+        /// <c>PARAM:Атрибут</c> / <c>Calc:Имя</c>; Source: IO_LIST/Литерал/По умолчанию/
+        /// Вычисление/Не менять; Literal — MEMO: структуры {Колонка} бывают длинными).</summary>
+        public static string CreateScadaObjParamRulesTable => $@"
+CREATE TABLE [{ScadaObjParamRulesTable}] (
+  ID COUNTER PRIMARY KEY,
+  [Profile] TEXT(255),
+  [Template] TEXT(255),
+  [Param] TEXT(255),
+  [Target] TEXT(255),
+  [Source] TEXT(30),
+  [Field] TEXT(255),
+  [Literal] MEMO,
+  [DefaultValue] TEXT(255),
+  [Enabled] YESNO,
+  [Priority] LONG,
+  [Note] TEXT(255)
+)";
+
+        /// <summary>F164: кэш каталога типов ISA (Kind: S — структура, T — тип блока;
+        /// Body — «поле:направление:тип:краткое;…»). Источник — файл TACSfbl или встроенный сид.</summary>
+        public const string ScadaIsaTypesTable = "SCADA_ISA_TYPES";
+
+        /// <summary>DDL F164: каталог типов ISA для разбора IsaCard/@INITIALVALUE.</summary>
+        public static string CreateScadaIsaTypesTable => $@"
+CREATE TABLE [{ScadaIsaTypesTable}] (
+  ID COUNTER PRIMARY KEY,
+  [Kind] TEXT(10),
+  [Name] TEXT(255),
+  [Body] MEMO
+)";
+
+
         /// <summary>F12: маппинг типов по умолчанию (раздел 2.5.4 спецификации;
         /// сидируется в SCADA_TYPE_MAP при создании пустой таблицы).</summary>
         public static readonly (string Source, string Target)[] DefaultScadaTypeMap =

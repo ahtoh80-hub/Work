@@ -114,6 +114,10 @@ namespace IO_PJT.ViewModels
         /// типов SCADA и перечень тех.объектов (TEHOBJ).</summary>
         public RelayCommand ScadaPouGenerationCommand { get; }
 
+        /// <summary>F164: обновление шкал и уставок в XML тех. объектов (SCADA → «Обновление
+        /// шкал и уставок (XML тех. объектов)…»).</summary>
+        public RelayCommand ScadaObjParamsCommand { get; }
+
         /// <summary>Хуки открытия дочерних окон (назначаются code-behind главного окна).
         /// F100: OpenImportWindow принимает DisplayName профиля-пресета (ImportTargets):
         /// пункт «Импорт IO LIST из Excel...» → IO_LIST, «Импорт Modbus_MAP из Excel...» → MODBUS_MAP.</summary>
@@ -128,6 +132,8 @@ namespace IO_PJT.ViewModels
         public Action? OpenScadaAlgoInstancesWindow { get; set; }
         /// <summary>F142: окно «Генерация технологических объектов на POU» (меню SCADA).</summary>
         public Action? OpenScadaPouGenerationWindow { get; set; }
+        /// <summary>F164: окно «Обновление шкал и уставок (XML тех. объектов)» (меню SCADA).</summary>
+        public Action? OpenScadaObjParamsWindow { get; set; }
         public Action? OpenHistoryWindow { get; set; }
         /// <summary>F146.1: пункт меню/кнопка «Аудит по полям» — открыть окно истории сразу
         /// с диалогом выгрузки «источник_Audit.xlsx» (строки сводки ведут на вкладки полей).</summary>
@@ -162,6 +168,8 @@ namespace IO_PJT.ViewModels
             ScadaAlgoInstancesCommand = new RelayCommand(() => OpenScadaAlgoInstancesWindow?.Invoke());
             // F142: генерация технологических объектов на POU (структура схем библиотеки)
             ScadaPouGenerationCommand = new RelayCommand(() => OpenScadaPouGenerationWindow?.Invoke());
+            // F164: обновление шкал и уставок в XML тех. объектов SCADA
+            ScadaObjParamsCommand = new RelayCommand(() => OpenScadaObjParamsWindow?.Invoke());
             HistoryCommand = new RelayCommand(() => OpenHistoryWindow?.Invoke());
             CreateTableCommand = new RelayCommand(() => OpenCreateTableDialog?.Invoke(_services.CurrentTable));
             NewPointCommand = new RelayCommand(

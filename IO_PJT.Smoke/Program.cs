@@ -103,6 +103,7 @@ namespace IO_PJT.Smoke
             RunTest("56. F160: имя доп-стиля ID 160 — «№», а не «N?»", Test56_F160StyleName);
             RunTest("57. F161: текст перекрытой подписи — только в безопасный блок", Test57_F161CoveredLabels);
             RunTest("58. F163: код для вставки в POU (.txt, формат копирования SCADA)", Test58_F163ClipboardPou);
+            RunTest("59. F164: шкалы и уставки в XML тех. объектов", Test59_F164ObjParams);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

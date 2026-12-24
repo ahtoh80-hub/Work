@@ -45,6 +45,9 @@
                 <Separator />
                 <MenuItem Header="Генерация технологических объектов на POU..." Command="{Binding ScadaPouGenerationCommand}"
                           ToolTip="Библиотека типов SCADA (экспорт .xml, SCADATA_VER 29) + перечень тех.объектов (.xls 97-2003/.xlsx, лист TEHOBJ): типы → шаблоны схем (TEMPLATES) → примитивы CONTENTS/grprim, связи FP/LP/PL, состав ISA и каналы; схема шаблона открывается в окне предпросмотра POU — F142, форматы — F148" />
+                <Separator />
+                <MenuItem Header="Обновление шкал и уставок (XML тех. объектов)..." Command="{Binding ScadaObjParamsCommand}"
+                          ToolTip="F164: обновление шкал (IN0/IN100), уставок (An/PAn/PAv/Av) и параметров аналоговых сигналов в выгруженном из SCADA XML тех. объектов: сопоставление по Марке с IO LIST, значения из Range_MIN/Range_MAX/LL/L/H/HH (формат чисел — как в IO LIST), умолчания для пустых, запись в IsaCard/@INITIALVALUE (порядок полей типа — каталог TACSfbl) и по галочкам в PARAM (S0/S100/M/ED_IZM); структура XML не меняется" />
             </MenuItem>
             <MenuItem Header="_Справка">
                 <MenuItem Header="Руководство пользователя (HTML)..." Click="HtmlHelp_Click"

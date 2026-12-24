@@ -34,6 +34,7 @@ namespace IO_PJT.Views
             _vm.OpenScadaModbusBlocksWindow = ShowScadaModbusBlocks;
             _vm.OpenScadaAlgoInstancesWindow = ShowScadaAlgoInstances;
             _vm.OpenScadaPouGenerationWindow = ShowScadaPouGeneration; // F142: библиотека SCADA + TEHOBJ
+            _vm.OpenScadaObjParamsWindow = ShowScadaObjParams; // F164: шкалы и уставки в XML
             _vm.OpenHistoryWindow = () => ShowHistory(false);
             _vm.OpenAuditExportWindow = () => ShowHistory(true); // F146.1: сразу диалог выгрузки по полям
             _vm.OpenDeletedArchiveWindow = ShowDeletedArchive; // F140: архив IO_LIST_DEL + восстановление
@@ -102,6 +103,16 @@ namespace IO_PJT.Views
                 preview.ShowDialog();
             };
             var window = new ScadaPouGenerationWindow { DataContext = vm, Owner = this };
+            window.ShowDialog();
+        }
+
+        /// <summary>F164: окно «Обновление шкал и уставок (XML тех. объектов)» — файл выгрузки
+        /// SCADA, правила по шаблонам, привязка к IO_LIST по Марке, превью и запись XML.
+        /// База данных не изменяется (кроме настроек/правил профиля).</summary>
+        private void ShowScadaObjParams()
+        {
+            var vm = new ScadaObjParamsViewModel(_vm.Services);
+            var window = new ScadaObjParamsWindow { DataContext = vm, Owner = this };
             window.ShowDialog();
         }
 

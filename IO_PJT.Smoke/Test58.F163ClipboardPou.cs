@@ -505,7 +505,7 @@ namespace IO_PJT.Smoke
             Check(win.Contains("GenerateClipboardCommand") && win.Contains("Код для вставки в POU"),
                 "F163: в окне генерации есть кнопка «Код для вставки в POU (.txt)…»");
 
-            Check(AppInfo.Version == "1.75", $"F163: версия программы 1.75 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.76", $"F163: версия программы 1.76 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F163"), "F163: ТЗ дополнено пунктом F163");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F163"), "F163: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F163"), "F163: AI_SPEC описывает код вставки");

@@ -274,7 +274,7 @@ namespace IO_PJT.Smoke
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F161"), "F161: AI_SPEC описывает правило");
             Check(ReadRepoFile(@"IO_PJT\Help\manual.html").Contains("F161"),
                 "F161: руководство пользователя описывает флаги подписей");
-            Check(AppInfo.Version == "1.75", $"F161: версия программы 1.74 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.76", $"F161: версия программы 1.76 — {AppInfo.Version}");
         }
 
         private static string Shorten57(string text) =>
