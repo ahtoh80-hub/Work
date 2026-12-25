@@ -106,55 +106,33 @@
                                                         Binding="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" />
                                 <DataGridTextColumn Header="Параметр (PARAMNAME)" Width="170"
                                                     Binding="{Binding Param, UpdateSourceTrigger=LostFocus}" />
-                                <DataGridComboBoxColumn Header="Куда" Width="140"
-                                                        SelectedItemBinding="{Binding Target, UpdateSourceTrigger=LostFocus}">
-                                    <DataGridComboBoxColumn.ElementStyle>
-                                        <Style TargetType="ComboBox">
-                                            <Setter Property="IsEditable" Value="True" />
-                                            <Setter Property="ItemsSource"
-                                                    Value="{Binding DataContext.TargetSuggestions, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
-                                        </Style>
-                                    </DataGridComboBoxColumn.ElementStyle>
-                                    <DataGridComboBoxColumn.EditingElementStyle>
-                                        <Style TargetType="ComboBox">
-                                            <Setter Property="IsEditable" Value="True" />
-                                            <Setter Property="ItemsSource"
-                                                    Value="{Binding DataContext.TargetSuggestions, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
-                                        </Style>
-                                    </DataGridComboBoxColumn.EditingElementStyle>
-                                </DataGridComboBoxColumn>
-                                <DataGridComboBoxColumn Header="Источник" Width="120"
-                                                        SelectedItemBinding="{Binding Source, UpdateSourceTrigger=LostFocus}">
-                                    <DataGridComboBoxColumn.ElementStyle>
-                                        <Style TargetType="ComboBox">
-                                            <Setter Property="ItemsSource"
-                                                    Value="{Binding DataContext.Sources, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
-                                        </Style>
-                                    </DataGridComboBoxColumn.ElementStyle>
-                                    <DataGridComboBoxColumn.EditingElementStyle>
-                                        <Style TargetType="ComboBox">
-                                            <Setter Property="ItemsSource"
-                                                    Value="{Binding DataContext.Sources, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
-                                        </Style>
-                                    </DataGridComboBoxColumn.EditingElementStyle>
-                                </DataGridComboBoxColumn>
-                                <DataGridComboBoxColumn Header="Поле IO LIST" Width="150"
-                                                        SelectedItemBinding="{Binding Field, UpdateSourceTrigger=LostFocus}">
-                                    <DataGridComboBoxColumn.ElementStyle>
-                                        <Style TargetType="ComboBox">
-                                            <Setter Property="IsEditable" Value="True" />
-                                            <Setter Property="ItemsSource"
-                                                    Value="{Binding DataContext.FieldNames, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
-                                        </Style>
-                                    </DataGridComboBoxColumn.ElementStyle>
-                                    <DataGridComboBoxColumn.EditingElementStyle>
-                                        <Style TargetType="ComboBox">
-                                            <Setter Property="IsEditable" Value="True" />
-                                            <Setter Property="ItemsSource"
-                                                    Value="{Binding DataContext.FieldNames, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
-                                        </Style>
-                                    </DataGridComboBoxColumn.EditingElementStyle>
-                                </DataGridComboBoxColumn>
+                                <DataGridTemplateColumn Header="Куда" Width="140">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox IsEditable="True"
+                                                      Text="{Binding Target, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                      ItemsSource="{Binding DataContext.TargetSuggestions, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Источник" Width="120">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox IsEditable="True"
+                                                      Text="{Binding Source, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                      ItemsSource="{Binding DataContext.Sources, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Поле IO LIST" Width="150">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox IsEditable="True"
+                                                      Text="{Binding Field, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                      ItemsSource="{Binding DataContext.FieldNames, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="Литерал / {Колонка}" Width="130"
                                                     Binding="{Binding Literal, UpdateSourceTrigger=LostFocus}" />
                                 <DataGridTextColumn Header="По умолчанию" Width="110"

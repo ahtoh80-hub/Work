@@ -507,8 +507,7 @@ namespace IO_PJT.ViewModels
                     StatusText = "Профиль по умолчанию удалить нельзя.";
                     return;
                 }
-                _s.ScadaObjParams.SaveRules(Array.Empty<ScadaObjParamRule>(), name);
-                _s.ScadaObjParams.SaveSettings(new ScadaObjParamSettings(), name);
+                _s.ScadaObjParams.DeleteProfileData(name);
                 Profiles.Remove(name);
                 SelectedProfile = ScadaTechObjectService.DefaultProfile;
                 StatusText = $"Профиль «{name}» удалён.";

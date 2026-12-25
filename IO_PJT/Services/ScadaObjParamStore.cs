@@ -117,6 +117,29 @@ namespace IO_PJT.Services
             return sb.ToString();
         }
 
+        /// <summary>Удалить данные профиля F164 (строка «ObjParam.Settings» и правила).</summary>
+        public void DeleteProfileData(string? profile)
+        {
+            if (string.IsNullOrEmpty(_dbPath)) return;
+            EnsureTables();
+            string effective = EffectiveProfile(profile);
+            using var cn = new OleDbConnection(DbProbe.ConnStrWithTimeout(_dbPath));
+            cn.Open();
+            using (var delSettings = new OleDbCommand(
+                $"DELETE FROM [{Schema.ScadaSettingsTable}] WHERE [Name] = ? AND [Profile] = ?", cn))
+            {
+                delSettings.CommandTimeout = DbProbe.TimeoutSeconds;
+                OleDbArgs.Add(delSettings, SettingsRowName);
+                OleDbArgs.Add(delSettings, effective);
+                delSettings.ExecuteNonQuery();
+            }
+            using var delRules = new OleDbCommand(
+                $"DELETE FROM [{Schema.ScadaObjParamRulesTable}] WHERE [Profile] = ?", cn);
+            delRules.CommandTimeout = DbProbe.TimeoutSeconds;
+            OleDbArgs.Add(delRules, effective);
+            delRules.ExecuteNonQuery();
+        }
+
         /// <summary>Сохранить настройки в профиль (строка «ObjParam.Settings» — заменяется).</summary>
         public void SaveSettings(ScadaObjParamSettings settings, string? profile = null)
         {
