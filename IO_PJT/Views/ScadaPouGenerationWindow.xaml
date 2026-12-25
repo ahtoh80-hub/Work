@@ -759,7 +759,75 @@
                     </DockPanel>
                 </TabItem>
 
+                <TabItem Header="Объединение на одном POU (F165)">
+                    <DockPanel Margin="4">
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <Button Content="Добавить правило" Command="{Binding AddMergeRuleCommand}"
+                                    Margin="0,0,6,4" Padding="8,1"
+                                    ToolTip="Новое правило: классификатор (например SAI1000-01R) задаётся в таблице" />
+                            <Button Content="Удалить" Command="{Binding RemoveMergeRuleCommand}"
+                                    Margin="0,0,6,4" Padding="8,1"
+                                    ToolTip="Удалить выбранное правило объединения" />
+                            <Button Content="Собрать из перечня" Command="{Binding FillMergeRulesCommand}"
+                                    Margin="0,0,6,4" Padding="8,1"
+                                    ToolTip="Добавить правила по всем классификаторам открытого перечня TEHOBJ (последний сегмент USERGROUP); новые правила выключены" />
+                            <Button Content="Сохранить параметры POU" Command="{Binding SavePouSettingsCommand}"
+                                    Margin="0,0,10,4" Padding="8,1" FontWeight="SemiBold"
+                                    ToolTip="Правила сохраняются вместе с параметрами POU в SCADA_TEHOBJ_SETTINGS (ключ Pou.MergeRules)" />
+                            <TextBlock Text="{Binding MergeRulesStatus}" VerticalAlignment="Center"
+                                       Foreground="#446" TextWrapping="Wrap" MaxWidth="560" />
+                        </WrapPanel>
+                        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" FontSize="11" Foreground="#666666"
+                                   Margin="0,0,0,6"
+                                   Text="Правило объединяет строки ОДНОГО классификатора (например [ВСЕ]\ПАЗ\EBSM\SAI1000-01R) в один POU, даже если строки ссылаются на РАЗНЫЕ шаблоны (ADR + AD3 + HLB, …_main + …_reserve). Строки группируются по общему признаку («Описание» = DISC): признак должен совпадать у объединяемых строк, пустое значение не объединяется. Порядок — подстроки марок через «;» (main;reserve): совпавшая строка встаёт на позицию, остальные идут в порядке таблицы. Раскладка: «Горизонтально» — объекты в ряд, «Вертикально» — друг под другом; страница POU растёт под раскладку. Объединённый POU пишется в файл «Контроллер_Объединенные_Классификатор_N.xml», имя POU по умолчанию — значение признака." />
+                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding MergeRuleHint}" TextWrapping="Wrap"
+                                   FontSize="11" Foreground="#1F4E79" Margin="0,4,0,0" />
+                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding MergeRulesSummary}" TextWrapping="Wrap"
+                                   FontSize="11" Foreground="#666666" Margin="0,4,0,0" />
+                        <DataGrid ItemsSource="{Binding MergeRules}" SelectedItem="{Binding SelectedMergeRule}"
+                                  AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="False"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal" Margin="0">
+                            <DataGrid.Columns>
+                                <DataGridCheckBoxColumn Header="Объединять"
+                                                        Binding="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}"
+                                                        Width="90" />
+                                <DataGridTextColumn Header="Классификатор (USERGROUP)"
+                                                    Binding="{Binding Classifier, UpdateSourceTrigger=PropertyChanged}"
+                                                    Width="210" />
+                                <DataGridTemplateColumn Header="Раскладка" Width="130">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox ItemsSource="{Binding DataContext.MergeLayouts, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      SelectedItem="{Binding Layout, UpdateSourceTrigger=PropertyChanged}"
+                                                      BorderThickness="0" Background="Transparent" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Признак объединения" Width="190">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox ItemsSource="{Binding DataContext.MergeKeyFieldOptions, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      SelectedValue="{Binding KeyField, UpdateSourceTrigger=PropertyChanged}"
+                                                      SelectedValuePath="Code" DisplayMemberPath="Title"
+                                                      BorderThickness="0" Background="Transparent" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Порядок (main;reserve)"
+                                                    Binding="{Binding Order, UpdateSourceTrigger=PropertyChanged}"
+                                                    Width="170" />
+                                <DataGridTextColumn Header="Объектов в POU (0 — все)"
+                                                    Binding="{Binding CapPerPouText, UpdateSourceTrigger=PropertyChanged}"
+                                                    Width="110" />
+                                <DataGridTextColumn Header="Строк → POU" Binding="{Binding PreviewText}"
+                                                    IsReadOnly="True" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                </TabItem>
+
             </TabControl>
+
 
 
 

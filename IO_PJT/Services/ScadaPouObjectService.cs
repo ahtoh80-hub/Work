@@ -259,7 +259,10 @@ namespace IO_PJT.Services
 
         /// <summary>F144: план генерации по перечню тех.объектов: для каждой строки шаблон
         /// берётся из поля «Шаблон», <c>{var}</c> заменяется Маркой; POU группируются по
-        /// контроллеру (поле «КОНТРОЛЛЕР») и шаблону библиотеки.</summary>
+        /// контроллеру (поле «КОНТРОЛЛЕР») и шаблону библиотеки.
+        /// F165: если для классификатора строки включено правило объединения, строки РАЗНЫХ
+        /// шаблонов с одинаковым значением общего признака (по умолчанию «Описание») собираются
+        /// в одну merged-группу и далее режутся на POU по ключу, а не по «марок на POU».</summary>
         public static ScadaPouGenResult BuildPlan(ScadaLibraryCatalog? catalog,
             IEnumerable<ScadaTechObjectRow>? rows, ScadaPouGenSettings? settings = null,
             IReadOnlyDictionary<string, ScadaPouTemplateSettings>? templateSettings = null)
@@ -267,10 +270,15 @@ namespace IO_PJT.Services
             var result = new ScadaPouGenResult();
             var global = settings ?? new ScadaPouGenSettings();
             result.InstancesPerPou = Math.Max(1, global.InstancesPerPou);
+            // F165: правила объединения — «Классификатор|1|Раскладка|Признак|Порядок|Объектов»
+            result.MergeRules.AddRange(ScadaPouMergeRule.ParseList(global.MergeRules, result.Warnings));
             var groups = new Dictionary<string, ScadaPouFileGroup>(StringComparer.OrdinalIgnoreCase);
+            var ruleHits = new Dictionary<ScadaPouMergeRule, int>();
+            int rowIndex = 0;
             foreach (var row in rows ?? Array.Empty<ScadaTechObjectRow>())
             {
                 result.RowCount++;
+                rowIndex++;
                 string marka = (row.Marka ?? "").Trim();
                 if (marka.Length == 0)
                 {
@@ -289,6 +297,54 @@ namespace IO_PJT.Services
 
                 var tpl = lookup.Template;
                 string controller = (row.PlcName ?? "").Trim();
+                // F165: объединение — первое включённое правило, подходящее классификатору строки
+                var mergeRule = ScadaPouMergeRule.Find(result.MergeRules, row.UserGroup);
+                string mergeKey = mergeRule != null ? mergeRule.KeyOf(row) : "";
+                if (mergeRule != null && mergeKey.Length == 0)
+                {
+                    result.Warnings.Add($"{marka}: пустой признак объединения «{mergeRule.KeyFieldTitle}» — " +
+                                        "строка собрана обычным POU (пустые значения не объединяются)");
+                    mergeRule = null;
+                }
+                if (mergeRule != null)
+                {
+                    string classifier = ScadaPouMergeRule.ClassifierOf(row.UserGroup);
+                    string mergeGroupKey = controller.ToUpperInvariant() + "||merge||" +
+                                           mergeRule.KeyField.ToUpperInvariant() + "||" +
+                                           classifier.ToUpperInvariant();
+                    if (!groups.TryGetValue(mergeGroupKey, out var merged))
+                    {
+                        merged = new ScadaPouFileGroup
+                        {
+                            Controller = controller,
+                            TemplateName = "Объединённые объекты",
+                            TemplateKey = ScadaPouFileGroup.MergeTemplateKey(classifier),
+                            IsMerged = true,
+                            MergeRule = mergeRule,
+                            Classifier = classifier,
+                            // F157: переопределения «по шаблону» к объединению не применяются —
+                            // действуют общие «Pou.*» плюс настройки правила
+                            Settings = EffectiveSettings(global, null)
+                        };
+                        merged.Settings!.InstanceLayout = mergeRule.EffectiveLayout;
+                        groups[mergeGroupKey] = merged;
+                        result.Groups.Add(merged);
+                    }
+                    merged.Entries.Add(new ScadaPouEntry
+                    {
+                        Marka = marka,
+                        Controller = controller,
+                        Template = tpl,
+                        Row = row,
+                        MergeKey = mergeKey,
+                        Classifier = classifier,
+                        RowIndex = rowIndex,
+                        OrderIndex = mergeRule.OrderIndexOf(row)
+                    });
+                    ruleHits[mergeRule] = ruleHits.TryGetValue(mergeRule, out int hits) ? hits + 1 : 1;
+                    result.RowsMerged++;
+                    continue;
+                }
                 string templateKey = ScadaPouObjectRules.TemplateKey(tpl.OwnerTypeName, tpl.Id);
                 string groupKey = controller.ToUpperInvariant() + "||" + templateKey;
                 if (!groups.TryGetValue(groupKey, out var group))
@@ -312,25 +368,75 @@ namespace IO_PJT.Services
                     Marka = marka,
                     Controller = controller,
                     Template = tpl,
-                    Row = row
+                    Row = row,
+                    Classifier = ScadaPouMergeRule.ClassifierOf(row.UserGroup),
+                    RowIndex = rowIndex
                 });
             }
+            // F165: строки merged-групп — по ключу объединения, затем по «Порядок» правила,
+            // затем по номеру строки перечня (устойчиво: одинаковые ключи сохраняют порядок таблицы)
+            foreach (var merged in result.Groups.Where(g => g.IsMerged))
+            {
+                merged.Entries.Sort((a, b) =>
+                {
+                    int c = string.Compare(a.MergeKey, b.MergeKey, StringComparison.OrdinalIgnoreCase);
+                    if (c != 0) return c;
+                    c = a.OrderIndex.CompareTo(b.OrderIndex);
+                    return c != 0 ? c : a.RowIndex.CompareTo(b.RowIndex);
+                });
+                string names = merged.TemplateNames;
+                if (names.Length > 0) merged.TemplateName = "Объединённые: " + ShortTemplates(names);
+                int singles = merged.Entries
+                    .GroupBy(e => e.MergeKey ?? "", StringComparer.OrdinalIgnoreCase)
+                    .Count(g => g.Count() == 1);
+                if (singles > 0)
+                    result.Warnings.Add($"{merged.Classifier}: ключей из одной строки — {singles} " +
+                                        "(объединять нечего, POU получает одну строку)");
+            }
+
             result.Groups.Sort((a, b) =>
             {
                 int c = string.Compare(a.Controller, b.Controller, StringComparison.OrdinalIgnoreCase);
+                if (c != 0) return c;
+                // объединённые группы — после обычных групп того же контроллера
+                c = a.IsMerged.CompareTo(b.IsMerged);
                 if (c != 0) return c;
                 c = string.Compare(a.OwnerTypeName, b.OwnerTypeName, StringComparison.OrdinalIgnoreCase);
                 if (c != 0) return c;
                 c = string.Compare(a.TemplateName, b.TemplateName, StringComparison.OrdinalIgnoreCase);
                 return c != 0 ? c : a.TemplateId.CompareTo(b.TemplateId);
             });
+            // F165: включённые правила, под которые не подошла ни одна строка (видно опечатку
+            // в классификаторе — молчаливое «не объединилось» ищут долго)
+            foreach (var rule in result.MergeRules.Where(r => r.IsActive))
+                if (!ruleHits.ContainsKey(rule))
+                    result.Warnings.Add($"F165: правило объединения «{rule.Classifier}» — подходящих " +
+                                        "строк в перечне нет (проверьте классификатор)");
             // F155: POU считается по N марок в одном POU (при 1 — как раньше: строка = POU);
-            // F157: N берётся из эффективных настроек группы (переопределение шаблона)
-            result.PouCount = result.Groups.Sum(g =>
-                ScadaPouFileGroup.PouCountOf(g.Entries.Count, g.InstancesPerPou));
-            result.InstancesSummary = InstancesSummaryOf(result.Groups, result.InstancesPerPou);
+            // F157: N берётся из эффективных настроек группы (переопределение шаблона);
+            // F165: merged-группа режется по ключу объединения, а не по N
+            result.PouCount = result.Groups.Sum(g => g.PouCountOfGroup());
+            result.MergedPouCount = result.Groups.Where(g => g.IsMerged).Sum(g => g.PouCountOfGroup());
+            result.InstancesSummary = InstancesSummaryOf(
+                result.Groups.Where(g => !g.IsMerged).ToList(), result.InstancesPerPou);
+            result.MergeSummary = result.MergeRules.Count == 0
+                ? ""
+                : result.RowsMerged == 0
+                    ? $"объединение: правил {result.MergeRules.Count}, строк не найдено"
+                    : $"объединение: строк {result.RowsMerged} → POU {result.MergedPouCount} " +
+                      $"(групп {result.Groups.Count(g => g.IsMerged)})";
             return result;
         }
+
+        /// <summary>F165: имена шаблонов merged-группы для названия группы (не больше трёх,
+        /// дальше «…» — иначе имя группы в сводке становится нечитаемым).</summary>
+        private static string ShortTemplates(string names)
+        {
+            var parts = (names ?? "").Split('+', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length <= 3) return string.Join("+", parts);
+            return string.Join("+", parts.Take(3)) + "…";
+        }
+
 
         /// <summary>F157: параметры шаблона по ключу «Тип|ID» (null — переопределений нет).</summary>
         public static ScadaPouTemplateSettings? TemplateSettingsOf(
@@ -705,8 +811,11 @@ namespace IO_PJT.Services
             "InstanceGapX", "InstanceGapY", "AutoGrowPage",
             "LinkNegative", "LinkUserEdit", "BuiltinNames", "ColorStyles", "CoveredLabelsInBlock",
             // F161: правило текста перекрытых подписей (блок с карточкой / не выводить)
-            "CoveredLabelsInCardBlocks", "DropCoveredLabels"
+            "CoveredLabelsInCardBlocks", "DropCoveredLabels",
+            // F165: правила объединения разных шаблонов одного классификатора на одном POU
+            "MergeRules"
         };
+
 
         /// <summary>F154: прочитать настройки генерации POU из базы (нет строк — значения по умолчанию).</summary>
         public ScadaPouGenSettings LoadGenSettings()
@@ -843,8 +952,12 @@ namespace IO_PJT.Services
                 case "DropCoveredLabels":
                     s.DropCoveredLabels = ParseBoolSetting(value, s.DropCoveredLabels);
                     break;
+                case "MergeRules":
+                    s.MergeRules = value ?? "";
+                    break;
             }
         }
+
 
         private static string ReadGenSetting(ScadaPouGenSettings s, string key) => key switch
         {
@@ -878,6 +991,7 @@ namespace IO_PJT.Services
             "CoveredLabelsInBlock" => s.CoveredLabelsInBlock ? "1" : "0",
             "CoveredLabelsInCardBlocks" => s.CoveredLabelsInCardBlocks ? "1" : "0",
             "DropCoveredLabels" => s.DropCoveredLabels ? "1" : "0",
+            "MergeRules" => s.MergeRules ?? "",
             _ => ""
         };
 
@@ -1313,6 +1427,17 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", c
         /// <summary>Значение <c>Link/@UserEdit</c> для новых связей (в выгрузке SCADA — false).</summary>
         public bool LinkUserEdit { get; set; }
 
+        // ================== F165: объединение разных шаблонов одного классификатора ==================
+
+        /// <summary>Правила объединения строк одного классификатора на одном POU (даже если строки
+        /// ссылаются на разные шаблоны), по строке на правило:
+        /// <c>Классификатор|1|Горизонтально|DISC|main;reserve|0</c> — «включено», раскладка,
+        /// признак объединения, порядок (подстроки марок), объектов в POU. Хранится в
+        /// SCADA_TEHOBJ_SETTINGS (ключ <c>Pou.MergeRules</c>, MEMO). Разбор и проверка —
+        /// <see cref="ScadaPouMergeRule.ParseList"/>.</summary>
+        public string MergeRules { get; set; } = "";
+
+
         /// <summary>F157: копия настроек — переопределения шаблона накладываются на копию,
         /// общие настройки окна не меняются.</summary>
         public ScadaPouGenSettings Clone() => (ScadaPouGenSettings)MemberwiseClone();
@@ -1333,7 +1458,22 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", c
         /// <summary>Строка перечня тех.объектов (исходные данные).</summary>
         public ScadaTechObjectRow? Row { get; set; }
 
+        /// <summary>F165: значение общего признака (ключ объединения) — строки с одинаковым
+        /// ключом одного классификатора собираются в один POU. Пусто — обычная строка.</summary>
+        public string MergeKey { get; set; } = "";
+
+        /// <summary>F165: классификатор строки (последний сегмент USERGROUP).</summary>
+        public string Classifier { get; set; } = "";
+
+        /// <summary>F165: номер строки в перечне (1…N) — порядок по умолчанию.</summary>
+        public int RowIndex { get; set; }
+
+        /// <summary>F165: позиция по настройке «Порядок» правила (None — после настроенных,
+        /// в порядке перечня).</summary>
+        public int OrderIndex { get; set; } = ScadaPouMergeRule.NoOrder;
+
         public override string ToString() => Marka;
+
     }
 
     /// <summary>F144: группа POU одного файла — контроллер + шаблон библиотеки
@@ -1346,6 +1486,43 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", c
         public string TemplateName { get; set; } = "";
         public long TemplateId { get; set; }
 
+        // ================== F165: объединение разных шаблонов одного классификатора ==================
+
+        /// <summary>Группа собрана по правилу объединения (строки РАЗНЫХ шаблонов одного
+        /// классификатора): один POU на значение общего признака.</summary>
+        public bool IsMerged { get; set; }
+
+        /// <summary>Правило, по которому собрана merged-группа (null — обычная группа).</summary>
+        public ScadaPouMergeRule? MergeRule { get; set; }
+
+        /// <summary>Классификатор merged-группы (последний сегмент USERGROUP).</summary>
+        public string Classifier { get; set; } = "";
+
+        /// <summary>Ключ шаблона merged-группы в плане: «merge:Классификатор» — в таблице
+        /// параметров по шаблонам (F157) такой ключ отсутствует, поэтому действуют общие
+        /// настройки «Pou.*» и настройки правила.</summary>
+        public const string MergeTemplateKeyPrefix = "merge:";
+
+        /// <summary>Ключ шаблона merged-группы по классификатору.</summary>
+        public static string MergeTemplateKey(string? classifier) =>
+            MergeTemplateKeyPrefix + (classifier ?? "").Trim();
+
+        /// <summary>Сколько разных шаблонов объединено в группе (в POU попадут блоки всех).</summary>
+        public int TemplateCount => Entries
+            .Select(e => e.Template == null
+                ? ""
+                : ScadaPouObjectRules.TemplateKey(e.Template.OwnerTypeName, e.Template.Id))
+            .Where(k => k.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+
+        /// <summary>Имена шаблонов группы через «+» (для сводки и предупреждений).</summary>
+        public string TemplateNames => string.Join("+", Entries
+            .Select(e => (e.Template?.Name ?? "").Trim())
+            .Where(n => n.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase));
+
+
         /// <summary>F157: эффективные настройки POU группы (общие «Pou.*» + переопределение
         /// шаблона; сборка использует их, а не настройки окна). Заполняет BuildPlan; у групп,
         /// созданных вручную (предпросмотр), null — берутся общие + параметры шаблона.</summary>
@@ -1357,13 +1534,47 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", c
         public List<ScadaPouEntry> Entries { get; } = new();
 
         /// <summary>F155: нарезка строк группы на POU по N марок (последний POU может быть
-        /// неполным — добора из другого шаблона нет: POU собирается только из одного шаблона).</summary>
-        public IEnumerable<List<ScadaPouEntry>> PouChunks(int instancesPerPou)
+        /// неполным — добора из другого шаблона нет: POU собирается только из одного шаблона).
+        /// F165: в merged-группе нарезка идёт по ключу объединения (значению общего признака),
+        /// а N общего «марок на POU» не применяется — иначе один объект классификатора
+        /// (например <c>1120-PZIA-22104 main+reserve</c>) разъехался бы по разным POU.</summary>
+        public IEnumerable<List<ScadaPouEntry>> PouChunks(int instancesPerPou) =>
+            IsMerged ? MergeChunks() : InstanceChunks(instancesPerPou);
+
+        /// <summary>F155: нарезка по N марок (обычные группы «контроллер × шаблон»).</summary>
+        private IEnumerable<List<ScadaPouEntry>> InstanceChunks(int instancesPerPou)
         {
             int per = Math.Max(1, instancesPerPou);
             for (int start = 0; start < Entries.Count; start += per)
                 yield return Entries.GetRange(start, Math.Min(per, Entries.Count - start));
         }
+
+        /// <summary>F165: нарезка merged-группы — все соседние строки с одинаковым ключом
+        /// объединения в один POU (строки группы уже отсортированы по ключу и порядку правила);
+        /// «Объектов в POU» правила > 0 режет длинный ключ на части.</summary>
+        public IEnumerable<List<ScadaPouEntry>> MergeChunks()
+        {
+            int cap = MergeRule?.CapPerPou ?? 0;
+            int index = 0;
+            while (index < Entries.Count)
+            {
+                string key = Entries[index].MergeKey ?? "";
+                var chunk = new List<ScadaPouEntry>();
+                while (index < Entries.Count &&
+                       string.Equals(Entries[index].MergeKey ?? "", key, StringComparison.OrdinalIgnoreCase))
+                {
+                    chunk.Add(Entries[index]);
+                    index++;
+                    if (cap > 0 && chunk.Count >= cap) break;
+                }
+                yield return chunk;
+            }
+        }
+
+        /// <summary>F165: число POU группы с учётом объединения (merged — по ключам).</summary>
+        public int PouCountOfGroup() =>
+            IsMerged ? MergeChunks().Count() : PouCountOf(Entries.Count, InstancesPerPou);
+
 
         /// <summary>F155: число POU группы при N марок в одном POU (0 строк — 0 POU).</summary>
         public static int PouCountOf(int entryCount, int instancesPerPou)
@@ -1372,15 +1583,21 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", c
             return entryCount <= 0 ? 0 : (entryCount + per - 1) / per;
         }
 
-        /// <summary>Имя файла без номера: «Контроллер_Тип_Шаблон_N.xml».</summary>
-        public string BaseFileName =>
-            ScadaPouObjectService.SafeFilePart(Controller, "БезКонтроллера") + "_" +
-            ScadaPouObjectService.SafeFilePart(OwnerTypeName, "Тип") + "_" +
-            ScadaPouObjectService.SafeFilePart(TemplateName, "tpl" + TemplateId);
+        /// <summary>Имя файла без номера: «Контроллер_Тип_Шаблон_N.xml»; F165: у merged-группы —
+        /// «Контроллер_Объединенные_Классификатор_N.xml» (видно, что файл собран по правилу
+        /// объединения, а не по одному шаблону).</summary>
+        public string BaseFileName => IsMerged
+            ? ScadaPouObjectService.SafeFilePart(Controller, "БезКонтроллера") + "_Объединенные_" +
+              ScadaPouObjectService.SafeFilePart(Classifier, "классификатор")
+            : ScadaPouObjectService.SafeFilePart(Controller, "БезКонтроллера") + "_" +
+              ScadaPouObjectService.SafeFilePart(OwnerTypeName, "Тип") + "_" +
+              ScadaPouObjectService.SafeFilePart(TemplateName, "tpl" + TemplateId);
 
         public override string ToString() =>
             $"{(Controller.Length > 0 ? Controller : "БезКонтроллера")} / " +
-            $"{OwnerTypeName} / {TemplateName} ({Entries.Count})";
+            (IsMerged ? $"объединение {Classifier} ({Entries.Count})"
+                      : $"{OwnerTypeName} / {TemplateName} ({Entries.Count})");
+
     }
 
     /// <summary>F144: план генерации POU по перечню тех.объектов — группы файлов,
@@ -1400,10 +1617,26 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", c
         /// диапазон «марки в POU — по шаблонам (1…4)»; пусто — как в F155).</summary>
         public string InstancesSummary { get; set; } = "";
 
+        // ================== F165: объединение разных шаблонов одного классификатора ==================
+
+        /// <summary>Разобранные правила объединения (Pou.MergeRules).</summary>
+        public List<ScadaPouMergeRule> MergeRules { get; } = new();
+
+        /// <summary>Сколько строк перечня ушло в объединённые POU.</summary>
+        public int RowsMerged { get; set; }
+
+        /// <summary>Сколько POU собрано по правилам объединения.</summary>
+        public int MergedPouCount { get; set; }
+
+        /// <summary>Строка сводки по объединению (пусто — правил нет/не сработали).</summary>
+        public string MergeSummary { get; set; } = "";
+
         public string Summary => $"строк: {RowCount}; POU: {PouCount}" +
                                  (InstancesSummary.Length > 0 ? $" ({InstancesSummary})" : "") +
                                  $"; пар контроллер×шаблон: {Groups.Count}; пропущено: {SkippedCount}; " +
-                                 $"предупреждений: {Warnings.Count}";
+                                 $"предупреждений: {Warnings.Count}" +
+                                 (MergeSummary.Length > 0 ? $"; {MergeSummary}" : "");
+
 
         /// <summary>Файлы для записи: имя + XML (<c>BufScadaPOUS</c>). Пагинация —
         /// <see cref="ScadaPouGenSettings.PouPerFile"/> (0 — все POU группы в одном файле).</summary>
@@ -1414,6 +1647,14 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", c
             foreach (var group in Groups)
             {
                 if (group.Entries.Count == 0) continue;
+                // F165: объединённый POU (разные шаблоны на одной странице) собирает только
+                // полная сборка ScadaPouFileBuilder.Build — здесь шаблон один на строку
+                if (group.IsMerged)
+                {
+                    Warnings.Add($"F165: объединённая группа «{group.Classifier}» пропущена — " +
+                                 "используйте ScadaPouFileBuilder.Build (полная сборка POU)");
+                    continue;
+                }
                 // F157: настройки группы (общие + переопределение шаблона); явно переданные
                 // настройки приоритетнее (легаси-путь F144: BuildFiles(settings))
                 var gs = settings ?? group.Settings ?? s;

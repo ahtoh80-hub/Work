@@ -104,6 +104,7 @@ namespace IO_PJT.Smoke
             RunTest("57. F161: текст перекрытой подписи — только в безопасный блок", Test57_F161CoveredLabels);
             RunTest("58. F163: код для вставки в POU (.txt, формат копирования SCADA)", Test58_F163ClipboardPou);
             RunTest("59. F164: шкалы и уставки в XML тех. объектов", Test59_F164ObjParams);
+            RunTest("60. F165: объединение разных шаблонов одного классификатора на одном POU", Test60_F165MergedPou);
             Console.WriteLine($"ИТОГО: OK {_passed}, FAIL {_failed}");
             return _failed == 0 ? 0 : 1;
         }

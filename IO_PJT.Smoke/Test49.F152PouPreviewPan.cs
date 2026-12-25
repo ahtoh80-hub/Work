@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using IO_PJT.Services;
 
 namespace IO_PJT.Smoke
@@ -129,7 +129,7 @@ namespace IO_PJT.Smoke
         /// <summary>F152: версия и документация.</summary>
         private static void DocChecks49()
         {
-            Check(AppInfo.Version == "1.76", $"F152: версия программы 1.76 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.77", $"F152: версия программы 1.77 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F152"), "F152: ТЗ дополнено пунктом F152");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F152"), "F152: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F152"),

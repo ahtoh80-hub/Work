@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -132,8 +132,8 @@ namespace IO_PJT.Smoke
                   ScadaPouObjectService.TemplateSettingKeys.All(ScadaPouObjectService.GenSettingKeys.Contains),
                 $"F157: переопределяемых ключей 19 (F161 добавил два флага подписей), все — из Pou.* " +
                 $"({ScadaPouObjectService.TemplateSettingKeys.Length})");
-            Check(ScadaPouObjectService.GenSettingKeys.Length == 30,
-                "F157: набор общих ключей Pou.* — 28 ключей F157 + 2 ключа F161 (30)");
+            Check(ScadaPouObjectService.GenSettingKeys.Length == 31,
+                "F157: набор общих ключей Pou.* — 28 ключей F157 + 2 ключа F161 + F165 «MergeRules» (31)");
         }
 
         /// <summary>Хранение: таблица SCADA_POU_TEMPLATE_SETTINGS — одна строка на шаблон,
@@ -467,7 +467,7 @@ namespace IO_PJT.Smoke
             string builder = ReadRepoFile(@"IO_PJT\Services\ScadaPouFileBuilder.cs");
             Check(builder.Contains("GroupSettings") && builder.Contains("templateSettings = null"),
                 "F157: сборщик берёт настройки группы «контроллер × шаблон»");
-            Check(AppInfo.Version == "1.76", $"F157: версия программы 1.76 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.77", $"F157: версия программы 1.77 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F157"), "F157: ТЗ дополнено пунктом F157");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F157"), "F157: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F157"),

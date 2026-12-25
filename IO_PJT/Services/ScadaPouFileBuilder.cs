@@ -291,7 +291,8 @@ namespace IO_PJT.Services
                     int end = Math.Min(start + per, chunks.Count);
                     for (int i = start; i < end; i++)
                     {
-                        var pou = BuildOnePou(catalog, chunks[i], gs, i, seq, cards, isaInfos, output, usedNames);
+                        var pou = BuildOnePou(catalog, chunks[i], gs, i, seq, cards, isaInfos, output, usedNames,
+                            group);
                         if (pou != null) pous.Add(pou);
                     }
                     if (pous.Count == 0) continue;
@@ -372,30 +373,35 @@ namespace IO_PJT.Services
         private static XElement? BuildOnePou(ScadaLibraryCatalog catalog, IReadOnlyList<ScadaPouEntry> entries,
             ScadaPouGenSettings s, int index, int fileSeq, List<ScadaPouCard> cards,
             SortedDictionary<long, (string Info, string LibName)> isaInfos, ScadaPouBuildOutput output,
-            HashSet<string> usedNames)
+            HashSet<string> usedNames, ScadaPouFileGroup? group = null)
         {
             if (entries == null || entries.Count == 0) return null;
-            var template = entries[0].Template;
-            if (template == null)
-            {
-                output.Warnings.Add($"{entries[0].Marka}: шаблон не разрешён — POU пропущен");
-                return null;
-            }
-            var type = catalog.FindType(template.OwnerTypeId) ?? catalog.FindTypeByName(template.OwnerTypeName);
-            if (type == null)
-                output.Warnings.Add($"{entries[0].Marka}: тип «{template.OwnerTypeName}» не найден в библиотеке — " +
-                                    "карточки будут без PREFIX/DISC/INITIALVALUE");
-            var isaById = new Dictionary<long, ScadaLibraryIsa>();
-            if (type != null)
-                foreach (var isa in type.IsaObjects) isaById[isa.Id] = isa;
-
-            // F155: экземпляры POU — РАЗНЫЕ марки одного шаблона (1 марка — поведение F154).
-            // Карточки строятся по каждому экземпляру: Info = Марка + PREFIX, Name = Наименование + DISC.
+            // F165: экземпляр POU = сегмент (строка перечня + ЕЁ шаблон). В объединённом POU
+            // (правило классификатора) сегменты строятся по разным шаблонам, поэтому блоки,
+            // графика, подписи и карточки каждого сегмента считаются по своему шаблону
+            var partsByKey = new Dictionary<string, PouParts>(StringComparer.OrdinalIgnoreCase);
             var instances = new List<ScadaPouInstance>();
             int cardSlot = 0;
             foreach (var entry in entries)
             {
-                var inst = new ScadaPouInstance { Entry = entry, Marka = (entry.Marka ?? "").Trim() };
+                var template = entry.Template;
+                if (template == null)
+                {
+                    output.Warnings.Add($"{entry.Marka}: шаблон не разрешён — POU пропущен");
+                    return null;
+                }
+                string templateKey = ScadaPouObjectRules.TemplateKey(template.OwnerTypeName, template.Id);
+                if (!partsByKey.TryGetValue(templateKey, out var parts))
+                {
+                    parts = BuildPouParts(catalog, template, s, output);
+                    partsByKey[templateKey] = parts;
+                }
+                var inst = new ScadaPouInstance
+                {
+                    Entry = entry,
+                    Marka = (entry.Marka ?? "").Trim(),
+                    Parts = parts
+                };
                 inst.RowName = (entry.Row?.Name ?? "").Trim();
                 if (inst.RowName.Length == 0)
                 {
@@ -403,105 +409,59 @@ namespace IO_PJT.Services
                     if (inst.Marka.Length > 0)
                         output.Warnings.Add($"{inst.Marka}: пустое Наименование строки — имя карточек взято из Марки");
                 }
-                inst.CardIds = BuildCards(template, isaById, inst.Marka, inst.RowName, entry.Row, s, index,
-                    ref cardSlot, cards, output);
+                inst.CardIds = BuildCards(template, parts.IsaById, inst.Marka, inst.RowName, entry.Row, s,
+                    index, ref cardSlot, cards, output);
                 instances.Add(inst);
                 output.InstanceCount++;
             }
             var cardInfoById = new Dictionary<long, string>();
             foreach (var card in cards) cardInfoById[card.Id] = card.Info;
 
-            // F159: в FBD-слой (<Block>) идут только объекты логики — канал (31), константа (34) и
-            // функциональные блоки (35/36/37). Рамки (2), линии (7) и прочая графика — это <OnePrim>
-            // в GrObj, как в выгрузке SCADA: слой FBD рисуется ПОВЕРХ графики, поэтому рамка,
-            // записанная блоком, после импорта закрывала подписи POU (F159)
-            var blockPrims = template.Primitives
-                .Where(IsFbdBlock)
-                .OrderByDescending(GroBjTypeNumber)
-                .ToList();
-            var shapePrims = template.Primitives
-                .Where(p => !p.IsConnection && !IsLabel(p) && !IsFbdBlock(p))
-                .ToList();
-            // F156.2: подписи, лежащие внутри блоков, выводятся ПОСЛЕДНИМИ — «на первый план»
-            // среди графики (порядок в GrObj и есть z-порядок графики; координаты не меняются)
-            // F161: «не выводить перекрытые подписи» — такие подписи в POU не пишутся вовсе
-            var coveredLabels = CoveredLabels(template);
-            var coveredIds = new HashSet<long>(coveredLabels.Select(c => c.Id));
-            var labelPrims = template.Primitives.Where(IsLabel)
-                .Where(p => !(s.DropCoveredLabels && coveredIds.Contains(p.Id)))
-                .OrderBy(p => coveredIds.Contains(p.Id) ? 1 : 0)
-                .ToList();
-            var linkPrims = template.Primitives.Where(p => p.IsConnection).ToList();
-
-            // F155: габарит экземпляра — по фактическим примитивам (блоки, подписи, точки [PL]),
-            // а не по размеру страницы шаблона, иначе выноски второго экземпляра налезут на первый
-            var box = InstanceBox(template);
-            int boxW = Math.Max(1, box.MaxX - box.MinX);
-            int boxH = Math.Max(1, box.MaxY - box.MinY);
+            // F165: раскладка сегментов — курсор по ФАКТИЧЕСКИМ габаритам (шаблоны разные)
+            LayoutInstances(instances, s);
+            // переполнение шага ID: в объединённом POU карточек может быть больше, чем шаг
+            if (cardSlot > Math.Max(1, s.IdStride))
+                output.Warnings.Add($"F165: карточек в POU {cardSlot} больше шага ID {s.IdStride} — " +
+                                    "ID следующего POU могут совпасть, увеличьте «Шаг ID»");
 
             long nextId = s.BaseT11Id + (long)index * s.IdStride;
             var blocks = new XElement("Blocks");
             var links = new XElement("Links");
             var prims = new XElement("GrObj");
-            // F156.2: текст подписи, перекрытой блоком, можно дополнительно записать в сам блок
-            // (Params/@T11Text) — блоки рисуются поверх графики, поэтому только так текст
-            // оказывается «на первом плане» без изменения координат.
-            // F161: блок с карточкой трогать нельзя без явного согласия — тег карточки в SCADA
-            // собирается как UPPER(card.Info) + T11Text (F109), т.е. легенда в T11Text меняет тег
-            var blockExtras = new Dictionary<long, string>();
-            var blockCardIds = new Dictionary<long, long>();
-            foreach (var p in blockPrims) blockCardIds[p.Id] = p.CardId;
-            var coveredActions = new Dictionary<long, ScadaPouCoveredLabelAction>();
-            if (s.IncludeLabels)
-                foreach (var covered in coveredLabels)
-                {
-                    bool hasCard = covered.BlockId > 0 &&
-                                   blockCardIds.TryGetValue(covered.BlockId, out long card) && card > 0;
-                    var action = CoveredLabelAction(s, hasCard);
-                    if (!coveredActions.ContainsKey(covered.BlockId)) coveredActions[covered.BlockId] = action;
-                    output.CoveredLabelCount++;
-                    if (action == ScadaPouCoveredLabelAction.Dropped) output.CoveredDroppedCount++;
-                    if (action != ScadaPouCoveredLabelAction.InBlock) continue;
-                    string text = (covered.Text ?? "").Trim();
-                    if (covered.BlockId == 0 || text.Length == 0) continue;
-                    output.CoveredTextCount++;
-                    blockExtras[covered.BlockId] = blockExtras.TryGetValue(covered.BlockId, out string? run) &&
-                                                   run.Length > 0
-                        ? run + ";" + text
-                        : text;
-                }
             for (int i = 0; i < instances.Count; i++)
             {
                 var inst = instances[i];
-                var (dx, dy) = InstanceOffset(i, boxW, boxH, s);
+                var parts = inst.Parts;
+                int dx = inst.Dx;
+                int dy = inst.Dy;
 
                 var blockIds = new Dictionary<long, long>();
-                foreach (var p in blockPrims) blockIds[p.Id] = nextId++;
-                nextId += linkPrims.Count;
+                foreach (var p in parts.BlockPrims) blockIds[p.Id] = nextId++;
+                nextId += parts.LinkPrims.Count;
                 // F159: графика (рамки/линии) — ДО подписей: в GrObj порядок элементов и есть
                 // z-порядок графики, поэтому подписи всегда оказываются поверх рамок и линий
                 var shapeIds = new Dictionary<long, long>();
-                foreach (var p in shapePrims) shapeIds[p.Id] = nextId++;
+                foreach (var p in parts.ShapePrims) shapeIds[p.Id] = nextId++;
                 var labelIds = new Dictionary<long, long>();
-                foreach (var p in labelPrims) labelIds[p.Id] = nextId++;
+                foreach (var p in parts.LabelPrims) labelIds[p.Id] = nextId++;
 
-                foreach (var p in blockPrims)
+                foreach (var p in parts.BlockPrims)
                 {
                     long cardId = p.CardId > 0 && inst.CardIds.TryGetValue(p.CardId, out long mapped) ? mapped : 0;
                     string info = InfoOf(p, cardId > 0 && cardInfoById.TryGetValue(cardId, out string? ci) ? ci : null,
                         s, inst.Marka, output);
-                    string iv = p.CardId > 0 && isaById.TryGetValue(p.CardId, out var isa)
+                    string iv = p.CardId > 0 && parts.IsaById.TryGetValue(p.CardId, out var isa)
                         ? ScadaPouObjectRules.RenderValue(isa.InitialValue, inst.Marka)
                         : "";
                     blocks.Add(BuildBlock(p, blockIds[p.Id], info, cardId, iv, dx, dy,
-                        blockExtras.TryGetValue(p.Id, out string? extra) ? extra : ""));
+                        parts.BlockExtras.TryGetValue(p.Id, out string? extra) ? extra : ""));
                     output.BlockCount++;
 
                     if (p.ObjMsId > 0 && p.TypeName.Length > 0 && !isaInfos.ContainsKey(p.ObjMsId))
                         isaInfos[p.ObjMsId] = (p.TypeName, p.LibName);
                 }
 
-                foreach (var p in linkPrims)
+                foreach (var p in parts.LinkPrims)
                 {
                     links.Add(BuildLink(p, blockIds, s, inst.Marka, dx, dy, output));
                     output.LinkCount++;
@@ -509,7 +469,7 @@ namespace IO_PJT.Services
 
                 // F159: графика шаблона (рамки/линии) пишется ВСЕГДА — это часть схемы,
                 // от настройки «подписи» (IncludeLabels) не зависит
-                foreach (var p in shapePrims)
+                foreach (var p in parts.ShapePrims)
                 {
                     prims.Add(BuildPrim(p, shapeIds[p.Id], inst.Marka, dx, dy));
                     output.ShapeCount++;
@@ -518,7 +478,7 @@ namespace IO_PJT.Services
 
                 if (s.IncludeLabels)
                 {
-                    foreach (var p in labelPrims)
+                    foreach (var p in parts.LabelPrims)
                     {
                         prims.Add(BuildLabel(p, labelIds[p.Id], inst.Marka, dx, dy));
                         output.PrimCount++;
@@ -528,34 +488,40 @@ namespace IO_PJT.Services
 
             long pouId = s.BasePouId + (long)index;
             int pouNum = s.BasePouNum + index;
-            string pouName = RenderPouName(template, entries, instances, index, fileSeq, s, output, usedNames);
-            var (width, height) = PageSize(instances.Count, template, s);
-            if (instances.Count > 1 && !s.AutoGrowPage)
-            {
-                var need = LayoutNeed(instances.Count, template, s);
-                if (need.Width > width || need.Height > height)
-                    output.Warnings.Add($"{pouName}: экземпляров {instances.Count} на странице {width}×{height} " +
-                                        $"не хватает (нужно {need.Width}×{need.Height}) — включите «Страница под раскладку»");
-            }
+            var firstTemplate = instances[0].Parts.Template;
+            string pouName = RenderPouName(firstTemplate, entries, instances, index, fileSeq, s, output,
+                usedNames, group);
+            var (width, height) = PageSizeOfInstances(instances, firstTemplate, s, output, pouName);
+            // F165: объединённый POU — видно, сколько шаблонов на одной странице
+            if (partsByKey.Count > 1)
+                output.Warnings.Add($"{pouName}: на одном POU объединены объекты {partsByKey.Count} шаблонов " +
+                                    $"({ShortTemplateList(string.Join("+", partsByKey.Values.Select(p => p.Template.Name)))}) — " +
+                                    "проверьте схему в SCADA");
             // F156.1/F161: подпись внутри блока после импорта перекрывается FBD-слоем — сообщаем,
-            // что именно с ней сделано (текст в блок / подпись не выведена / оставлена невидимой)
-            if (s.IncludeLabels)
-                foreach (var covered in coveredLabels)
-                {
-                    bool hasCard = covered.BlockId > 0 &&
-                                   blockCardIds.TryGetValue(covered.BlockId, out long card) && card > 0;
-                    var action = coveredActions.TryGetValue(covered.BlockId, out var decided)
-                        ? decided
-                        : CoveredLabelAction(s, hasCard);
-                    output.Warnings.Add($"{entries[0].Marka}: подпись «{Shorten(covered.FirstLine, 40)}» перекрыта " +
-                                        $"блоком {covered.BlockText} ({covered.CoveredPercent}% площади) — " +
-                                        CoveredLabelActionName(action));
-                }
-            // F159: рамки/линии шаблона раньше писались блоками FBD и после импорта закрывали
-            // подписи (слой FBD рисуется поверх графики) — теперь это графика GrObj
-            if (shapePrims.Count > 0)
-                output.Warnings.Add($"{entries[0].Marka}: рамки/линии шаблона ({shapePrims.Count} шт.) " +
-                                    "перенесены в графику POU (GrObj) — блоки FBD их больше не перекрывают");
+            // что именно с ней сделано (текст в блок / подпись не выведена / оставлена невидимой);
+            // F165: предупреждения — по каждому шаблону объединённого POU
+            foreach (var parts in partsByKey.Values)
+            {
+                if (s.IncludeLabels)
+                    foreach (var covered in parts.CoveredLabels)
+                    {
+                        var action = parts.CoveredActions.TryGetValue(covered.BlockId, out var decided)
+                            ? decided
+                            : CoveredLabelAction(s, covered.BlockId > 0 &&
+                                                    parts.BlockCardIds.TryGetValue(covered.BlockId, out long card) &&
+                                                    card > 0);
+                        output.Warnings.Add($"{pouName} ({parts.Template.Name}): подпись " +
+                                            $"«{Shorten(covered.FirstLine, 40)}» перекрыта " +
+                                            $"блоком {covered.BlockText} ({covered.CoveredPercent}% площади) — " +
+                                            CoveredLabelActionName(action));
+                    }
+                // F159: рамки/линии шаблона раньше писались блоками FBD и после импорта закрывали
+                // подписи (слой FBD рисуется поверх графики) — теперь это графика GrObj
+                if (parts.ShapePrims.Count > 0)
+                    output.Warnings.Add($"{pouName} ({parts.Template.Name}): рамки/линии шаблона " +
+                                        $"({parts.ShapePrims.Count} шт.) перенесены в графику POU (GrObj) — " +
+                                        "блоки FBD их больше не перекрывают");
+            }
             return new XElement("OnePOU",
                 new XAttribute("ID", pouId),
                 new XAttribute("NAME", pouName),
@@ -1382,6 +1348,14 @@ namespace IO_PJT.Services
             return text.Length > 0 ? block.KindText + " «" + text + "»" : block.KindText;
         }
 
+        /// <summary>F165: список имён шаблонов для предупреждения (не больше трёх, дальше «…»).</summary>
+        private static string ShortTemplateList(string names)
+        {
+            var parts = (names ?? "").Split('+', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length <= 3) return string.Join("+", parts);
+            return string.Join("+", parts.Take(3)) + "…";
+        }
+
         /// <summary>Обрезать текст для предупреждения (переводы строк → пробелы).</summary>
         private static string Shorten(string? text, int max)
         {
@@ -1475,8 +1449,176 @@ namespace IO_PJT.Services
             }
         }
 
+        // ================== F165: сегменты объединённого POU (разные шаблоны) ==================
+
+        /// <summary>F165: части POU, зависящие только от ШАБЛОНА (кэш на один POU): объекты
+        /// состава, слои примитивов (блоки FBD, графика, подписи, связи), габарит и решения по
+        /// перекрытым подписям. В объединённом POU каждый сегмент берёт свои части.</summary>
+        private sealed class PouParts
+        {
+            public ScadaLibraryTemplate Template { get; set; } = null!;
+            public Dictionary<long, ScadaLibraryIsa> IsaById { get; } = new();
+            public List<ScadaSchemePrimitive> BlockPrims { get; } = new();
+            public List<ScadaSchemePrimitive> ShapePrims { get; } = new();
+            public List<ScadaSchemePrimitive> LabelPrims { get; } = new();
+            public List<ScadaSchemePrimitive> LinkPrims { get; } = new();
+            public List<ScadaPouCoveredLabel> CoveredLabels { get; } = new();
+            public Dictionary<long, ScadaPouCoveredLabelAction> CoveredActions { get; } = new();
+            public Dictionary<long, string> BlockExtras { get; } = new();
+            public Dictionary<long, long> BlockCardIds { get; } = new();
+            public int MinX { get; set; }
+            public int MinY { get; set; }
+            public int MaxX { get; set; }
+            public int MaxY { get; set; }
+
+            /// <summary>Ширина/высота габарита сегмента по фактическим примитивам.</summary>
+            public int BoxW => Math.Max(1, MaxX - MinX);
+            public int BoxH => Math.Max(1, MaxY - MinY);
+        }
+
+        /// <summary>F165: подготовить части шаблона для POU (тип состава, слои примитивов,
+        /// габарит, решения по перекрытым подписям) — один раз на шаблон в пределах POU.
+        /// F159: в FBD-слой идут только объекты логики, рамки/линии — графика <c>GrObj</c>.</summary>
+        private static PouParts BuildPouParts(ScadaLibraryCatalog catalog, ScadaLibraryTemplate template,
+            ScadaPouGenSettings s, ScadaPouBuildOutput output)
+        {
+            var parts = new PouParts { Template = template };
+            var type = catalog.FindType(template.OwnerTypeId) ?? catalog.FindTypeByName(template.OwnerTypeName);
+            if (type == null)
+                output.Warnings.Add($"«{template.Name}»: тип «{template.OwnerTypeName}» не найден в библиотеке — " +
+                                    "карточки будут без PREFIX/DISC/INITIALVALUE");
+            if (type != null)
+                foreach (var isa in type.IsaObjects) parts.IsaById[isa.Id] = isa;
+
+            parts.BlockPrims.AddRange(template.Primitives.Where(IsFbdBlock).OrderByDescending(GroBjTypeNumber));
+            parts.ShapePrims.AddRange(template.Primitives
+                .Where(p => !p.IsConnection && !IsLabel(p) && !IsFbdBlock(p)));
+            parts.LinkPrims.AddRange(template.Primitives.Where(p => p.IsConnection));
+            // F156.2: перекрытые блоком подписи — в конец графики («на первый план»);
+            // F161: «не выводить перекрытые подписи» — такие подписи в POU не пишутся вовсе
+            var coveredLabels = CoveredLabels(template);
+            var coveredIds = new HashSet<long>(coveredLabels.Select(c => c.Id));
+            parts.LabelPrims.AddRange(template.Primitives.Where(IsLabel)
+                .Where(p => !(s.DropCoveredLabels && coveredIds.Contains(p.Id)))
+                .OrderBy(p => coveredIds.Contains(p.Id) ? 1 : 0));
+            parts.CoveredLabels.AddRange(coveredLabels);
+            foreach (var p in parts.BlockPrims) parts.BlockCardIds[p.Id] = p.CardId;
+            // F156.2/F161: текст подписи, перекрытой блоком, — в Params/@T11Text блока
+            // (блок с карточкой — только по явному разрешению: тег карточки = UPPER(Info)+T11Text)
+            if (s.IncludeLabels)
+                foreach (var covered in coveredLabels)
+                {
+                    bool hasCard = covered.BlockId > 0 &&
+                                   parts.BlockCardIds.TryGetValue(covered.BlockId, out long card) && card > 0;
+                    var action = CoveredLabelAction(s, hasCard);
+                    if (!parts.CoveredActions.ContainsKey(covered.BlockId))
+                        parts.CoveredActions[covered.BlockId] = action;
+                    output.CoveredLabelCount++;
+                    if (action == ScadaPouCoveredLabelAction.Dropped) output.CoveredDroppedCount++;
+                    if (action != ScadaPouCoveredLabelAction.InBlock) continue;
+                    string text = (covered.Text ?? "").Trim();
+                    if (covered.BlockId == 0 || text.Length == 0) continue;
+                    output.CoveredTextCount++;
+                    parts.BlockExtras[covered.BlockId] =
+                        parts.BlockExtras.TryGetValue(covered.BlockId, out string? run) && run.Length > 0
+                            ? run + ";" + text
+                            : text;
+                }
+            var box = InstanceBox(template);
+            parts.MinX = box.MinX;
+            parts.MinY = box.MinY;
+            parts.MaxX = box.MaxX;
+            parts.MaxY = box.MaxY;
+            return parts;
+        }
+
+
+        /// <summary>F165: смещения сегментов POU — курсор по фактическим габаритам каждого
+        /// шаблона (в объединённом POU они разные). Раскладка «Горизонтально» — в ряд,
+        /// «Вертикально» — друг под другом, «Сетка» — по столбцам максимальной ширины/высоты.
+        /// Для одинаковых шаблонов смещения совпадают с <see cref="InstanceOffset"/> (F155).</summary>
+        private static void LayoutInstances(List<ScadaPouInstance> instances, ScadaPouGenSettings s)
+        {
+            if (instances == null || instances.Count == 0) return;
+            if (instances.Count == 1)
+            {
+                instances[0].Dx = 0;
+                instances[0].Dy = 0;
+                return;
+            }
+            int gapX = Math.Max(0, s.InstanceGapX);
+            int gapY = Math.Max(0, s.InstanceGapY);
+            string layout = ScadaInstanceLayout.Normalize(s.InstanceLayout);
+            int anchorX = instances[0].Parts.MinX;
+            int anchorY = instances[0].Parts.MinY;
+            int cols = Math.Max(1, s.InstanceColumns);
+            int colW = instances.Max(i => i.Parts.BoxW);
+            int rowH = instances.Max(i => i.Parts.BoxH);
+            int cursorX = 0, cursorY = 0;
+            for (int i = 0; i < instances.Count; i++)
+            {
+                var parts = instances[i].Parts;
+                int targetX, targetY;
+                switch (layout)
+                {
+                    case ScadaInstanceLayout.Horizontal:
+                        targetX = cursorX + anchorX;
+                        targetY = anchorY;
+                        cursorX += parts.BoxW + gapX;
+                        break;
+                    case ScadaInstanceLayout.Grid:
+                        targetX = (i % cols) * (colW + gapX) + anchorX;
+                        targetY = (i / cols) * (rowH + gapY) + anchorY;
+                        break;
+                    default:
+                        targetX = anchorX;
+                        targetY = cursorY + anchorY;
+                        cursorY += parts.BoxH + gapY;
+                        break;
+                }
+                instances[i].Dx = targetX - parts.MinX;
+                instances[i].Dy = targetY - parts.MinY;
+            }
+        }
+
+        /// <summary>F165: страница POU по ФАКТИЧЕСКИМ габаритам сегментов (шаблоны разные) —
+        /// размеры из настроек (0 — из шаблона); при «Страница под раскладку» растёт до
+        /// <see cref="LayoutNeedInstances"/>, иначе — предупреждение о выходе за страницу.</summary>
+        private static (int Width, int Height) PageSizeOfInstances(IReadOnlyList<ScadaPouInstance> instances,
+            ScadaLibraryTemplate template, ScadaPouGenSettings s, ScadaPouBuildOutput output, string pouName)
+        {
+            int width = s.PouWidth > 0 ? s.PouWidth : template.Width;
+            int height = s.PouHeight > 0 ? s.PouHeight : template.Height;
+            if (width <= 0) width = 2000;
+            if (height <= 0) height = 2000;
+            if (instances.Count <= 1) return (width, height);
+            var need = LayoutNeedInstances(instances);
+            if (!s.AutoGrowPage)
+            {
+                if (need.Width > width || need.Height > height)
+                    output.Warnings.Add($"{pouName}: экземпляров {instances.Count} на странице {width}×{height} " +
+                                        $"не хватает (нужно {need.Width}×{need.Height}) — включите «Страница под раскладку»");
+                return (width, height);
+            }
+            return (Math.Max(width, need.Width), Math.Max(height, need.Height));
+        }
+
+        /// <summary>F165: потребность страницы по фактическим сегментам POU — правый/нижний край
+        /// с учётом смещений каждого шаблона.</summary>
+        private static (int Width, int Height) LayoutNeedInstances(IReadOnlyList<ScadaPouInstance> instances)
+        {
+            int right = 0, bottom = 0;
+            foreach (var inst in instances)
+            {
+                right = Math.Max(right, inst.Parts.MaxX + inst.Dx);
+                bottom = Math.Max(bottom, inst.Parts.MaxY + inst.Dy);
+            }
+            return (Math.Max(1, right), Math.Max(1, bottom));
+        }
+
         /// <summary>F155: минимальный размер страницы под раскладку N экземпляров.</summary>
         public static (int Width, int Height) LayoutNeed(int count, ScadaLibraryTemplate template,
+
             ScadaPouGenSettings? settings = null)
         {
             var s = settings ?? new ScadaPouGenSettings();
@@ -1517,15 +1659,24 @@ namespace IO_PJT.Services
         }
 
         /// <summary>F155: имя POU из шаблона имени; пустой шаблон — правило F154 (марка, а при
-        /// нескольких марках — марки через «+»). Имя уникально в файле: дубль получает «_2», «_3».</summary>
+        /// нескольких марках — марки через «+»). F165: у объединённого POU по умолчанию имя —
+        /// ключ объединения (значение общего признака, например «1120-PZIA-22104»), а не список
+        /// марок; шаблон имени может использовать токены {Ключ}/{Классификатор}.
+        /// Имя уникально в файле: дубль получает «_2», «_3».</summary>
         private static string RenderPouName(ScadaLibraryTemplate template, IReadOnlyList<ScadaPouEntry> entries,
             List<ScadaPouInstance> instances, int index, int fileSeq, ScadaPouGenSettings s,
-            ScadaPouBuildOutput output, HashSet<string> usedNames)
+            ScadaPouBuildOutput output, HashSet<string> usedNames, ScadaPouFileGroup? group = null)
         {
             var markas = instances.Select(i => i.Marka).Where(m => m.Length > 0).ToList();
-            string fallback = markas.Count > 0
-                ? markas[0]
-                : (template.Name.Length > 0 ? template.Name : "tpl_" + template.Id);
+            string mergeKey = group != null && group.IsMerged ? (entries[0].MergeKey ?? "").Trim() : "";
+            string classifier = group != null && group.IsMerged
+                ? group.Classifier
+                : (entries[0].Classifier ?? "");
+            string fallback = mergeKey.Length > 0
+                ? mergeKey
+                : markas.Count > 0
+                    ? markas[0]
+                    : (template.Name.Length > 0 ? template.Name : "tpl_" + template.Id);
             string name;
             string tpl = (s.PouNameTemplate ?? "").Trim();
             bool plainMarka = tpl.Length == 0 ||
@@ -1533,7 +1684,9 @@ namespace IO_PJT.Services
                                markas.Count == 1);
             if (plainMarka)
             {
-                name = markas.Count > 1 ? string.Join("+", markas) : fallback;
+                name = mergeKey.Length > 0
+                    ? mergeKey
+                    : markas.Count > 1 ? string.Join("+", markas) : fallback;
             }
             else
             {
@@ -1544,6 +1697,8 @@ namespace IO_PJT.Services
                     OwnerTypeName = template.OwnerTypeName,
                     Controller = (entries[0].Controller ?? "").Trim(),
                     Markas = markas,
+                    MergeKey = mergeKey,
+                    Classifier = classifier,
                     PouNumber = index + 1,
                     FileNumber = fileSeq
                 }, warnings);
@@ -1574,7 +1729,15 @@ namespace IO_PJT.Services
             public string Marka { get; set; } = "";
             public string RowName { get; set; } = "";
             public Dictionary<long, long> CardIds { get; set; } = new();
+
+            /// <summary>F165: части POU своего шаблона (в объединённом POU шаблоны разные).</summary>
+            public PouParts Parts { get; set; } = null!;
+
+            /// <summary>F165: смещение сегмента по X/Y (курсор раскладки по габаритам).</summary>
+            public int Dx { get; set; }
+            public int Dy { get; set; }
         }
+
 
         // ================== помощники ==================
 

@@ -22,6 +22,15 @@ namespace IO_PJT.Services
         /// <summary>Марки экземпляров POU в порядке строк перечня.</summary>
         public IReadOnlyList<string> Markas { get; set; } = Array.Empty<string>();
 
+        /// <summary>F165: ключ объединения (значение общего признака строк, например
+        /// «1120-PZIA-22104»), токен <c>{Ключ}</c>.</summary>
+        public string MergeKey { get; set; } = "";
+
+        /// <summary>F165: классификатор объединённых строк (например «SAI1000-01R»),
+        /// токен <c>{Классификатор}</c>.</summary>
+        public string Classifier { get; set; } = "";
+
+
         /// <summary>Номер POU в группе «контроллер × шаблон» (с 1), токен <c>{№}</c>.</summary>
         public int PouNumber { get; set; } = 1;
 
@@ -40,7 +49,9 @@ namespace IO_PJT.Services
 
         /// <summary>Токены шаблона имени POU (подсказка в окне).</summary>
         public const string TokensHint =
-            "{Марка} {Марки} {Марка1}…{МаркаN} {Шаблон} {Тип} {Контроллер} {Кол} {№} {Файл}";
+            "{Марка} {Марки} {Марка1}…{МаркаN} {Шаблон} {Тип} {Контроллер} {Кол} {№} {Файл} " +
+            "F165: {Ключ} {Классификатор}";
+
 
         /// <summary>Токен целиком: <c>{…}</c> без вложенных скобок.</summary>
         private static readonly Regex TokenRe = new(
@@ -94,6 +105,15 @@ namespace IO_PJT.Services
                 case "КОНТРОЛЛЕР":
                 case "CONTROLLER":
                     return ctx.Controller ?? "";
+                // F165: объединённый POU — ключ признака и классификатор
+                case "КЛЮЧ":
+                case "KEY":
+                case "MERGEKEY":
+                    return ctx.MergeKey ?? "";
+                case "КЛАССИФИКАТОР":
+                case "CLASSIFIER":
+                    return ctx.Classifier ?? "";
+
                 case "КОЛ":
                 case "КОЛВО":
                 case "COUNT":

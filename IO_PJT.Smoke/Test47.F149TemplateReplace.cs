@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -325,7 +325,7 @@ namespace IO_PJT.Smoke
             Check(xaml.Contains("уже есть — вопрос о замене"),
                 "F149: подсказка «Из файла…» говорит о вопросе замены");
 
-            Check(AppInfo.Version == "1.76", $"F149: версия программы 1.76 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.77", $"F149: версия программы 1.77 — {AppInfo.Version}");
             Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F149"), "F149: ТЗ дополнено пунктом F149");
             Check(ReadRepoFile(@"Work\IOclass.md").Contains("F149"), "F149: журнал IOclass.md дополнен");
             Check(ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F149"),

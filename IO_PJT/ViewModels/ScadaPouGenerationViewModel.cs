@@ -60,6 +60,10 @@ namespace IO_PJT.ViewModels
                 () => TemplateSettings.Count > 0);
             ClearTemplateFieldCommand = new RelayCommand<string>(ClearTemplateField,
                 _ => SelectedTemplateSetting != null);
+            // F165: правила объединения разных шаблонов одного классификатора на одном POU
+            AddMergeRuleCommand = new RelayCommand(AddMergeRule);
+            RemoveMergeRuleCommand = new RelayCommand(RemoveMergeRule, () => SelectedMergeRule != null);
+            FillMergeRulesCommand = new RelayCommand(FillMergeRulesFromRows, () => TechObjectRows.Count > 0);
             if (_pouObjects != null)
             {
                 LoadTypnoMap();
@@ -115,6 +119,16 @@ namespace IO_PJT.ViewModels
 
         /// <summary>F157: очистить одно поле строки (кнопка «↺» — наследовать общее значение).</summary>
         public RelayCommand<string> ClearTemplateFieldCommand { get; }
+
+        /// <summary>F165: добавить правило объединения (классификатор + признак + раскладка).</summary>
+        public RelayCommand AddMergeRuleCommand { get; }
+
+        /// <summary>F165: удалить выбранное правило объединения.</summary>
+        public RelayCommand RemoveMergeRuleCommand { get; }
+
+        /// <summary>F165: собрать правила по классификаторам открытого перечня тех.объектов.</summary>
+        public RelayCommand FillMergeRulesCommand { get; }
+
 
         private ScadaLibraryCatalog? _catalog;
 
@@ -691,7 +705,9 @@ namespace IO_PJT.ViewModels
             // F161: в блок с карточкой — только по явному разрешению (тег карточки = UPPER(Info)+T11Text)
             CoveredLabelsInBlock = PouCoveredLabelsInBlock,
             CoveredLabelsInCardBlocks = PouCoveredLabelsInCardBlocks,
-            DropCoveredLabels = PouDropCoveredLabels
+            DropCoveredLabels = PouDropCoveredLabels,
+            // F165: правила объединения разных шаблонов одного классификатора (строка на правило)
+            MergeRules = ScadaPouMergeRule.SerializeAll(MergeRules)
         };
 
         private static long ParseLongText(string? text, long fallback) =>
@@ -736,6 +752,8 @@ namespace IO_PJT.ViewModels
                 PouInstanceGapX = Math.Max(0, s.InstanceGapX).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 PouInstanceGapY = Math.Max(0, s.InstanceGapY).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 PouAutoGrowPage = s.AutoGrowPage;
+                // F165: правила объединения разных шаблонов одного классификатора на одном POU
+                LoadMergeRules(s.MergeRules);
                 PouSettingsStatus = "параметры POU прочитаны из базы";
             }
             catch (Exception ex)
@@ -757,7 +775,8 @@ namespace IO_PJT.ViewModels
                 var settings = CurrentSettings();
                 _pouObjects.SaveGenSettings(settings);
                 PouSettingsStatus = $"параметры POU сохранены ({ScadaPouObjectService.GenSettingKeys.Length} ключей " +
-                                    $"{ScadaPouObjectService.GenSettingPrefix}* в SCADA_TEHOBJ_SETTINGS)";
+                                    $"{ScadaPouObjectService.GenSettingPrefix}* в SCADA_TEHOBJ_SETTINGS; " +
+                                    $"правил объединения: {MergeRules.Count})";
                 StatusText = PouSettingsStatus;
             }
             catch (Exception ex)
@@ -849,8 +868,173 @@ namespace IO_PJT.ViewModels
         private IReadOnlyDictionary<string, ScadaPouTemplateSettings> TemplateOverrides() =>
             ScadaPouObjectService.ByTemplateKey(_allTemplateSettings.Where(r => r.IsOverridden));
 
-        /// <summary>F157: перечитать параметры по шаблонам — сохранённые строки базы + шаблоны
-        /// открытой библиотеки (одна строка на шаблон, ключ «Тип|ID»).</summary>
+        // ================== F165: объединение разных шаблонов одного классификатора ==================
+
+        /// <summary>F165: правила объединения строк одного классификатора (например SAI1000-01R)
+        /// на одном POU — по правилу на классификатор; хранятся в настройке <c>Pou.MergeRules</c>.</summary>
+        public ObservableCollection<ScadaPouMergeRule> MergeRules { get; } = new();
+
+        private ScadaPouMergeRule? _selectedMergeRule;
+
+        /// <summary>F165: выбранное правило (подсказка показывает, что под него попадает).</summary>
+        public ScadaPouMergeRule? SelectedMergeRule
+        {
+            get => _selectedMergeRule;
+            set
+            {
+                if (!Set(ref _selectedMergeRule, value, nameof(SelectedMergeRule))) return;
+                Raise(nameof(MergeRuleHint));
+            }
+        }
+
+        /// <summary>F165: признаки объединения для выпадающего списка (код + название).</summary>
+        public IReadOnlyList<ScadaPouMergeKeyFieldOption> MergeKeyFieldOptions => ScadaPouMergeKeyFields.Options;
+
+        /// <summary>F165: варианты раскладки объединённого POU.</summary>
+        public string[] MergeLayouts => ScadaInstanceLayout.All;
+
+        private string _mergeRulesStatus = "";
+
+        /// <summary>F165: статус операций с правилами (добавлено/удалено/собрано из перечня).</summary>
+        public string MergeRulesStatus
+        {
+            get => _mergeRulesStatus;
+            private set => Set(ref _mergeRulesStatus, value, nameof(MergeRulesStatus));
+        }
+
+        private string _mergeRulesSummary = "";
+
+        /// <summary>F165: сводка вкладки — правил/включено, строк → POU, проблемы значений.</summary>
+        public string MergeRulesSummary
+        {
+            get => _mergeRulesSummary;
+            private set => Set(ref _mergeRulesSummary, value, nameof(MergeRulesSummary));
+        }
+
+        /// <summary>F165: подсказка к выбранному правилу — прогноз и порядок.</summary>
+        public string MergeRuleHint => SelectedMergeRule == null
+            ? "выберите правило в списке — подсказка покажет строки перечня, попадающие под него"
+            : SelectedMergeRule.Display + "; " + SelectedMergeRule.PreviewText +
+              "; " + SelectedMergeRule.OrderHint +
+              "; объектов в POU: " + (SelectedMergeRule.CapPerPou == 0
+                  ? "все"
+                  : SelectedMergeRule.CapPerPou.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+
+        /// <summary>F165: добавить пустое правило (классификатор задаёт пользователь).</summary>
+        private void AddMergeRule()
+        {
+            var rule = new ScadaPouMergeRule();
+            rule.PropertyChanged += OnMergeRuleChanged;
+            MergeRules.Add(rule);
+            SelectedMergeRule = rule;
+            RefreshMergeRulesCounters();
+            MergeRulesStatus = "правило добавлено — задайте классификатор (например SAI1000-01R) " +
+                               "и включите «Объединять»";
+        }
+
+        /// <summary>F165: удалить выбранное правило.</summary>
+        private void RemoveMergeRule()
+        {
+            if (SelectedMergeRule == null) return;
+            var rule = SelectedMergeRule;
+            rule.PropertyChanged -= OnMergeRuleChanged;
+            MergeRules.Remove(rule);
+            SelectedMergeRule = MergeRules.FirstOrDefault();
+            RefreshMergeRulesCounters();
+            MergeRulesStatus = "правило удалено";
+        }
+
+        /// <summary>F165: собрать правила по классификаторам открытого перечня TEHOBJ (последний
+        /// сегмент USERGROUP, например SAI1000-01R); новые правила выключены — включает пользователь.</summary>
+        private void FillMergeRulesFromRows()
+        {
+            var known = new HashSet<string>(MergeRules.Select(r => r.Classifier),
+                StringComparer.OrdinalIgnoreCase);
+            int added = 0;
+            foreach (string classifier in TechObjectRows
+                         .Select(r => ScadaPouMergeRule.ClassifierOf(r.UserGroup))
+                         .Where(c => c.Length > 0)
+                         .Distinct(StringComparer.OrdinalIgnoreCase)
+                         .OrderBy(c => c, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!known.Add(classifier)) continue;
+                var rule = new ScadaPouMergeRule { Classifier = classifier };
+                rule.PropertyChanged += OnMergeRuleChanged;
+                MergeRules.Add(rule);
+                added++;
+            }
+            SelectedMergeRule ??= MergeRules.FirstOrDefault();
+            RefreshMergeRulesCounters();
+            MergeRulesStatus = added == 0
+                ? "новых классификаторов в перечне нет — все уже есть в правилах"
+                : $"добавлено правил: {added} (по умолчанию выключены — отметьте «Объединять»)";
+        }
+
+        /// <summary>F165: правка правила — пересчитать счётчики строк/ключей (классификатор,
+        /// признак, включение) или только сводку (раскладка, порядок, объектов в POU).</summary>
+        private void OnMergeRuleChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(ScadaPouMergeRule.Classifier) ||
+                e.PropertyName == nameof(ScadaPouMergeRule.KeyField) ||
+                e.PropertyName == nameof(ScadaPouMergeRule.Enabled))
+                RefreshMergeRulesCounters();
+            else
+                UpdateMergeRulesSummary();
+        }
+
+        /// <summary>F165: по каждому правилу — сколько строк перечня подходит и сколько разных
+        /// значений признака (столько POU получится при включении).</summary>
+        private void RefreshMergeRulesCounters()
+        {
+            foreach (var rule in MergeRules)
+            {
+                var rows = TechObjectRows.Where(r => rule.Matches(r.UserGroup)).ToList();
+                rule.RowCount = rows.Count;
+                rule.KeyCount = rows
+                    .Select(r => rule.KeyOf(r))
+                    .Where(k => k.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Count();
+            }
+            UpdateMergeRulesSummary();
+            Raise(nameof(MergeRuleHint));
+        }
+
+        /// <summary>F165: сводка вкладки — правил/включено, строк → POU, проблемы значений.</summary>
+        private void UpdateMergeRulesSummary()
+        {
+            var active = MergeRules.Where(r => r.IsActive).ToList();
+            int rows = active.Sum(r => r.RowCount);
+            int pou = active.Sum(r => r.KeyCount);
+            var problems = MergeRules.SelectMany(r => r.Validate()).ToList();
+            MergeRulesSummary = MergeRules.Count == 0
+                ? "правил нет — POU собираются как раньше (строка = POU либо марок шаблона на POU)"
+                : $"правил: {MergeRules.Count} (включено: {active.Count}); строк: {rows} → POU: {pou}" +
+                  (pou > 0 && rows > pou ? $" (было бы {rows})" : "") +
+                  (problems.Count == 0
+                      ? "; проблем нет"
+                      : $"; проблем: {problems.Count} — " + string.Join("; ", problems.Take(5)));
+        }
+
+        /// <summary>F165: прочитать правила объединения из настроек (строка на правило).</summary>
+        private void LoadMergeRules(string? text)
+        {
+            var warnings = new List<string>();
+            var rules = ScadaPouMergeRule.ParseList(text, warnings);
+            foreach (var rule in MergeRules) rule.PropertyChanged -= OnMergeRuleChanged;
+            MergeRules.Clear();
+            foreach (var rule in rules)
+            {
+                rule.PropertyChanged += OnMergeRuleChanged;
+                MergeRules.Add(rule);
+            }
+            SelectedMergeRule = MergeRules.FirstOrDefault();
+            RefreshMergeRulesCounters();
+            if (warnings.Count > 0)
+                MergeRulesStatus = string.Join("; ", warnings.Take(3));
+        }
+
         private void RefreshTemplateSettings()
         {
             var saved = new List<ScadaPouTemplateSettings>();
@@ -1668,6 +1852,9 @@ namespace IO_PJT.ViewModels
             RebuildTemplateSettingsCounters();
             RefreshTemplateNames();
             ApplyTemplateSettingsFilter();
+            // F165: классификаторы перечня — счётчики правил объединения и прогноз POU
+            RefreshMergeRulesCounters();
+            CommandManager.InvalidateRequerySuggested();
             StatusText = file.Error.Length > 0
                 ? file.Error
                 : $"перечень открыт: строк {file.Count} (с Маркой: {file.WithMarka}), лист «{file.SheetName}»" +

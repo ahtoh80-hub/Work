@@ -6,7 +6,7 @@
   "compilationOptions": {},
   "targets": {
     ".NETCoreApp,Version=v8.0": {
-      "IO_PJT/1.76": {
+      "IO_PJT/1.77": {
         "dependencies": {
           "ClosedXML": "0.104.1",
           "NPOI": "2.8.1",
@@ -359,7 +359,7 @@
     }
   },
   "libraries": {
-    "IO_PJT/1.76": {
+    "IO_PJT/1.77": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -434,7 +434,7 @@ namespace IO_PJT.Smoke
                 "F164: в руководстве есть §12.11");
             Check(manual.Contains("IsaCard/@INITIALVALUE") && manual.Contains("IN100"),
                 "F164: руководство объясняет, где лежат значения и таблицу полей AD3_v2");
-            Check(AppInfo.Version == "1.76", $"F164: версия программы 1.76 — {AppInfo.Version}");
+            Check(AppInfo.Version == "1.77", $"F164: версия программы 1.77 — {AppInfo.Version}");
             Check(win.Contains("Settings.WsigAuto") && win.Contains("Settings.WsigRateControl"),
                 "F164.1: в окне есть галочки авто-маски Wsig и бита 6");
             Check(manual.Contains("Биты <code>Wsig</code>") && manual.Contains("<code>no_sig</code>"),
