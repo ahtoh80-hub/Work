@@ -63,6 +63,16 @@ namespace IO_PJT.Smoke
                   ad3def.IndexOf("PAn") == 6 && ad3def.IndexOf("PAv") == 9 &&
                   ad3def.IndexOf("Av") == 10 && ad3def.IndexOf("IN100") == 11,
                 "F164: индексы полей AD3_v2 — IN0/An/PAn/PAv/Av/IN100 = 4/5/6/9/10/11");
+            Check(ad3def.Fields.Any(f => f.ShortName == "АН") &&
+                  ad3def.Fields.Any(f => f.ShortName == "ПАН") &&
+                  ad3def.Fields.Any(f => f.ShortName == "ПН") &&
+                  ad3def.Fields.Any(f => f.ShortName == "ПВ") &&
+                  ad3def.Fields.Any(f => f.ShortName == "ПАВ") &&
+                  ad3def.Fields.Any(f => f.ShortName == "АВ") &&
+                  ad3def.Fields.Any(f => f.ShortName == "Сигн") &&
+                  ad3def.Fields.Any(f => f.ShortName == "ШкН" && f.Name == "IN0") &&
+                  ad3def.Fields.Any(f => f.ShortName == "ШкВ" && f.Name == "IN100"),
+                    "F164.1: обозначения AD3_v2 по спецификации заказчика (ШкН/АН/ПАН/ПН/ПВ/ПАВ/АВ/ШкВ/Сигн)");
             Check(catalog.TryGet("ADR_v3", out var adrdef) && adrdef.SlotCount == 27,
                 $"F164: сид каталога — ADR_v3 с 27 значениями ({adrdef?.SlotCount})");
             Check(adrdef!.IndexOf("Tnes1") == null && adrdef.IndexOf("Koff3") == 17,
@@ -179,6 +189,20 @@ namespace IO_PJT.Smoke
                 Check(newIv.GetRaw(13) == "T#0ms" && newIv.GetRaw(32) == "D#1970-01-01",
                     "F164: TIME/DATE в остальных полях не тронуты");
 
+                // F164.1: Wsig — битовая упаковка использования пределов по включённым уставкам
+                var withWsig = ScadaTechObjectParamService.SeedRules("ADR+AD3+HLB");
+                withWsig.First(r => r.Target == ScadaObjParamTargets.Calc("Wsig")).Enabled = true;
+                var resultW = service.Build(snap, new[] { MakeF164Point() },
+                    new ScadaObjParamSettings(), withWsig, catalog);
+                var wsigPlan = resultW.Plans[0].Cards.FirstOrDefault();
+                ScadaIsaInitValue? wsigIv = null;
+                bool wsigParsed = wsigPlan != null &&
+                    ScadaIsaInitValue.TryParse(wsigPlan.NewValue, out wsigIv, out _);
+                Check(wsigParsed && wsigIv!.GetRaw(18) == "51",
+                    $"F164.1: Wsig = 51 (биты An/PAn/PAv/Av) — {(wsigParsed ? wsigIv!.GetRaw(18) : "нет")}");
+                Check(resultW.Changed == 7,
+                    $"F164.1: изменено 7 значений (6 уставок + Wsig), получено {resultW.Changed}");
+
                 var write = service.WriteXml(src, dst, result);
                 Check(write.ObjectsTouched == 1 && write.ValuesChanged == 1,
                     $"F164: запись — объектов {write.ObjectsTouched}, значений {write.ValuesChanged}");
@@ -230,6 +254,31 @@ namespace IO_PJT.Smoke
 
         private static void F164Store()
         {
+            // F164.1: Wsig — состав маски по включённым уставкам и настройкам
+            var wsigRules = ScadaTechObjectParamService.SeedRules("*");
+            Check(ScadaTechObjectParamService.BuildWsigMask(wsigRules, new ScadaObjParamSettings()) == "51",
+                $"F164.1: авто-маска Wsig = 51 (An/PAn/PAv/Av) — {ScadaTechObjectParamService.BuildWsigMask(wsigRules, new ScadaObjParamSettings())}");
+            var wsigRate = new ScadaObjParamSettings { WsigRateControl = true };
+            Check(ScadaTechObjectParamService.BuildWsigMask(wsigRules, wsigRate) == "115",
+                "F164.1: бит 6 (контроль по скорости) → 51 + 64 = 115");
+            var wsigManual = new ScadaObjParamSettings { WsigMask = "7" };
+            Check(ScadaTechObjectParamService.BuildWsigMask(wsigRules, wsigManual) == "7",
+                "F164.1: явно заданная маска важнее авто");
+            var wsigOff = new ScadaObjParamSettings { WsigAuto = false };
+            Check(ScadaTechObjectParamService.BuildWsigMask(wsigRules, wsigOff) == "",
+                "F164.1: авто выключено и маска пуста — «вычисление не задано»");
+            wsigRules.Add(new ScadaObjParamRule
+            {
+                Template = "*",
+                Param = "[]AD_ПН",
+                Target = ScadaObjParamTargets.Isa("Pn"),
+                Source = ScadaObjParamSources.IoList,
+                Field = "LL",
+                Enabled = true
+            });
+            Check(ScadaTechObjectParamService.BuildWsigMask(wsigRules, new ScadaObjParamSettings()) == "55",
+                "F164.1: включение нижней предупредительной уставки добавляет бит 2 (51+4=55)");
+
             Check(Norm("0,00", "REAL") == "0.00" && Norm("5", "REAL") == "5.0",
                 $"F164: формат REAL как в IO LIST: 0,00 → {Norm("0,00", "REAL")}, 5 → {Norm("5", "REAL")}");
             Check(Norm("17383.000", "REAL") == "17383.000", "F164: число знаков источника не теряется");
@@ -386,6 +435,14 @@ namespace IO_PJT.Smoke
             Check(manual.Contains("IsaCard/@INITIALVALUE") && manual.Contains("IN100"),
                 "F164: руководство объясняет, где лежат значения и таблицу полей AD3_v2");
             Check(AppInfo.Version == "1.76", $"F164: версия программы 1.76 — {AppInfo.Version}");
+            Check(win.Contains("Settings.WsigAuto") && win.Contains("Settings.WsigRateControl"),
+                "F164.1: в окне есть галочки авто-маски Wsig и бита 6");
+            Check(manual.Contains("Биты <code>Wsig</code>") && manual.Contains("<code>no_sig</code>"),
+                "F164.1: руководство содержит таблицу полей AD3_v2 и биты Wsig");
+            Check(ReadRepoFile(@"Work\ТЗ.md").Contains("F164.1") &&
+                  ReadRepoFile(@"Work\IOclass.md").Contains("F164.1") &&
+                  ReadRepoFile(@"IO_PJT\AI_SPEC.md").Contains("F164.1"),
+                "F164.1: F164.1 описан в ТЗ, журнале и AI_SPEC");
         }
     }
 }
