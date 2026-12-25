@@ -706,14 +706,35 @@ XML (кроме настроек/шаблонов, которые сохраня
 запятую в порядке полей типа блока, где <code>4(0.0)</code> — повтор, а <code>3((FALSE,T#0ms))</code>
 — три структуры <code>T_out</code>.</p>
 <table>
-<tr><th>Поле AD3_v2</th><th>Что это</th><th>Поле IO LIST по умолчанию</th></tr>
-<tr><td><code>IN0</code></td><td>низ шкалы</td><td><code>Range_MIN</code></td></tr>
-<tr><td><code>IN100</code></td><td>верх шкалы</td><td><code>Range_MAX</code></td></tr>
-<tr><td><code>An</code></td><td>аварийная нижняя</td><td><code>LL</code></td></tr>
-<tr><td><code>PAn</code></td><td>предупредительная нижняя</td><td><code>L</code></td></tr>
-<tr><td><code>PAv</code></td><td>предупредительная верхняя</td><td><code>H</code></td></tr>
-<tr><td><code>Av</code></td><td>аварийная верхняя</td><td><code>HH</code></td></tr>
+<tr><th>Обозначение</th><th>Переменная (поле AD3_v2)</th><th>Тип</th><th>Назначение / поле IO LIST по умолчанию</th></tr>
+<tr><td>Вх</td><td><code>Xin</code></td><td>DINT</td><td>входной сигнал</td></tr>
+<tr><td>Ст</td><td><code>Xs</code></td><td>DINT</td><td>статус входного сигнала</td></tr>
+<tr><td>Нниз</td><td><code>Valid_down</code></td><td>DINT</td><td>нижняя граница достоверности (усл. ед.)</td></tr>
+<tr><td>Нврх</td><td><code>Valid_up</code></td><td>DINT</td><td>верхняя граница достоверности (усл. ед.)</td></tr>
+<tr><td>ШкН</td><td><code>IN0</code></td><td>REAL</td><td>низ шкалы — <code>Range_MIN</code></td></tr>
+<tr><td>АН</td><td><code>An</code></td><td>REAL</td><td>уставка нижняя аварийная — <code>LL</code></td></tr>
+<tr><td>ПАН</td><td><code>PAn</code></td><td>REAL</td><td>уставка нижняя предаварийная — <code>L</code></td></tr>
+<tr><td>ПН</td><td><code>Pn</code></td><td>REAL</td><td>уставка нижняя предупредительная</td></tr>
+<tr><td>ПВ</td><td><code>Pv</code></td><td>REAL</td><td>уставка верхняя предупредительная</td></tr>
+<tr><td>ПАВ</td><td><code>PAv</code></td><td>REAL</td><td>уставка верхняя предаварийная — <code>H</code></td></tr>
+<tr><td>АВ</td><td><code>Av</code></td><td>REAL</td><td>уставка верхняя аварийная — <code>HH</code></td></tr>
+<tr><td>ШкВ</td><td><code>IN100</code></td><td>REAL</td><td>верх шкалы — <code>Range_MAX</code></td></tr>
+<tr><td>Гис</td><td><code>Gis</code></td><td>REAL</td><td>величина гистерезиса</td></tr>
+<tr><td>Тф</td><td><code>Tf</code></td><td>TIME</td><td>время фильтра</td></tr>
+<tr><td>Кор</td><td><code>Rt</code></td><td>BOOL</td><td>вычисление квадратного корня</td></tr>
+<tr><td>Сигн</td><td><code>no_sig</code></td><td>BOOL</td><td>отключение технологической сигнализации</td></tr>
+<tr><td>Комп</td><td><code>Komp</code></td><td>REAL</td><td>температура холодного спая, °C</td></tr>
+<tr><td>Квит</td><td><code>Ckvit</code></td><td>BOOL</td><td>внешняя команда квитирования</td></tr>
+<tr><td>Wсиг</td><td><code>Wsig</code></td><td>USINT</td><td>битовая упаковка использования пределов (см. ниже)</td></tr>
 </table>
+<p><b>Биты <code>Wsig</code>:</b> 0 — нижняя аварийная (<code>An</code>), 1 — нижняя предаварийная
+(<code>PAn</code>), 2 — нижняя предупредительная (<code>Pn</code>), 3 — верхняя предупредительная
+(<code>Pv</code>), 4 — верхняя предаварийная (<code>PAv</code>), 5 — верхняя аварийная
+(<code>Av</code>), 6 — включение контроля достоверности по скорости изменения сигнала.
+По умолчанию маска собирается <b>автоматически</b>: биты 0…5 ставятся для тех уставок, у которых
+включена галочка «Вкл» (An+PAn+PAv+Av → 51), бит 6 — отдельной галочкой (→ 115). Явно заданное
+число в поле «Wsig» важнее автосбора; при выключенном авто и пустом поле значение не пишется
+(состояние «вычисление не задано»).</p>
 <p><b>Порядок работы.</b> 1) Укажите XML и нажмите «Прочитать» — появится сводка (объектов,
 шаблонов, типов ISA). 2) Вкладка «① Правила по шаблонам»: выберите шаблон
 (<code>ADR+AD3+HLB</code>, <code>AD3_v2_lite</code>, «*») и отметьте галочкой <b>«Вкл»</b> те
@@ -735,9 +756,9 @@ XML (кроме настроек/шаблонов, которые сохраня
 <code>TACSfbl_all_*.txt</code> (кнопка «Загрузить каталог»). Неизвестный тип пропускается с
 предупреждением — значения не пишутся.</p>
 <p><b>Ограничения.</b> <code>_SP_HH</code>/<code>_SP_LL</code> и <code>_HLB.*</code> не
-обновляются. <code>Gis</code> (гистерезис) и <code>Wsig</code> (маска включения уставок) — заготовка
-под правило расчёта: пока значения задаются настройками профиля, иначе строка получает состояние
-«вычисление не задано» и файл не меняется.</p>
+обновляются. <code>Gis</code> (гистерезис) берётся из настройки профиля (пусто — строка получает
+состояние «вычисление не задано»). <code>Wsig</code> собирается автоматически по включённым
+уставкам (+ бит 6 отдельной галочкой); явно заданное число имеет приоритет.</p>
 
 <h2 id="errors">13. Сообщения, ошибки и журнал</h2>
 <table>

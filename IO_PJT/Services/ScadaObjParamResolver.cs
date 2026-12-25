@@ -11,9 +11,12 @@ namespace IO_PJT.Services
     /// части получает «.0» (как пишет SCADA).</summary>
     public static class ScadaObjParamResolver
     {
-        /// <summary>Получить значение правила. false — значение не получено (state: почему).</summary>
+        /// <summary>Получить значение правила. false — значение не получено (state: почему).
+        /// <paramref name="calcValue"/> — вычисленное значение для цели Calc: (Wsig — маска
+        /// использования пределов, собирается по включённым уставкам).</summary>
         public static bool TryResolve(ScadaObjParamRule rule, IoPoint? point, string marka,
-            ScadaObjParamSettings settings, out string value, out string state, out string? error)
+            ScadaObjParamSettings settings, out string value, out string state, out string? error,
+            string? calcValue = null)
         {
             value = "";
             state = "";
@@ -45,6 +48,9 @@ namespace IO_PJT.Services
                 string formula = calc.Equals("Gis", StringComparison.OrdinalIgnoreCase)
                     ? settings.GisPercent
                     : calc.Equals("Wsig", StringComparison.OrdinalIgnoreCase) ? settings.WsigMask : "";
+                if (calc.Equals("Wsig", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(calcValue))
+                    formula = calcValue;
                 if (string.IsNullOrWhiteSpace(formula))
                 {
                     state = ScadaObjParamStates.CalcPending;

@@ -73,6 +73,7 @@ namespace IO_PJT.Services
                 objRules.AddRange(wildcard);
                 if (objRules.Count == 0) { result.ObjectsSkippedRules++; continue; }
                 objRules.Sort((a, b) => a.Priority.CompareTo(b.Priority));
+                string wsigValue = BuildWsigMask(objRules, settings);
 
                 var point = index.Find(obj.Marka, settings);
                 if (point != null) result.ObjectsMatched++; else result.ObjectsNoPoint++;
@@ -88,13 +89,18 @@ namespace IO_PJT.Services
 
                 foreach (var rule in objRules)
                 {
-                    if (ScadaObjParamTargets.IsIsa(rule.Target))
+                    if (ScadaObjParamTargets.IsIsa(rule.Target) ||
+                        ScadaObjParamTargets.IsCalc(rule.Target))
                     {
-                        ApplyIsaRule(result, obj, rule, point, settings, catalog, codecs, warnedTypes);
+                        string field = ScadaObjParamTargets.IsIsa(rule.Target)
+                            ? ScadaObjParamTargets.IsaField(rule.Target)
+                            : ScadaObjParamTargets.CalcName(rule.Target);
+                        ApplyIsaRule(result, obj, rule, field, point, settings, catalog, codecs,
+                            warnedTypes, wsigValue);
                     }
                     else if (ScadaObjParamTargets.IsParam(rule.Target))
                     {
-                        ApplyParamRule(result, obj, rule, point, settings, plan);
+                        ApplyParamRule(result, obj, rule, point, settings, plan, wsigValue);
                     }
                     else
                     {
@@ -124,11 +130,10 @@ namespace IO_PJT.Services
 
         /// <summary>Правило с целью Isa:Поле — правка упакованного INITIALVALUE карты.</summary>
         private static void ApplyIsaRule(ScadaObjParamResult result, ScadaTechObjectXmlObject obj,
-            ScadaObjParamRule rule, IoPoint? point, ScadaObjParamSettings settings,
+            ScadaObjParamRule rule, string field, IoPoint? point, ScadaObjParamSettings settings,
             ScadaIsaTypeCatalog catalog, Dictionary<XElement, (ScadaIsaInitValue Value, string Type)> codecs,
-            HashSet<string> warnedTypes)
+            HashSet<string> warnedTypes, string wsigValue)
         {
-            string field = ScadaObjParamTargets.IsaField(rule.Target);
             var (card, def, typeName) = FindCard(obj, field, catalog);
             if (card == null || def == null)
             {
@@ -155,7 +160,7 @@ namespace IO_PJT.Services
             int slot = def.IndexOf(field)!.Value;
             string oldValue = entry.Value.GetRaw(slot) ?? "";
             if (!ScadaObjParamResolver.TryResolve(rule, point, obj.Marka, settings, out string raw,
-                    out string state, out _))
+                    out string state, out _, wsigValue))
             {
                 CountSkip(result, state);
                 result.Rows.Add(MakeRow(obj, rule, rule.Field, oldValue, "", state, typeName));
@@ -196,7 +201,7 @@ namespace IO_PJT.Services
         /// <summary>Правило с целью PARAM:Атрибут — правка паспорта канала (S0/S100/M/KA/KB/ED_IZM).</summary>
         private static void ApplyParamRule(ScadaObjParamResult result, ScadaTechObjectXmlObject obj,
             ScadaObjParamRule rule, IoPoint? point, ScadaObjParamSettings settings,
-            ScadaObjParamObjectPlan plan)
+            ScadaObjParamObjectPlan plan, string wsigValue)
         {
             string attr = ScadaObjParamTargets.ParamAttribute(rule.Target);
             if (!obj.Params.TryGetValue(rule.Param, out var paramEl))
@@ -207,7 +212,7 @@ namespace IO_PJT.Services
             }
             string oldValue = (string?)paramEl.Attribute(attr) ?? "";
             if (!ScadaObjParamResolver.TryResolve(rule, point, obj.Marka, settings, out string raw,
-                    out string state, out _))
+                    out string state, out _, wsigValue))
             {
                 CountSkip(result, state);
                 result.Rows.Add(MakeRow(obj, rule, rule.Field, oldValue, "", state));
@@ -250,6 +255,39 @@ namespace IO_PJT.Services
                 else edit.NewValue = value;
             }
             result.Rows.Add(row);
+        }
+
+        /// <summary>F164.1: маска Wsig (USINT, поле битовой упаковки использования пределов):
+        /// 0 — нижняя аварийная (<c>An</c>), 1 — нижняя предаварийная (<c>PAn</c>),
+        /// 2 — нижняя предупредительная (<c>Pn</c>), 3 — верхняя предупредительная (<c>Pv</c>),
+        /// 4 — верхняя предаварийная (<c>PAv</c>), 5 — верхняя аварийная (<c>Av</c>),
+        /// 6 — контроль достоверности по скорости изменения сигнала. Биты 0…5 собираются по
+        /// ВКЛЮЧЁННЫМ правилам уставок объекта; явно заданная маска (<see cref="ScadaObjParamSettings.WsigMask"/>)
+        /// имеет приоритет, при выключенном «авто» и пустой маске — «вычисление не задано».</summary>
+        public static string BuildWsigMask(IEnumerable<ScadaObjParamRule> rules, ScadaObjParamSettings settings)
+        {
+            string explicitMask = (settings.WsigMask ?? "").Trim();
+            if (explicitMask.Length > 0) return explicitMask;
+            if (!settings.WsigAuto) return "";
+            int mask = 0;
+            foreach (var rule in rules)
+            {
+                if (!rule.Enabled || rule.Source == ScadaObjParamSources.Keep) continue;
+                string field = ScadaObjParamTargets.IsaField(rule.Target).ToUpperInvariant();
+                int bit = field switch
+                {
+                    "AN" => 0,
+                    "PAN" => 1,
+                    "PN" => 2,
+                    "PV" => 3,
+                    "PAV" => 4,
+                    "AV" => 5,
+                    _ => -1
+                };
+                if (bit >= 0) mask |= 1 << bit;
+            }
+            if (settings.WsigRateControl) mask |= 1 << 6;
+            return mask.ToString();
         }
 
         private static void CountSkip(ScadaObjParamResult result, string state)

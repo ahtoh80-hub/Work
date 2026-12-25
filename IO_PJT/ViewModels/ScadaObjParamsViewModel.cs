@@ -532,6 +532,8 @@ namespace IO_PJT.ViewModels
             to.DefaultAlarms = from.DefaultAlarms;
             to.GisPercent = from.GisPercent;
             to.WsigMask = from.WsigMask;
+            to.WsigAuto = from.WsigAuto;
+            to.WsigRateControl = from.WsigRateControl;
             to.MarkaFilter = from.MarkaFilter;
             to.TemplateFilter = from.TemplateFilter;
         }

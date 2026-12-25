@@ -171,8 +171,14 @@
                         <TextBlock Text="Gis (Calc:Gis), пусто — «вычисление не задано»:" Margin="0,8,0,2" />
                         <TextBox Text="{Binding Settings.GisPercent, UpdateSourceTrigger=PropertyChanged}" />
 
-                        <TextBlock Text="Wsig (Calc:Wsig), пусто — «вычисление не задано»:" Margin="0,8,0,2" />
+                        <TextBlock Text="Wsig — маска использования пределов (число; пусто — авто/не задано):" Margin="0,8,0,2" TextWrapping="Wrap" />
                         <TextBox Text="{Binding Settings.WsigMask, UpdateSourceTrigger=PropertyChanged}" />
+                        <CheckBox Margin="0,6,0,0" IsChecked="{Binding Settings.WsigAuto}"
+                                  Content="Авто: биты 0…5 — по включённым уставкам (An, PAn, Pn, Pv, PAv, Av)" />
+                        <CheckBox Margin="0,4,0,0" IsChecked="{Binding Settings.WsigRateControl}"
+                                  Content="Бит 6 — контроль достоверности по скорости изменения сигнала" />
+                        <TextBlock Margin="0,4,0,8" TextWrapping="Wrap" Foreground="#666666"
+                                   Text="Биты Wsig: 0 — нижняя аварийная, 1 — нижняя предаварийная, 2 — нижняя предупредительная, 3 — верхняя предупредительная, 4 — верхняя предаварийная, 5 — верхняя аварийная, 6 — контроль по скорости." />
 
                         <TextBlock Text="Фильтр по марке (подстрока):" Margin="0,8,0,2" />
                         <TextBox Text="{Binding Settings.MarkaFilter, UpdateSourceTrigger=PropertyChanged}" />

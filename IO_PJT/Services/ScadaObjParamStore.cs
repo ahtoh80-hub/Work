@@ -82,6 +82,8 @@ namespace IO_PJT.Services
                 case "DefaultAlarms": s.DefaultAlarms = value; break;
                 case "GisPercent": s.GisPercent = value; break;
                 case "WsigMask": s.WsigMask = value; break;
+                case "WsigAuto": s.WsigAuto = IsTrue(value, true); break;
+                case "WsigRateControl": s.WsigRateControl = IsTrue(value, false); break;
                 case "MarkaFilter": s.MarkaFilter = value; break;
                 case "TemplateFilter": s.TemplateFilter = value; break;
             }
@@ -112,6 +114,8 @@ namespace IO_PJT.Services
             Add("DefaultAlarms", s.DefaultAlarms);
             Add("GisPercent", s.GisPercent);
             Add("WsigMask", s.WsigMask);
+            Add("WsigAuto", s.WsigAuto ? "1" : "0");
+            Add("WsigRateControl", s.WsigRateControl ? "1" : "0");
             Add("MarkaFilter", s.MarkaFilter);
             Add("TemplateFilter", s.TemplateFilter);
             return sb.ToString();

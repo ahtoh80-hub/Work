@@ -221,6 +221,15 @@ namespace IO_PJT.Models
         /// <summary>Маска Wsig (Calc:Wsig); пусто — «вычисление не задано».</summary>
         public string WsigMask { get => _wsigMask; set => Set(ref _wsigMask, value ?? ""); }
 
+        private bool _wsigAuto = true;
+        /// <summary>F164.1: Wsig собирать автоматически — биты включённых уставок (An/PAn/Pn/Pv/PAv/Av);
+        /// явно заданный <see cref="WsigMask"/> имеет приоритет.</summary>
+        public bool WsigAuto { get => _wsigAuto; set => Set(ref _wsigAuto, value); }
+
+        private bool _wsigRateControl;
+        /// <summary>F164.1: бит 6 Wsig — контроль достоверности по скорости изменения сигнала.</summary>
+        public bool WsigRateControl { get => _wsigRateControl; set => Set(ref _wsigRateControl, value); }
+
         private string _markaFilter = "";
         /// <summary>Фильтр по марке (подстрока, регистр не важен; пусто — все объекты).</summary>
         public string MarkaFilter { get => _markaFilter; set => Set(ref _markaFilter, value ?? ""); }
